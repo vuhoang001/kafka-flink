@@ -10,6 +10,11 @@ CREATE TABLE users (
     department VARCHAR(50)
 );
 
+-- BẮT BUỘC cho Flink debezium-avro-confluent: mặc định (DEFAULT) WAL chỉ ghi PK
+-- của row cũ → Debezium emit UPDATE với before=null → Flink deserialize lỗi
+-- "The before field of UPDATE message is null". FULL ghi toàn bộ row cũ vào WAL.
+ALTER TABLE users REPLICA IDENTITY FULL;
+
 -- Dữ liệu mẫu (Debezium sẽ capture các row này qua snapshot ban đầu)
 INSERT INTO users (name, email, department) VALUES
     ('Alice Nguyen',  'alice@example.com',   'Engineering'),

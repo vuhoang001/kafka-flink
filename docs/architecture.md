@@ -29,24 +29,29 @@ Dữ liệu nhận từ 2 nguồn:
 [PostgreSQL :5555]                                              │
       │  WAL, wal_level=logical                                  │
       ▼                                                          │
-[Debezium :8083]                                                │
-      │  pgoutput plugin                                         │
+[Debezium :8083] ◄──── Avro schema ────► [Schema Registry :8085]│
+      │  pgoutput plugin,                                        │
+      │  AvroConverter (schema sinh tự động từ bảng Postgres)    │
       ▼                                                          │
-[Kafka topic: postgres.public.users]                            │
-  {"after":{id,name,email,dept},"op":"c/u/d","ts_ms":...}      │
+[Kafka topic: postgres.public.users]  (Avro binary)             │
       │                                                          │
       └────────────────────────────────────────────►[Flink 1.17]┘
+                                    format debezium-avro-confluent
+                                    (lấy schema từ registry, envelope
+                                     before/after/op → changelog)
                                                          │
-                                                         ▼
-                                          [Bronze: iceberg.bronze.cdc_users_raw]
+                                                         ▼  upsert theo id
+                                          [Bronze: iceberg.bronze.cdc_users]
+                                            = mirror bảng Postgres
 
          │
          │ Spark batch  (mỗi 15 phút, incremental MERGE INTO)
          ▼
 [Silver: iceberg.silver.api_users]    [Silver: iceberg.silver.cdc_users]
-  - trim, lower, full_name concat       - Bỏ op='d' (DELETE)
-  - dedup by username (row_number)      - dedup by id (row_number by source_ts)
-  - watermark: ingested_at > max_ts     - watermark: ingested_at > max_ts
+  - parse payload JSON (schema-on-read)  - Bronze đã có cột cứng, chỉ
+  - trim, lower, full_name concat          trim/lower rồi MERGE
+  - dedup by username (row_number)       - watermark: ingested_at > max_ts
+  - watermark: ingested_at > max_ts
 
          │
          │ Spark batch  (sau Silver, full rebuild)
@@ -71,7 +76,7 @@ Iceberg REST Catalog (:8181)  —  tabulario/iceberg-rest
 MinIO Object Storage (:9000 API / :9001 Console)
   └── Bucket: warehouse/
         ├── bronze/api_users_raw/data/*.parquet
-        ├── bronze/cdc_users_raw/data/*.parquet
+        ├── bronze/cdc_users/data/*.parquet
         ├── silver/api_users/data/*.parquet
         ├── silver/cdc_users/data/*.parquet
         ├── gold/users_enriched/data/*.parquet
@@ -104,6 +109,15 @@ Flink 1.17 có `HadoopFSDelegationTokenProvider` — gọi `UserGroupInformation
 ### Flink checkpoint 30 giây
 Iceberg là file-based format — data chỉ visible sau khi Flink commit file Parquet hoàn chỉnh. Commit xảy ra sau mỗi checkpoint. 30s là trade-off giữa latency (~30s delay) và số lượng small files.
 
+### Avro + Schema Registry cho CDC (nhưng không cho API)
+Hai nguồn dùng hai chiến lược schema có chủ đích:
+- **CDC**: Postgres đã có schema cứng ở nguồn → Debezium sinh Avro schema tự động, Schema Registry enforce, Flink giải mã không cần khai schema tay. Bronze CDC là bảng cột cứng (mirror, upsert theo id) — toàn bộ code parse JSON envelope ở Silver biến mất.
+- **API**: JSON tự do, không kiểm soát được producer → giữ schema-on-read, Bronze lưu raw payload, Silver chịu trách nhiệm parse.
+
+Trade-off của CDC mirror: Bronze không còn là log append-only từng event — lịch sử thay đổi xem qua Iceberg snapshot/time-travel thay vì query cột `op`.
+
+Lưu ý image: `debezium/connect` không có Confluent AvroConverter — phải dùng `cp-kafka-connect` + cài Debezium plugin qua confluent-hub (`cdc/Dockerfile`).
+
 ### Spark cho Silver/Gold thay vì dbt
 dbt-trino chạy SQL qua Trino HTTP — Trino chỉ đọc Iceberg, không hỗ trợ MERGE INTO. PySpark dùng Iceberg Spark Extensions hỗ trợ MERGE INTO đầy đủ, chạy native trên Spark cluster.
 
@@ -117,8 +131,8 @@ dbt-trino chạy SQL qua Trino HTTP — Trino chỉ đọc Iceberg, không hỗ 
 ```
 minio ──────────────────────────────► minio-init
       └─► iceberg-rest
-      └─► broker ──► kafka-connect ──► connector-init
-                                  └─► postgres ──► kafka-connect
+      └─► broker ──► schema-registry ──► kafka-connect ──► connector-init
+                                    └─► postgres ─────► kafka-connect
 
 minio + iceberg-rest ──► spark-master ──► spark-worker
 minio + iceberg-rest ──► trino

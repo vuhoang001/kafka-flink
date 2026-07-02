@@ -10,6 +10,11 @@ RUN pip3 install apache-flink==1.17.2 --no-cache-dir
 # Kafka SQL connector
 COPY flink-sql-connector-kafka-1.17.2.jar /opt/flink/lib/
 
+# Avro + Confluent Schema Registry — cho format 'debezium-avro-confluent'
+# (uber jar, đã shade sẵn avro + schema-registry-client)
+RUN wget -q https://repo1.maven.org/maven2/org/apache/flink/flink-sql-avro-confluent-registry/1.17.2/flink-sql-avro-confluent-registry-1.17.2.jar \
+    -O /opt/flink/lib/flink-sql-avro-confluent-registry-1.17.2.jar
+
 # Iceberg Flink runtime 1.5.2 (phiên bản cuối hỗ trợ Flink 1.17)
 RUN wget -q https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-flink-runtime-1.17/1.5.2/iceberg-flink-runtime-1.17-1.5.2.jar \
     -O /opt/flink/lib/iceberg-flink-runtime-1.17-1.5.2.jar

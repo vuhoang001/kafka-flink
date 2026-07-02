@@ -28,7 +28,7 @@ JOIN condition: `LOWER(api.email) = LOWER(cdc.email)`
 | postcode | STRING | Silver api | |
 | db_id | INT | Silver cdc | id trong PostgreSQL, NULL nếu không match |
 | department | STRING | Silver cdc | NULL nếu không match |
-| last_db_update | TIMESTAMP | Silver cdc | source_ts của event CDC cuối |
+| last_db_update | TIMESTAMP | Silver cdc | ingested_at của thay đổi cuối trong DB |
 | api_ingested_at | TIMESTAMP | Silver api | thời điểm nhận qua API |
 
 > Dùng LEFT JOIN → user từ API không có trong DB vẫn xuất hiện, `db_id` và `department` sẽ là NULL.

@@ -7,8 +7,12 @@ Silver là lớp **clean data** — lấy raw từ Bronze, làm sạch, deduplic
 Nguyên tắc:
 - **Idempotent**: chạy đi chạy lại nhiều lần vẫn cho kết quả giống nhau
 - **Incremental**: chỉ xử lý records mới hơn watermark (MAX ingested_at) trong Silver
-- **No DELETE**: CDC delete events bị lọc, Silver chỉ giữ trạng thái cuối cùng của các records tồn tại
+- **No DELETE**: Silver chỉ upsert, không xóa — giữ trạng thái cuối cùng của records từng tồn tại
 - **Upsert by unique key**: `username` cho api_users, `id` cho cdc_users
+
+Hai nguồn nặng nhẹ khác nhau rõ rệt:
+- **api_users**: Bronze là raw JSON (schema-on-read) → Silver phải parse payload, coalesce nhiều dạng, dedup rồi mới MERGE
+- **cdc_users**: Bronze đã có cột cứng (Avro + Schema Registry enforce từ nguồn, Flink upsert theo id) → Silver chỉ TRIM/LOWER rồi MERGE. Đây là phần thưởng của schema-on-write.
 
 ## Tables
 
@@ -29,14 +33,14 @@ Nguyên tắc:
 
 ### `iceberg.silver.cdc_users`
 
+Nguồn: `iceberg.bronze.cdc_users` (mirror có schema cứng — không còn parse JSON envelope).
+
 | Column | Type | Transform từ Bronze |
 |--------|------|---------------------|
 | id | INT | giữ nguyên — **unique key** |
 | name | STRING | `TRIM(name)` |
 | email | STRING | `LOWER(TRIM(email))` |
 | department | STRING | `TRIM(department)` |
-| op | STRING | giữ nguyên (`c`, `u`, `r` — bỏ `d`) |
-| source_ts | TIMESTAMP | `source_ts_ms / 1000` cast sang Timestamp |
 | ingested_at | TIMESTAMP | giữ nguyên từ Bronze |
 
 ## Logic xử lý

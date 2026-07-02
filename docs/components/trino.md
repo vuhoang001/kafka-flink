@@ -48,19 +48,15 @@ FROM iceberg.bronze.api_users_raw
 ORDER BY ingested_at DESC
 LIMIT 20;
 
--- CDC events gần nhất
-SELECT id, name, op, ingested_at
-FROM iceberg.bronze.cdc_users_raw
-ORDER BY ingested_at DESC
-LIMIT 20;
+-- CDC mirror — trạng thái hiện tại của bảng Postgres (upsert theo id)
+SELECT id, name, email, department, ingested_at
+FROM iceberg.bronze.cdc_users
+ORDER BY id;
 
--- Tần suất events theo phút
-SELECT
-    DATE_TRUNC('minute', ingested_at) AS minute,
-    COUNT(*) AS event_count
-FROM iceberg.bronze.cdc_users_raw
-GROUP BY 1
-ORDER BY 1 DESC;
+-- Lịch sử thay đổi của mirror qua Iceberg snapshots
+SELECT snapshot_id, committed_at, operation
+FROM iceberg.bronze."cdc_users$snapshots"
+ORDER BY committed_at DESC;
 ```
 
 ### Silver — clean data

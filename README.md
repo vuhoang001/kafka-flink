@@ -27,9 +27,10 @@ Pipeline xử lý dữ liệu realtime theo Medallion Architecture (Bronze → S
                                │
                                ▼
 ┌──────────────────────────────────────────────────────────────────┐
-│            BRONZE  (raw payload JSON, schema-on-read)            │
-│  iceberg.bronze.api_users_raw    iceberg.bronze.cdc_users_raw   │
-│   mỗi dòng = 1 Kafka message nguyên xi + metadata + ingested_at  │
+│                            BRONZE                                │
+│  iceberg.bronze.api_users_raw    iceberg.bronze.cdc_users       │
+│   raw JSON, schema-on-read        mirror Postgres, upsert by id  │
+│   (mỗi dòng = 1 Kafka message)    (Avro + Schema Registry)       │
 │                 MinIO  s3://warehouse/  (Parquet)                │
 └──────────────────────────────┬───────────────────────────────────┘
                                │ Spark batch (15 phút)
@@ -60,7 +61,8 @@ Pipeline xử lý dữ liệu realtime theo Medallion Architecture (Bronze → S
 |------------|---------|---------|
 | Apache Flink | 1.17.2 | Stream processing, ghi Bronze |
 | Apache Kafka | 7.4.0 (Confluent) | Message broker (KRaft, không ZooKeeper) |
-| Debezium | 2.4 | PostgreSQL CDC → Kafka |
+| Debezium | 2.4.2 | PostgreSQL CDC → Kafka (Avro qua cp-kafka-connect) |
+| Schema Registry | 7.4.0 (Confluent) | Lưu & enforce Avro schema cho topic CDC |
 | Apache Iceberg | 1.5.2 | Table format (ACID, schema evolution, time-travel) |
 | Apache Spark | 3.5.1 | Batch transform: Bronze→Silver→Gold |
 | tabulario/iceberg-rest | latest | Iceberg REST catalog server (metadata store) |
@@ -79,6 +81,7 @@ Pipeline xử lý dữ liệu realtime theo Medallion Architecture (Bronze → S
 | Trino Web UI | 8080 | http://localhost:8080 |
 | MinIO Console | 9001 | http://localhost:9001 (minio / minio123) |
 | Iceberg REST Catalog | 8181 | http://localhost:8181/v1/config |
+| Schema Registry | 8085 | http://localhost:8085/subjects |
 | PostgreSQL | 5555 | localhost:5555/mydb (postgres/postgres) |
 | Kafka | 9092 | localhost:9092 |
 
@@ -104,7 +107,8 @@ Pipeline xử lý dữ liệu realtime theo Medallion Architecture (Bronze → S
 realtime-data-streaming/
 ├── docker-compose.yaml          # Toàn bộ services
 ├── cdc/
-│   └── postgres-connector.json  # Debezium connector config
+│   ├── Dockerfile               # cp-kafka-connect + Debezium plugin (cần AvroConverter)
+│   └── postgres-connector.json  # Debezium connector config (AvroConverter + Schema Registry)
 ├── ingestion/
 │   ├── api/                     # FastAPI HTTP ingestion
 │   │   ├── main.py

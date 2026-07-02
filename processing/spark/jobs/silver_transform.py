@@ -1,9 +1,11 @@
 """
 Spark Job: Bronze → Silver
 
-Bronze giờ là schema-on-read: mỗi record chỉ có cột `payload` (JSON string nguyên xi)
-+ metadata Kafka + ingested_at. Silver là nơi DUY NHẤT định nghĩa schema:
-  parse payload → chọn field → làm sạch → dedup → MERGE INTO.
+Hai nguồn, hai kiểu Bronze:
+  - api_users_raw : schema-on-read — chỉ có cột `payload` (JSON string nguyên xi).
+                    Silver là nơi định nghĩa schema: parse → làm sạch → dedup → MERGE.
+  - cdc_users     : schema-on-write — Avro + Schema Registry enforce từ nguồn,
+                    Bronze đã có cột cứng. Silver chỉ làm sạch + MERGE.
 
 Chạy incremental — chỉ xử lý records mới hơn max(ingested_at) trong Silver.
 
@@ -123,72 +125,28 @@ def transform_api_users(spark):
 
 # ── CDC users: Bronze → Silver ───────────────────────────────────────────────
 
-# Debezium envelope — chỉ khai những field Silver cần, field khác vẫn nằm
-# nguyên trong payload ở Bronze, cần thì bổ sung schema rồi chạy lại.
-CDC_SCHEMA = T.StructType([
-    T.StructField("after", T.StructType([
-        T.StructField("id",         T.IntegerType()),
-        T.StructField("name",       T.StringType()),
-        T.StructField("email",      T.StringType()),
-        T.StructField("department", T.StringType()),
-    ])),
-    T.StructField("op",    T.StringType()),
-    T.StructField("ts_ms", T.LongType()),
-])
-
-
 def transform_cdc_users(spark):
-    bronze = spark.table("iceberg.bronze.cdc_users_raw")
+    # Bronze CDC giờ là bảng MIRROR có schema cứng (Avro + Schema Registry
+    # enforce từ nguồn, Flink upsert theo id) — không còn payload JSON để parse.
+    # Silver chỉ còn việc: làm sạch + MERGE. So với API pipeline, đây là phần
+    # thưởng của schema-on-write: toàn bộ code parse/coalesce/dedup biến mất.
+    bronze = spark.table("iceberg.bronze.cdc_users")
 
     watermark = get_watermark(spark, "iceberg.silver.cdc_users")
     if watermark:
         bronze = bronze.filter(F.col("ingested_at") > watermark)
 
-    # ── Parse payload (schema-on-read) ──
-    # CDC message có cấu trúc ổn định (Debezium envelope) → dùng from_json + schema
-    # tường minh. Message parse lỗi → cột thành NULL, bị filter loại ở dưới.
-    parsed = (
-        bronze
-        .withColumn("d", F.from_json("payload", CDC_SCHEMA))
-        .select(
-            F.col("d.after.id").alias("id"),
-            F.col("d.after.name").alias("name"),
-            F.col("d.after.email").alias("email"),
-            F.col("d.after.department").alias("department"),
-            F.col("d.op").alias("op"),
-            F.col("d.ts_ms").alias("source_ts_ms"),
-            "ingested_at",
-        )
-    )
-
-    # Bỏ qua DELETE (op='d', after=null) — Silver chỉ giữ trạng thái cuối cùng
-    # của user còn tồn tại
-    parsed = parsed.filter(F.col("op").isin("c", "u", "r") & F.col("id").isNotNull())
-
-    if parsed.isEmpty():
+    if bronze.isEmpty():
         print("[cdc_users] Không có data mới trong Bronze.")
         return
 
     silver = (
-        parsed
-        .filter(F.col("name").isNotNull())
+        bronze
+        .filter(F.col("id").isNotNull() & F.col("name").isNotNull())
         .withColumn("name",       F.trim("name"))
         .withColumn("email",      F.lower(F.trim("email")))
         .withColumn("department", F.trim("department"))
-        .withColumn(
-            "source_ts",
-            (F.col("source_ts_ms") / 1000).cast(T.TimestampType()),
-        )
-        .select("id", "name", "email", "department", "op", "source_ts", "ingested_at")
-        # Giữ event mới nhất của mỗi id trong batch
-        .withColumn(
-            "_rank",
-            F.row_number().over(
-                Window.partitionBy("id").orderBy(F.col("source_ts").desc())
-            ),
-        )
-        .filter(F.col("_rank") == 1)
-        .drop("_rank")
+        .select("id", "name", "email", "department", "ingested_at")
     )
 
     spark.sql("""
@@ -197,8 +155,6 @@ def transform_cdc_users(spark):
             name        STRING,
             email       STRING,
             department  STRING,
-            op          STRING,
-            source_ts   TIMESTAMP,
             ingested_at TIMESTAMP
         ) USING iceberg
         TBLPROPERTIES ('format-version' = '2')

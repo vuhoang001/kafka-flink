@@ -117,20 +117,30 @@ docker exec postgres psql -U postgres -d mydb -c "
 
 ### Verify CDC event đã vào Kafka
 
+Topic CDC giờ là **Avro binary** (Debezium + Schema Registry) — `kafka-console-consumer` thường sẽ in ra ký tự vô nghĩa. Dùng `kafka-avro-console-consumer` (có sẵn trong container schema-registry):
+
 ```bash
-docker exec broker kafka-console-consumer \
-  --bootstrap-server localhost:9092 \
+docker exec schema-registry kafka-avro-console-consumer \
+  --bootstrap-server broker:29092 \
   --topic postgres.public.users \
+  --property schema.registry.url=http://localhost:8081 \
   --from-beginning \
   --max-messages 3
 ```
 
-Output mong đợi (Debezium format):
+Output mong đợi (Debezium envelope, đã decode từ Avro):
 ```json
-{"after":{"id":1,"name":"Alice Nguyen","email":"alice@example.com","department":"Engineering"},"op":"r","ts_ms":...}
+{"before":null,"after":{"postgres.public.users.Value":{"id":1,"name":"Alice Nguyen","email":"alice@example.com","department":{"string":"Engineering"}}},"op":"r","ts_ms":...}
 ```
 
 (`"op":"r"` = read/snapshot từ initial snapshot khi connector đăng ký)
+
+Verify schema đã được Debezium đăng ký tự động:
+
+```bash
+curl -s http://localhost:8085/subjects
+# Phải thấy: ["postgres.public.users-value"]
+```
 
 ### Test UPDATE và DELETE
 
@@ -141,9 +151,10 @@ docker exec postgres psql -U postgres -d mydb -c "
 "
 
 # Kiểm tra CDC event UPDATE (op=u)
-docker exec broker kafka-console-consumer \
-  --bootstrap-server localhost:9092 \
+docker exec schema-registry kafka-avro-console-consumer \
+  --bootstrap-server broker:29092 \
   --topic postgres.public.users \
+  --property schema.registry.url=http://localhost:8081 \
   --max-messages 1
 ```
 
@@ -167,15 +178,15 @@ FROM iceberg.bronze.api_users_raw
 ORDER BY ingested_at DESC
 LIMIT 10;
 
--- Kiểm tra Bronze CDC users
-SELECT id, name, email, department, op, ingested_at
-FROM iceberg.bronze.cdc_users_raw
-ORDER BY ingested_at DESC
-LIMIT 10;
+-- Kiểm tra Bronze CDC users (mirror của bảng Postgres — upsert theo id)
+SELECT id, name, email, department, ingested_at
+FROM iceberg.bronze.cdc_users
+ORDER BY id;
 
 -- Số lượng records
 SELECT COUNT(*) as total FROM iceberg.bronze.api_users_raw;
-SELECT COUNT(*) as total FROM iceberg.bronze.cdc_users_raw;
+SELECT COUNT(*) as total FROM iceberg.bronze.cdc_users;
+-- cdc_users phải BẰNG số row trong bảng Postgres (mirror, không phải event log)
 ```
 
 Thoát Trino: `quit`
@@ -224,8 +235,8 @@ SELECT username, full_name, email, gender, birth_year
 FROM iceberg.silver.api_users
 ORDER BY ingested_at DESC;
 
--- Silver CDC users (đã dedup, không có DELETE)
-SELECT id, name, email, department, op
+-- Silver CDC users
+SELECT id, name, email, department
 FROM iceberg.silver.cdc_users
 ORDER BY id;
 
@@ -361,7 +372,7 @@ warehouse/
 │   ├── api_users_raw/
 │   │   ├── data/       ← các file .parquet
 │   │   └── metadata/   ← Iceberg metadata JSON
-│   └── cdc_users_raw/
+│   └── cdc_users/
 ├── silver/
 │   ├── api_users/
 │   └── cdc_users/
@@ -450,7 +461,7 @@ echo "=== 7. Query kết quả ==="
 docker exec -it trino trino --execute "
   SELECT 'bronze_api' as layer, COUNT(*) as cnt FROM iceberg.bronze.api_users_raw
   UNION ALL
-  SELECT 'bronze_cdc',          COUNT(*)         FROM iceberg.bronze.cdc_users_raw
+  SELECT 'bronze_cdc',          COUNT(*)         FROM iceberg.bronze.cdc_users
   UNION ALL
   SELECT 'silver_api',          COUNT(*)         FROM iceberg.silver.api_users
   UNION ALL

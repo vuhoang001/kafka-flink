@@ -35,8 +35,7 @@ query/dbt/
 └── models/
     ├── sources.yml        # Khai báo Bronze tables là "source" (không do dbt tạo)
     ├── bronze/            # View thẳng vào Bronze — không copy data
-    │   ├── api_users_raw.sql
-    │   └── cdc_users_raw.sql
+    │   └── api_users_raw.sql   (CDC không cần view — Bronze cdc_users đã là mirror sạch)
     ├── silver/            # Incremental merge — clean + dedupe
     │   ├── api_users.sql
     │   └── cdc_users.sql

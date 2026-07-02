@@ -38,7 +38,7 @@ def build_users_enriched(spark):
             F.col("a.postcode"),
             F.col("c.id").alias("db_id"),
             F.col("c.department"),
-            F.col("c.source_ts").alias("last_db_update"),
+            F.col("c.ingested_at").alias("last_db_update"),
             F.col("a.ingested_at").alias("api_ingested_at"),
         )
     )

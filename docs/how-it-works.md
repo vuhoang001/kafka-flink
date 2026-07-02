@@ -193,15 +193,14 @@ stmt_set.add_insert_sql("""
     FROM default_catalog.default_database.api_source
 """)
 
-# Pipeline 2: CDC events → Bronze
+# Pipeline 2: CDC (Avro + Schema Registry) → Bronze mirror
+# Source dùng format 'debezium-avro-confluent': lấy schema từ registry,
+# envelope before/after/op được diễn giải thành changelog tự động.
+# Sink có PRIMARY KEY (id) + write.upsert.enabled → Bronze là mirror Postgres.
 stmt_set.add_insert_sql("""
-    INSERT INTO iceberg.bronze.cdc_users_raw
-    SELECT
-        after.id, after.name, after.email, after.department,
-        op, ts_ms,
-        CURRENT_TIMESTAMP
+    INSERT INTO iceberg.bronze.cdc_users
+    SELECT id, name, email, department, CAST(kafka_ts AS TIMESTAMP(3))
     FROM default_catalog.default_database.cdc_source
-    WHERE after IS NOT NULL   -- bỏ qua DELETE (after=null)
 """)
 
 stmt_set.execute()  -- submit cả 2, chạy song song, checkpoint chung

@@ -12,12 +12,13 @@ sources:
           - name: ingested_at
             description: "Thời điểm Flink ghi vào Bronze, dùng để incremental load"
 
-      - name: cdc_users_raw
-        description: "Raw CDC events từ PostgreSQL qua Debezium"
+      - name: cdc_users
+        description: >
+          Mirror của bảng PostgreSQL users. Debezium sinh Avro schema từ cấu trúc
+          bảng nguồn (Schema Registry enforce), Flink giải mã và upsert theo id —
+          Bronze đã có cột cứng, không còn envelope op/ts_ms.
         columns:
-          - name: op
-            description: "Loại operation: c=create, u=update, d=delete, r=read(snapshot)"
-          - name: source_ts_ms
-            description: "Timestamp của transaction trong PostgreSQL"
+          - name: id
+            description: "Primary key từ PostgreSQL, upsert key"
           - name: ingested_at
-            description: "Thời điểm Flink ghi vào Bronze"
+            description: "Kafka record timestamp — thời điểm Debezium produce event"

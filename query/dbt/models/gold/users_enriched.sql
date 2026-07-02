@@ -17,7 +17,7 @@ SELECT
     a.postcode,
     c.id            AS db_id,
     c.department,
-    c.source_ts     AS last_db_update,
+    c.ingested_at   AS last_db_update,
     a.ingested_at   AS api_ingested_at
 FROM {{ ref('api_users') }} a
 LEFT JOIN {{ ref('cdc_users') }} c

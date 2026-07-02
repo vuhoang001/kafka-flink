@@ -48,21 +48,9 @@ PROFILES = [
             "gender": ["$.gender"],
         },
     },
-    {
-        "table": "iceberg.bronze.cdc_users_raw",
-        "candidate_paths": {
-            "id":         ["$.after.id"],
-            "name":       ["$.after.name"],
-            "email":      ["$.after.email"],
-            "department": ["$.after.department"],
-            "op":         ["$.op"],
-            "ts_ms":      ["$.ts_ms"],
-        },
-        "value_paths": {
-            "op":         ["$.op"],
-            "department": ["$.after.department"],
-        },
-    },
+    # CDC (bronze.cdc_users) KHÔNG cần profile: Avro + Schema Registry enforce
+    # schema từ nguồn nên Bronze đã có cột cứng — muốn xem cấu trúc thì
+    # DESCRIBE iceberg.bronze.cdc_users là đủ. Profiling chỉ cần cho JSON tự do.
 ]
 
 SAMPLE_ROWS = 5    # số payload mẫu in ra đầu mỗi bảng
