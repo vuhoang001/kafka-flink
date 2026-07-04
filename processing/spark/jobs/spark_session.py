@@ -6,6 +6,7 @@ Import module này trong mọi Spark job.
 
 import os
 
+from pyspark import SparkContext
 from pyspark.sql import SparkSession
 
 ICEBERG_REST_URI      = os.environ.get("ICEBERG_REST_URI", "http://iceberg-rest:8181")
@@ -17,7 +18,7 @@ AWS_REGION            = os.environ.get("AWS_REGION", "us-east-1")
 
 
 def get_spark(app_name: str) -> SparkSession:
-    return (
+    spark = (
         SparkSession.builder
         .appName(app_name)
         .config(
@@ -36,3 +37,6 @@ def get_spark(app_name: str) -> SparkSession:
         .config("spark.sql.catalog.iceberg.s3.region",            AWS_REGION)
         .getOrCreate()
     )
+    spark.sparkContext.setLogLevel("WARN")
+
+    return spark

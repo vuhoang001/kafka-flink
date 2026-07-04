@@ -12,11 +12,21 @@ app = FastAPI(title="User Ingest API")
 
 _kafka_servers = os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "broker:29092").split(",")
 
-producer = KafkaProducer(
-    bootstrap_servers=_kafka_servers,
-    max_block_ms=5000,
-    value_serializer=lambda v: json.dumps(v).encode("utf-8"),
-)
+# Lazy-init: KHÔNG tạo producer lúc import. Nếu Kafka chưa sẵn sàng khi API khởi
+# động, tạo ở import-time sẽ ném NoBrokersAvailable → container crash-loop. Tạo ở
+# request đầu tiên, và nếu lỗi thì trả 502 thay vì chết cả app.
+_producer: KafkaProducer | None = None
+
+
+def get_producer() -> KafkaProducer:
+    global _producer
+    if _producer is None:
+        _producer = KafkaProducer(
+            bootstrap_servers=_kafka_servers,
+            max_block_ms=5000,
+            value_serializer=lambda v: json.dumps(v).encode("utf-8"),
+        )
+    return _producer
 
 _pg_config = dict(
     host=os.environ.get("POSTGRES_HOST", "postgres"),
@@ -36,7 +46,7 @@ def create_user(payload: dict[str, Any] = Body(...)):
     Không validate schema — Bronze lưu raw, Silver mới chuẩn hoá.
     """
     try:
-        future = producer.send("users_created", payload)
+        future = get_producer().send("users_created", payload)
         future.get(timeout=5)
     except KafkaError as e:
         raise HTTPException(status_code=502, detail=f"Kafka error: {e}")
@@ -49,7 +59,7 @@ class DbUserIn(BaseModel):
     """Khác /users, endpoint này CÓ schema — vì đích là bảng SQL có cột cố định.
 
     Luồng: INSERT vào Postgres → WAL → Debezium → topic postgres.public.users
-    → Flink → bronze.cdc_users_raw. API không đụng vào Kafka.
+    → Flink → bronze.cdc_users. API không đụng vào Kafka.
     """
     name: str
     email: str

@@ -29,7 +29,7 @@ from spark_session import get_spark
 
 TABLES = [
     "bronze.api_users_raw",
-    "bronze.cdc_users_raw",
+    "bronze.cdc_users",
     "silver.api_users",
     "silver.cdc_users",
 ]

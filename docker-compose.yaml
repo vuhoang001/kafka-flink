@@ -86,7 +86,7 @@ services:
   #  debezium/connect không có — xem cdc/Dockerfile)
   # ─────────────────────────────────────────
   kafka-connect:
-    build: ./cdc
+    build: ./docker/cdc
     container_name: kafka-connect
     ports:
       - "8083:8083"
@@ -222,7 +222,9 @@ services:
   # SPARK CLUSTER
   # ─────────────────────────────────────────
   spark-master:
-    build: ./processing/spark
+    build:
+      context: ./processing/spark
+      dockerfile: ../../docker/spark/Dockerfile
     container_name: spark-master
     hostname: spark-master
     command: /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master
@@ -238,6 +240,7 @@ services:
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
     volumes:
       - ./processing/spark/jobs:/opt/spark/jobs
+      - ./data:/opt/spark/data
     networks:
       - confluent
     depends_on:
@@ -247,7 +250,9 @@ services:
         condition: service_healthy
 
   spark-worker:
-    build: ./processing/spark
+    build:
+      context: ./processing/spark
+      dockerfile: ../../docker/spark/Dockerfile
     container_name: spark-worker
     hostname: spark-worker
     command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
@@ -262,6 +267,7 @@ services:
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
     volumes:
       - ./processing/spark/jobs:/opt/spark/jobs
+      - ./data:/opt/spark/data
     networks:
       - confluent
     depends_on:
@@ -301,7 +307,9 @@ services:
   # USER INGEST API (FastAPI)
   # ─────────────────────────────────────────
   api:
-    build: ./ingestion/api
+    build:
+      context: ./ingestion/api
+      dockerfile: ../../docker/api/Dockerfile
     container_name: user-api
     ports:
       - "8888:8000"
@@ -329,7 +337,9 @@ services:
   # FLINK CLUSTER
   # ─────────────────────────────────────────
   flink-jobmanager:
-    build: ./processing/flink
+    build:
+      context: ./processing/flink
+      dockerfile: ../../docker/flink/Dockerfile
     container_name: flink-jobmanager
     hostname: flink-jobmanager
     command: jobmanager
@@ -368,7 +378,9 @@ services:
         condition: service_healthy
 
   flink-taskmanager:
-    build: ./processing/flink
+    build:
+      context: ./processing/flink
+      dockerfile: ../../docker/flink/Dockerfile
     container_name: flink-taskmanager
     hostname: flink-taskmanager
     command: taskmanager
@@ -400,9 +412,31 @@ services:
     depends_on:
       - flink-jobmanager
 
+  # ─────────────────────────────────────────
+  # AIRFLOW - orchestrator (chạy medallion theo lịch)
+  # standalone: 1 container gồm scheduler + webserver + SQLite (đủ cho local/học)
+  # user root + mount docker.sock → DAG gọi được `docker exec spark-master`
+  # ─────────────────────────────────────────
+  airflow:
+    build: ./docker/airflow
+    container_name: airflow
+    user: root
+    command: standalone
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./orchestration/dags:/opt/airflow/dags
+      - airflow_data:/opt/airflow
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - confluent
+
 networks:
   confluent:
 
 volumes:
   minio_data:
   postgres_data:
+  airflow_data:

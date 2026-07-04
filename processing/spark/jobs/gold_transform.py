@@ -43,9 +43,10 @@ def build_users_enriched(spark):
         )
     )
 
+    # createOrReplace: atomic swap — bảng không bao giờ "biến mất" giữa chừng như
+    # DROP + CREATE (query Trino chạy song song sẽ không lỗi table-not-found).
     spark.sql("CREATE NAMESPACE IF NOT EXISTS iceberg.gold")
-    spark.sql("DROP TABLE IF EXISTS iceberg.gold.users_enriched")
-    enriched.writeTo("iceberg.gold.users_enriched").using("iceberg").create()
+    enriched.writeTo("iceberg.gold.users_enriched").using("iceberg").createOrReplace()
 
     print(f"[users_enriched] Đã ghi {enriched.count()} records vào Gold.")
 
@@ -70,8 +71,7 @@ def build_user_stats(spark):
         .orderBy(F.col("total_users").desc())
     )
 
-    spark.sql("DROP TABLE IF EXISTS iceberg.gold.user_stats")
-    stats.writeTo("iceberg.gold.user_stats").using("iceberg").create()
+    stats.writeTo("iceberg.gold.user_stats").using("iceberg").createOrReplace()
 
     print(f"[user_stats] Đã ghi {stats.count()} records vào Gold.")
 

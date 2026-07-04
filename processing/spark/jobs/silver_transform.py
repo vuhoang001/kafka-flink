@@ -42,7 +42,10 @@ def transform_api_users(spark):
 
     watermark = get_watermark(spark, "iceberg.silver.api_users")
     if watermark:
-        bronze = bronze.filter(F.col("ingested_at") > watermark)
+        # >= (không phải >): record mới đến với ingested_at TRÙNG đúng max hiện tại
+        # (timestamp độ phân giải thấp / CDC cùng mili-giây) sẽ bị bỏ sót vĩnh viễn
+        # nếu dùng >. Reprocess biên là vô hại vì MERGE bên dưới idempotent.
+        bronze = bronze.filter(F.col("ingested_at") >= watermark)
 
     if bronze.isEmpty():
         print("[api_users] Không có data mới trong Bronze.")
@@ -134,7 +137,8 @@ def transform_cdc_users(spark):
 
     watermark = get_watermark(spark, "iceberg.silver.cdc_users")
     if watermark:
-        bronze = bronze.filter(F.col("ingested_at") > watermark)
+        # >= : xem giải thích ở transform_api_users — tránh bỏ sót record trùng biên.
+        bronze = bronze.filter(F.col("ingested_at") >= watermark)
 
     if bronze.isEmpty():
         print("[cdc_users] Không có data mới trong Bronze.")
