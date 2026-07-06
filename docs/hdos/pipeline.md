@@ -127,6 +127,27 @@ Batch JDBC hiện tại đọc lại **toàn bộ** mỗi lần — ổn cho dem
 
 Gold/mart **không đổi** — đó là lợi ích của việc tách tầng.
 
+## 7b. Serving — hdos-serving đọc gold thật (qua Trino)
+
+`hdos-serving` (FastAPI, 21 module) giờ đọc **gold marts thật** thay mock cho phần
+Tài chính. Cơ chế: cùng network `confluent` → client Trino tại `trino:8080`, catalog
+`iceberg`, schema `hdos_gold`.
+
+- Helper: `app/shared/trino_client.py` — `query(sql)` trả `list[dict]` (Decimal→float,
+  date→ISO); `query_or(sql, fallback)` nuốt lỗi → trả mock nếu Trino/bảng chưa sẵn
+  (**demo không bao giờ chết**).
+- Đã nối data thật:
+  - `GET /api/v1/m06/revenue/breakdown` ← `mart_revenue_by_service_object` (BHYT/viện phí/dịch vụ)
+  - `GET /api/v1/m06/revenue/daily`     ← `mart_revenue_daily` (mới)
+  - `GET /api/v1/m06/profitability`     ← `mart_revenue_by_department`
+  - `GET /api/v1/dashboard/revenue`     ← `mart_revenue_by_service_object` (breakdown)
+- Còn lại vẫn mock (chưa có gold domain tương ứng) — nối thêm khi build fact/mart mới.
+
+Deploy: cần **rebuild image** (thêm dep `trino`): `make hdos-up` (đã `--build`).
+Muốn thấy số thật thì gold phải có trước → chạy `make hdos-all`. Chưa có gold → API tự
+rơi về mock. Config qua env (mặc định đã đúng cho compose): `TRINO_HOST=trino`,
+`HDOS_GOLD_SCHEMA=hdos_gold`.
+
 ## 8. Cạm bẫy (đã xử trong code, nhắc để nhớ)
 
 1. **Tiền là float** → Silver cast `decimal(18,2)`. Đã làm cho mọi cột `dongia/tong*/gia*`.

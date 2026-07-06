@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.shared import data as shared
+from app.shared.trino_client import query_or
 from . import data
 
 router = APIRouter(prefix="/api/v1/dashboard", tags=["Executive Dashboard"])
@@ -35,8 +36,18 @@ def patient_flow():
 
 @router.get("/revenue")
 def revenue():
-    """Phân loại doanh thu + forecast EOD."""
-    return {"breakdown": data.REVENUE_BREAKDOWN, **data.REVENUE_SUMMARY}
+    """Cơ cấu doanh thu (gold mart thật) + forecast EOD (mock)."""
+    rows = query_or(
+        "SELECT ten_doi_tuong AS source, doanh_thu AS revenue "
+        "FROM mart_revenue_by_service_object ORDER BY revenue DESC",
+        None,
+    )
+    if rows:
+        total = sum(r["revenue"] for r in rows) or 1
+        for r in rows:
+            r["pct"] = round(r["revenue"] / total * 100, 1)
+    breakdown = rows if rows else data.REVENUE_BREAKDOWN
+    return {"breakdown": breakdown, **data.REVENUE_SUMMARY}
 
 
 @router.get("/ems")
