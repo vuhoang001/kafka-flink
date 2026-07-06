@@ -62,18 +62,29 @@ Tái dùng gần như 100%: `spark_session.py`, catalog Iceberg, Trino, pattern
   - **Bài học:** dùng `>` không phải `>=` — batch `createOrReplace` đóng dấu `_ingested_at` đồng loạt,
     `>=` sẽ bắt lại cả bảng. Incremental thật sự có ích cho **CDC** (per-row timestamp), ít cho batch full-replace.
   - Đã chứng minh: đổi 1 seller trong Postgres → chỉ `sellers` `merge 1 dòng`, 6 bảng kia "không có data mới".
-- [ ] **Phase 6 — Orchestration (Airflow)**: thêm service Airflow vào compose, viết DAG chạy `bronze → silver → gold` theo lịch + phụ thuộc. Học: DAG, scheduling, task dependency, catchup. (Có sẵn mẫu DAG trong `ingestion/dags/`.)
+- [x] **Phase 6 — Orchestration (Airflow)**: XONG, chạy xanh end-to-end **trên server** (192.168.100.60).
+  Airflow standalone trong compose (`docker/airflow/Dockerfile` = base + docker CLI, mount docker.sock),
+  DAG `orchestration/dags/olist_pipeline.py` (`olist_medallion`): BashOperator gọi `docker exec spark-master
+  spark-submit`, `bronze >> silver >> gold`, `@hourly`, `catchup=False`, retry 1 lần/2 phút.
+  Đã chứng kiến dependency thật: bronze fail → silver/gold `upstream_failed`; sửa xong → cả 3 xanh
+  (bronze 24s, silver 46s, gold 32s). `make airflow-up / airflow-pass`. UI port 8081.
 - [ ] **Phase 7 — Data quality (dbt tests)**: khai `sources.yml` cho bảng Olist + test `not_null`/`unique`/`accepted_values` theo bảng quyết định mục 9. Học: test khai báo, `dbt test`, CI chất lượng. (Đã bàn ở buổi trước.)
 - [ ] **Phase 8 — Iceberg maintenance + time-travel**: chạy `rewrite_data_files` + `expire_snapshots` cho bảng Olist; thử query time-travel (`FOR VERSION AS OF`). Học: nén small-file, snapshot, time-travel. (Giống `maintenance.py` sẵn có.)
 - [ ] **Phase 9 — BI dashboard**: cắm Metabase/Superset vào Trino, dựng dashboard trên star schema (doanh thu theo bang, review vs giao trễ...). Học: tầng phục vụ, trực quan hoá.
 
 ## 4. Trạng thái hiện tại
 
-**Phase 0–5 ĐÃ XONG** (batch medallion + CDC + incremental Silver). Tiếp theo: Phase 6–9.
+**Phase 0–6 ĐÃ XONG** (batch medallion + CDC + incremental Silver + Airflow). Tiếp theo: Phase 7–9.
+
+**Môi trường:** pipeline giờ deploy trên **server** `192.168.100.60` (repo `~/kafka-flink`, pull từ GitLab).
+Port từ máy dev: Airflow 8081 (admin, pass: `make airflow-pass`), Trino 8080, Flink UI 18081,
+kafka-connect 8083, schema-registry 8085, Postgres 5555, MinIO console (xem compose).
 
 Đã xong:
 - Phase 0–3: explore → bronze → silver → gold (star schema). Xem mục 3.
 - Phase 4: CDC `sellers` (Postgres→Debezium→Kafka→Flink→bronze mirror), demo live OK.
+  Setup DB nguồn đã **script hóa**: `cdc/olist-cdc-setup.sql` (idempotent) + seed bằng
+  `\copy olist.sellers(...) FROM 'data/olist/olist_sellers_dataset.csv' CSV HEADER`.
 - Files Spark: `processing/spark/jobs/olist/` (`olist_comon.py`, `olist_explore/bronze/silver/gold.py`).
 - Files Flink: `processing/flink/cdc_common.py` + `olist_sellers_cdc.py`.
 - `Makefile`: `make up/down/explore/bronze/silver/gold/trino` + `cdc-up/flink-up/cdc-deploy/cdc-flink/cdc-count/cdc-status`.
@@ -81,14 +92,25 @@ Tái dùng gần như 100%: `spark_session.py`, catalog Iceberg, Trino, pattern
 - **Sellers = nguồn CDC** (không còn CSV batch). Rebuild: cần Flink CDC job chạy trước khi `make silver`.
 
 Bài học vận hành đã gặp:
+- **`spark-submit` KHÔNG báo lỗi khi file trong `--py-files` không tồn tại** — nó lặng lẽ bỏ qua,
+  job chết bằng `ModuleNotFoundError` khó hiểu. Gặp thật khi commit "a" (d91d220) xóa nhầm
+  `spark_session.py` → DAG fail 5 run liền trên server. Đã restore (218a4f0).
+- **Silver "xanh giả"**: `transform_sellers` thấy nguồn CDC rỗng → in "không có data mới" → bỏ qua
+  → bảng `silver.olist_sellers` không được tạo → lỗi chỉ nổ ở **gold** (TABLE_OR_VIEW_NOT_FOUND).
+  Task success ≠ đủ data. (Phase 7 dbt test `not_null`/row-count sẽ bắt đúng loại lỗi này.)
+- **Setup tay không tái lập được**: Phase 4 setup Postgres bằng tay trên máy local → deploy server
+  thiếu sạch (không schema, không connector, không Flink job). Từ giờ mọi setup phải thành file
+  trong repo (đã làm: `cdc/olist-cdc-setup.sql`).
+- Commit lớn nên tách: "a" (d91d220) gộp thêm `hdos-serving` + lỡ xóa 5 file Spark + commit cả
+  `.venv/` (đã thêm `.gitignore`; còn nợ `git rm -r --cached hdos-serving/.venv`).
 - **Đừng xóa file Iceberg trực tiếp trên MinIO** → catalog (Postgres `catalogdb`,
   bảng `iceberg_tables`) lệch với storage → `CREATE OR REPLACE` báo "Location does not exist".
   Sửa: `DELETE FROM iceberg_tables WHERE table_namespace='gold'` rồi chạy lại. Muốn xóa
   bảng đúng cách: `DROP TABLE` (lúc bảng còn lành) để catalog + file xóa đồng bộ.
 - `MINIO_BUCKET` thực tế của môi trường này = `hoanggggf` (không phải `warehouse`).
 
-**Tiếp theo: Phase 6 (Orchestration — Airflow).** Kafka trong project CHỈ dùng cho CDC.
-Thứ tự học còn lại: **6 (Airflow) → 7 (dbt test) → 8 (maintenance) → 9 (BI).**
+**Tiếp theo: Phase 7 (Data quality — dbt tests).** Kafka trong project CHỈ dùng cho CDC.
+Thứ tự học còn lại: **7 (dbt test) → 8 (maintenance) → 9 (BI).**
 
 ## 5. Lệnh hay dùng
 
