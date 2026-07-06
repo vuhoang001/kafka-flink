@@ -7,7 +7,8 @@
 # ─────────────────────────────────────────────────────────────
 
 .PHONY: up down explore bronze silver gold trino cdc-up cdc-status \
-        flink-up cdc-deploy cdc-flink cdc-count airflow-up airflow-pass hdos-up
+        flink-up cdc-deploy cdc-flink cdc-count airflow-up airflow-pass hdos-up \
+        hdos-bronze hdos-silver hdos-gold hdos-all
 
 # Câu spark-submit dùng chung (sửa 1 chỗ → mọi target hưởng).
 SUBMIT = docker exec spark-master /opt/spark/bin/spark-submit \
@@ -79,6 +80,23 @@ silver:
 
 gold:
 	$(SUBMIT) /opt/spark/jobs/olist/olist_gold.py
+
+# ── Job HDOS (nguồn HIS Postgres qua JDBC) ──
+# --py-files nạp file chung: spark_session + hdos_common (giống Olist dùng olist_comon)
+HDOS_SUBMIT = docker exec spark-master /opt/spark/bin/spark-submit \
+	--master spark://spark-master:7077 \
+	--py-files /opt/spark/jobs/spark_session.py,/opt/spark/jobs/hdos/hdos_common.py
+
+hdos-bronze:
+	$(HDOS_SUBMIT) /opt/spark/jobs/hdos/hdos_bronze.py
+
+hdos-silver:
+	$(HDOS_SUBMIT) /opt/spark/jobs/hdos/hdos_silver.py
+
+hdos-gold:
+	$(HDOS_SUBMIT) /opt/spark/jobs/hdos/hdos_gold.py
+
+hdos-all: hdos-bronze hdos-silver hdos-gold
 
 # Mở Trino CLI tương tác (bảng đẹp, có header). Thoát: quit
 trino:

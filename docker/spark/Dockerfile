@@ -14,6 +14,10 @@ RUN wget -q https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-spark-runt
 RUN wget -q https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-aws-bundle/1.5.2/iceberg-aws-bundle-1.5.2.jar \
     -O /opt/spark/jars/iceberg-aws-bundle-1.5.2.jar
 
+# PostgreSQL JDBC — để đọc nguồn HIS (HDOS) qua SELECT (batch). CDC sẽ thay sau.
+RUN wget -q https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.3/postgresql-42.7.3.jar \
+    -O /opt/spark/jars/postgresql-42.7.3.jar
+
 COPY jobs/ /opt/spark/jobs/
 
 USER spark
