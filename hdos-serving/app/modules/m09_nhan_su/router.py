@@ -2,6 +2,7 @@ from fastapi import APIRouter, Query
 
 from app.shared import data as shared
 from . import data
+from app.shared.trino_client import query_or
 
 router = APIRouter(prefix="/api/v1/m09", tags=["M09 · Nhân sự & Credentialing"])
 
@@ -32,7 +33,13 @@ def _salary(staff: dict) -> dict:
 
 @router.get("/kpis")
 def kpis():
-    return data.KPIS
+    """Card tổng nhân sự = số thật từ dim_staff; ca trực/CCHN chưa có nguồn → mock.
+    (isdanglamviec trong HIS test = 0 toàn bộ nên không dùng để đếm 'đang làm việc')."""
+    cards = [dict(c) for c in data.KPIS]
+    rows = query_or("SELECT count(*) AS n FROM dim_staff", None)
+    if rows:
+        cards[0] = {**cards[0], "value": rows[0]["n"], "trend": "hồ sơ nhân viên trong HIS"}
+    return cards
 
 
 @router.get("/staff")
@@ -82,3 +89,11 @@ def cme_progress():
 def payroll():
     """Bảng lương mô phỏng (lương CB + PC trực + PC độc hại + thưởng KPI)."""
     return {"kpis": data.PAYROLL_KPIS, "rows": [_salary(s) for s in shared.STAFF]}
+
+
+@router.get("/workload")
+def workload():
+    """Khối lượng công việc theo nhân viên — gold mart thật."""
+    return query_or(
+        "SELECT ho_ten, chuc_vu, so_hoat_dong, tong_phut "
+        "FROM mart_staff_workload", [])

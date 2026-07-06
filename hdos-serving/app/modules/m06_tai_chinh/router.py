@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.shared.trino_client import query_or
+from app.shared.trino_client import dmy, query_or
 from . import data
 
 router = APIRouter(prefix="/api/v1/m06", tags=["M06 · Tài chính (RCM + DRG)"])
@@ -16,7 +16,32 @@ def _with_pct(rows):
 
 @router.get("/kpis")
 def kpis():
-    return data.KPIS
+    """2 card doanh thu = số thật (ngày mới nhất + tháng đó); RPA/đối soát giữ mock."""
+    cards = [dict(c) for c in data.KPIS]
+    day = query_or(
+        "SELECT date_key, doanh_thu FROM mart_revenue_daily "
+        "ORDER BY date_key DESC LIMIT 1", None)
+    if day:
+        cards[0] = {**cards[0], "label": "Doanh thu ngày gần nhất",
+                    "value": round(day[0]["doanh_thu"] / 1e9, 2), "unit": "tỷ",
+                    "trend": f"ngày {dmy(day[0]['date_key'])}"}
+    month = query_or(
+        "SELECT year, month, sum(doanh_thu) AS doanh_thu FROM mart_revenue_daily "
+        "GROUP BY year, month ORDER BY year DESC, month DESC LIMIT 1", None)
+    if month:
+        m = month[0]
+        cards[1] = {**cards[1], "label": f"Doanh thu tháng {m['month']}",
+                    "value": round(m["doanh_thu"] / 1e9, 1), "unit": "tỷ",
+                    "trend": f"{m['month']}/{m['year']}"}
+    return cards
+
+
+@router.get("/insurance-summary")
+def insurance_summary():
+    """Tổng hợp BHYT theo đối tượng từ hóa đơn (đã loại phiếu huỷ) — gold mart thật."""
+    return query_or(
+        "SELECT ten_doi_tuong, so_dong, tong_chi_phi, tong_bhyt, da_thu "
+        "FROM mart_insurance_summary", [])
 
 
 @router.get("/revenue/hourly")

@@ -51,3 +51,9 @@ def query_or(sql, fallback):
     except Exception as e:                     # Trino down / bảng chưa build / SQL sai
         print(f"[trino] query lỗi, dùng fallback: {e}")
         return fallback
+
+
+def dmy(date_iso):
+    """'2026-06-26' → '26/06' — gắn ngày dữ liệu thật vào trend của KPI card."""
+    s = str(date_iso)
+    return f"{s[8:10]}/{s[5:7]}"

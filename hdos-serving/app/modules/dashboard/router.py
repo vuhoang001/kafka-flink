@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from app.shared import data as shared
-from app.shared.trino_client import query_or
+from app.shared.trino_client import dmy, query_or
 from . import data
 
 router = APIRouter(prefix="/api/v1/dashboard", tags=["Executive Dashboard"])
@@ -9,8 +9,25 @@ router = APIRouter(prefix="/api/v1/dashboard", tags=["Executive Dashboard"])
 
 @router.get("/kpis")
 def kpis():
-    """6 KPI chính trên Executive Dashboard."""
-    return data.KPIS
+    """6 KPI chính — lượt khám & doanh thu lấy từ gold mart (ngày mới nhất có data),
+    các card chưa có nguồn thật giữ mock."""
+    cards = [dict(c) for c in data.KPIS]
+    flow = query_or(
+        "SELECT date_key, so_luot_kham FROM mart_patient_flow_daily "
+        "ORDER BY date_key DESC LIMIT 2", None)
+    if flow:
+        trend = f"ngày {dmy(flow[0]['date_key'])}"
+        if len(flow) > 1 and flow[1]["so_luot_kham"]:
+            pct = (flow[0]["so_luot_kham"] - flow[1]["so_luot_kham"]) / flow[1]["so_luot_kham"] * 100
+            trend = f"{'▲' if pct >= 0 else '▼'} {abs(pct):.0f}% so hôm trước · {trend}"
+        cards[0] = {**cards[0], "value": flow[0]["so_luot_kham"], "trend": trend}
+    rev = query_or(
+        "SELECT date_key, doanh_thu FROM mart_revenue_daily "
+        "ORDER BY date_key DESC LIMIT 1", None)
+    if rev:
+        cards[1] = {**cards[1], "value": round(rev[0]["doanh_thu"] / 1e9, 2),
+                    "trend": f"ngày {dmy(rev[0]['date_key'])}"}
+    return cards
 
 
 @router.get("/bed-occupancy")
@@ -36,18 +53,32 @@ def patient_flow():
 
 @router.get("/revenue")
 def revenue():
-    """Cơ cấu doanh thu (gold mart thật) + forecast EOD (mock)."""
+    """Cơ cấu doanh thu — số thật từ gold mart, map về đúng shape mock
+    (source/actual_pct/plan_pct); plan_pct lấy theo kế hoạch mock nếu trùng tên."""
     rows = query_or(
-        "SELECT ten_doi_tuong AS source, doanh_thu AS revenue "
-        "FROM mart_revenue_by_service_object ORDER BY revenue DESC",
+        "SELECT ten_doi_tuong AS source, doanh_thu "
+        "FROM mart_revenue_by_service_object ORDER BY doanh_thu DESC",
         None,
     )
     if rows:
-        total = sum(r["revenue"] for r in rows) or 1
-        for r in rows:
-            r["pct"] = round(r["revenue"] / total * 100, 1)
-    breakdown = rows if rows else data.REVENUE_BREAKDOWN
-    return {"breakdown": breakdown, **data.REVENUE_SUMMARY}
+        total = sum(r["doanh_thu"] for r in rows) or 1
+        plan = {b["source"]: b["plan_pct"] for b in data.REVENUE_BREAKDOWN}
+        breakdown = [
+            {"source": r["source"],
+             "actual_pct": round(r["doanh_thu"] / total * 100, 1),
+             "plan_pct": plan.get(r["source"], round(r["doanh_thu"] / total * 100, 1))}
+            for r in rows
+        ]
+    else:
+        breakdown = data.REVENUE_BREAKDOWN
+    summary = dict(data.REVENUE_SUMMARY)
+    rev = query_or(
+        "SELECT date_key, doanh_thu FROM mart_revenue_daily "
+        "ORDER BY date_key DESC LIMIT 1", None)
+    if rev:
+        summary["today_billion"] = round(rev[0]["doanh_thu"] / 1e9, 2)
+        summary["note"] = f"Doanh thu ngày {dmy(rev[0]['date_key'])} · gold mart"
+    return {"breakdown": breakdown, **summary}
 
 
 @router.get("/ems")

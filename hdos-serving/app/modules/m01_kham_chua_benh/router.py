@@ -1,13 +1,23 @@
 from fastapi import APIRouter, Query
 
 from . import data
+from app.shared.trino_client import dmy, query_or
 
 router = APIRouter(prefix="/api/v1/m01", tags=["M01 · Khám chữa bệnh"])
 
 
 @router.get("/kpis")
 def kpis():
-    return data.KPIS
+    """Card 'Tổng lượt khám' = số thật ngày mới nhất; các card realtime giữ mock."""
+    cards = [dict(c) for c in data.KPIS]
+    flow = query_or(
+        "SELECT date_key, so_luot_kham, so_benh_nhan FROM mart_patient_flow_daily "
+        "ORDER BY date_key DESC LIMIT 1", None)
+    if flow:
+        r = flow[0]
+        cards[0] = {**cards[0], "value": r["so_luot_kham"],
+                    "trend": f"{r['so_benh_nhan']} BN · ngày {dmy(r['date_key'])}"}
+    return cards
 
 
 @router.get("/clinic-rooms")
@@ -35,3 +45,11 @@ def emergency_cases(triage: str | None = Query(None, description="Lọc theo m�
     if triage:
         cases = [c for c in cases if c["triage"] == triage.upper()]
     return cases
+
+
+@router.get("/flow-daily")
+def flow_daily():
+    """Lượt khám + số bệnh nhân duy nhất theo ngày — gold mart thật."""
+    return query_or(
+        "SELECT date_key, year, month, so_luot_kham, so_benh_nhan "
+        "FROM mart_patient_flow_daily ORDER BY date_key DESC LIMIT 30", [])

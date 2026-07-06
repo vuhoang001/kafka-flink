@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app.shared import data as shared
 from . import data
+from app.shared.trino_client import query_or
 
 router = APIRouter(prefix="/api/v1/m02", tags=["M02 · Giường & Nội trú"])
 
@@ -56,3 +57,11 @@ def inpatient_detail(mrn: str):
         if p["mrn"] == mrn:
             return p
     raise HTTPException(404, f"Không tìm thấy BN {mrn}")
+
+
+@router.get("/los-by-department")
+def los_by_department():
+    """Số ngày nằm viện trung bình (LOS) theo khoa — gold mart thật."""
+    return query_or(
+        "SELECT departmentname, so_dot_dieu_tri, los_trung_binh "
+        "FROM mart_inpatient_los", [])
