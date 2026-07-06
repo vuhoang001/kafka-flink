@@ -22,11 +22,18 @@ iceberg.hdos_gold.*     ← dim_/fact_/mart_                             (hdos_g
    ▼  Trino query  /  Airflow orchestrate (DAG hdos_medallion)
 ```
 
-**Bucket RIÊNG cho HDOS.** HDOS dùng namespace `hdos_bronze/hdos_silver/hdos_gold`,
-mỗi cái tạo với `LOCATION s3://${MINIO_BUCKET_HDOS}/...` → data HDOS nằm ở bucket riêng
-(mặc định `hdos-warehouse`), TÁCH khỏi Olist (vẫn ở `${MINIO_BUCKET}`). Cùng 1 catalog
-`iceberg`, cùng MinIO/creds — chỉ khác bucket qua namespace location. Đổi tên bucket: sửa
-`MINIO_BUCKET_HDOS` trong `.env` (bucket được minio-init tạo tự động).
+**Bucket RIÊNG cho HDOS.** HDOS dùng namespace `hdos_bronze/hdos_silver/hdos_gold`, và
+**mỗi bảng được tạo với `LOCATION s3://${MINIO_BUCKET_HDOS}/<layer>/<table>`** →
+data HDOS nằm ở bucket riêng (mặc định `hdos-warehouse`), TÁCH khỏi Olist (`${MINIO_BUCKET}`).
+
+> **Vì sao per-table LOCATION, không phải namespace LOCATION?** Catalog này
+> (tabulario/iceberg-rest + JdbcCatalog) **lưu** location của namespace nhưng **bỏ qua**
+> nó khi đặt bảng — luôn dùng `CATALOG_WAREHOUSE` gốc (`s3://warehouse`) + tên namespace.
+> Đã kiểm chứng: namespace `hdos_bronze` có `location=s3://hdos-warehouse/...` nhưng bảng
+> vẫn rơi vào `s3://warehouse/hdos_bronze/...`. Nên phải ép LOCATION cho TỪNG bảng
+> (`hdos_common.create_table` + `table_location`). `create_table` cũng `DROP ... PURGE`
+> trước khi tạo → dọn sạch data cũ nếu từng nằm nhầm bucket. Đổi tên bucket: sửa
+> `MINIO_BUCKET_HDOS` trong `.env` (minio-init tự tạo bucket).
 
 **Vì sao Spark JDBC, không phải psycopg2 (`get_data.py`)?** `get_data.py` chỉ `print` —
 Bronze phải **ghi Iceberg**, mà thứ ghi Iceberg trong stack này là Spark. JDBC là cách

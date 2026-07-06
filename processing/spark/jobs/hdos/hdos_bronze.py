@@ -13,7 +13,9 @@ Chạy:  make hdos-bronze
 from pyspark.sql import functions as F
 
 from spark_session import get_spark
-from hdos_common import BRONZE_TABLES, read_pg, ensure_namespace, NS_BRONZE
+from hdos_common import (
+    BRONZE_TABLES, read_pg, ensure_namespace, create_table, table_location, NS_BRONZE,
+)
 
 
 def load_bronze(spark, cfg):
@@ -21,9 +23,12 @@ def load_bronze(spark, cfg):
     df = df.withColumn("_ingested_at", F.current_timestamp())
     df = df.withColumn("_source_table", F.lit(cfg["src"]))
 
+    # Ghi qua SQL để đặt được LOCATION (bucket HDOS) — writeTo không ép location được.
+    view = f"_src_{cfg['short']}"
+    df.createOrReplaceTempView(view)
     table = f"{NS_BRONZE}.{cfg['short']}"
-    df.writeTo(table).using("iceberg").createOrReplace()
-    print(f"[bronze] {table}: {df.count()} dòng  ← public.{cfg['src']}")
+    create_table(spark, table, f"SELECT * FROM {view}", table_location(NS_BRONZE, cfg["short"]))
+    print(f"[bronze] {table}  ← public.{cfg['src']}")
 
 
 def main():

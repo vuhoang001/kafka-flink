@@ -6,14 +6,14 @@ Trọng tâm Silver ở đây:
   - Đổi tên cột danh mục dài dòng → tên gọn dùng chung.
   - Giữ khóa tự nhiên để Gold join.
 
-Full-rebuild: CREATE OR REPLACE TABLE ... AS SELECT (atomic). Khi chuyển CDC,
+Full-rebuild: DROP PURGE + CREATE TABLE ... LOCATION (bucket HDOS) AS SELECT. Khi chuyển CDC,
 Silver có thể nâng lên MERGE + watermark như Olist (olist_comon) — chưa cần lúc này.
 
 Chạy:  make hdos-silver
 """
 
 from spark_session import get_spark
-from hdos_common import ensure_namespace, NS_SILVER
+from hdos_common import ensure_namespace, create_table, table_location, NS_SILVER
 
 
 SILVER = {
@@ -119,8 +119,7 @@ SILVER = {
 
 def build(spark, short, sql):
     table = f"{NS_SILVER}.{short}"
-    spark.sql(f"CREATE OR REPLACE TABLE {table} USING iceberg AS {sql}")
-    print(f"[silver] {table}: {spark.table(table).count()} dòng")
+    create_table(spark, table, sql, table_location(NS_SILVER, short))
 
 
 def main():

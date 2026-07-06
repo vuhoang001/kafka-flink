@@ -31,14 +31,26 @@ NS_GOLD   = "iceberg.hdos_gold"
 
 
 def ensure_namespace(spark, ns):
-    """Tạo namespace HDOS với LOCATION ở bucket riêng (idempotent).
+    """Tạo namespace HDOS (idempotent)."""
+    spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {ns}")
 
-    ns = 'iceberg.hdos_bronze' → LOCATION 's3://<HDOS_BUCKET>/hdos_bronze'.
-    Bảng tạo sau trong ns sẽ mặc định nằm dưới location này.
+
+def table_location(ns, short):
+    """Đường dẫn bucket riêng cho 1 bảng: s3://<HDOS_BUCKET>/<layer>/<table>.
+
+    LƯU Ý: catalog (tabulario/iceberg-rest) BỎ QUA location của namespace khi đặt
+    bảng — nó luôn dùng CATALOG_WAREHOUSE gốc. Nên phải đặt LOCATION cho TỪNG bảng
+    (dùng hàm này ở create_table) mới ép được data sang bucket HDOS.
     """
     sub = ns.split(".")[-1]                       # hdos_bronze / hdos_silver / hdos_gold
-    loc = f"s3://{HDOS_BUCKET}/{sub}"
-    spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {ns} LOCATION '{loc}'")
+    return f"s3://{HDOS_BUCKET}/{sub}/{short}"
+
+
+def create_table(spark, table, select_sql, location):
+    """DROP (PURGE dọn data cũ nếu nằm nhầm bucket) rồi CREATE tại LOCATION chỉ định."""
+    spark.sql(f"DROP TABLE IF EXISTS {table} PURGE")
+    spark.sql(f"CREATE TABLE {table} USING iceberg LOCATION '{location}' AS {select_sql}")
+    print(f"[gold/silver/bronze] {table} @ {location}: {spark.table(table).count()} dòng")
 
 
 # ── Cấu hình bảng nguồn cho Bronze ───────────────────────────────────────────
@@ -153,22 +165,3 @@ def read_pg(spark, cfg, num_partitions=8):
     return reader.load()
 
 
-# ── Silver helpers ───────────────────────────────────────────────────────────
-
-def cast_money(df, cols):
-    """float → decimal(18,2). Fix đuôi lẻ float của HIS (218191768.38...)."""
-    for c in cols:
-        if c in df.columns:
-            df = df.withColumn(c, F.col(c).cast("decimal(18,2)"))
-    return df
-
-
-def dedup_pk(df, keys):
-    """Giữ 1 dòng/khoá (đề phòng bản ghi trùng khi đọc lại). Không cần order."""
-    return df.dropDuplicates(keys)
-
-
-def write_silver(df, short):
-    table = f"{NS_SILVER}.{short}"
-    df.writeTo(table).using("iceberg").createOrReplace()
-    print(f"[silver] {table}: {df.count()} dòng")

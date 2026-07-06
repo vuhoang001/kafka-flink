@@ -15,13 +15,13 @@ HDOS Gold — Silver → Star Schema (Kimball) + marts. Lát cắt Tài chính +
 MỞ RỘNG: thêm domain (lab/mổ/dược) = thêm bảng vào Bronze/Silver rồi thêm dim/fact/mart
 ở đây. Xem docs/hdos/pipeline.md §Mở rộng.
 
-Full-rebuild: CREATE OR REPLACE TABLE AS SELECT. Thứ tự: dim → fact → mart.
+Full-rebuild: DROP PURGE + CREATE TABLE ... LOCATION (bucket HDOS) AS SELECT. Thứ tự: dim → fact → mart.
 
 Chạy:  make hdos-gold
 """
 
 from spark_session import get_spark
-from hdos_common import ensure_namespace, NS_GOLD
+from hdos_common import ensure_namespace, create_table, table_location, NS_GOLD
 
 
 # ══ DIMENSIONS ═══════════════════════════════════════════════════════════════
@@ -180,8 +180,7 @@ MARTS = {
 
 def build(spark, table, sql):
     full = f"{NS_GOLD}.{table}"
-    spark.sql(f"CREATE OR REPLACE TABLE {full} USING iceberg AS {sql}")
-    print(f"[gold] {full}: {spark.table(full).count()} dòng")
+    create_table(spark, full, sql, table_location(NS_GOLD, table))
 
 
 def main():
