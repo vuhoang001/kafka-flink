@@ -433,6 +433,24 @@ services:
     networks:
       - confluent
 
+  # ─────────────────────────────────────────
+  # HDOS SERVING API (FastAPI — mock data demo 21 module)
+  # ─────────────────────────────────────────
+  hdos-serving:
+    build:
+      context: ./hdos-serving
+      dockerfile: ../docker/hdos-serving/Dockerfile
+    container_name: hdos-serving
+    ports:
+      - "8000:8000"
+    networks:
+      - confluent
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 networks:
   confluent:
 

@@ -7,7 +7,7 @@
 # ─────────────────────────────────────────────────────────────
 
 .PHONY: up down explore bronze silver gold trino cdc-up cdc-status \
-        flink-up cdc-deploy cdc-flink cdc-count airflow-up airflow-pass
+        flink-up cdc-deploy cdc-flink cdc-count airflow-up airflow-pass hdos-up
 
 # Câu spark-submit dùng chung (sửa 1 chỗ → mọi target hưởng).
 SUBMIT = docker exec spark-master /opt/spark/bin/spark-submit \
@@ -61,6 +61,11 @@ airflow-up:
 airflow-pass:
 	@docker exec airflow cat /opt/airflow/standalone_admin_password.txt 2>/dev/null && echo \
 		|| docker logs airflow 2>&1 | grep -i 'password' | tail -3
+
+# ── HDOS Serving API (mock data demo 21 module) ──
+hdos-up:
+	docker compose up -d --build hdos-serving
+	@echo 'HDOS API: http://localhost:8000/docs'
 
 # ── Job Olist ──
 explore:
