@@ -173,7 +173,8 @@ services:
       /bin/sh -c "
       mc alias set local ${MINIO_ENDPOINT} ${MINIO_USER} ${MINIO_PASSWORD} &&
       mc mb --ignore-existing local/${MINIO_BUCKET} &&
-      echo 'Bucket ${MINIO_BUCKET} created.'
+      mc mb --ignore-existing local/${MINIO_BUCKET_HDOS} &&
+      echo 'Buckets ${MINIO_BUCKET} + ${MINIO_BUCKET_HDOS} created.'
       "
     networks:
       - confluent
@@ -235,6 +236,7 @@ services:
       ICEBERG_REST_URI: ${ICEBERG_REST_URI}
       MINIO_ENDPOINT: ${MINIO_ENDPOINT}
       MINIO_BUCKET: ${MINIO_BUCKET}
+      MINIO_BUCKET_HDOS: ${MINIO_BUCKET_HDOS}
       AWS_REGION: ${AWS_REGION}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
@@ -265,6 +267,7 @@ services:
       ICEBERG_REST_URI: ${ICEBERG_REST_URI}
       MINIO_ENDPOINT: ${MINIO_ENDPOINT}
       MINIO_BUCKET: ${MINIO_BUCKET}
+      MINIO_BUCKET_HDOS: ${MINIO_BUCKET_HDOS}
       AWS_REGION: ${AWS_REGION}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}

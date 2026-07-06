@@ -20,6 +20,26 @@ HIS_USER     = os.environ["HIS_USER"]
 HIS_PASSWORD = os.environ["HIS_PASSWORD"]
 JDBC_DRIVER  = "org.postgresql.Driver"
 
+# HDOS ghi vào BUCKET RIÊNG (tách khỏi Olist). Cơ chế: namespace HDOS có LOCATION
+# trỏ vào bucket này → mọi bảng tạo trong namespace tự nằm ở đó, không đụng
+# namespace bronze/silver/gold của Olist (vẫn ở MINIO_BUCKET).
+HDOS_BUCKET = os.environ.get("MINIO_BUCKET_HDOS", "hdos-warehouse")
+
+NS_BRONZE = "iceberg.hdos_bronze"
+NS_SILVER = "iceberg.hdos_silver"
+NS_GOLD   = "iceberg.hdos_gold"
+
+
+def ensure_namespace(spark, ns):
+    """Tạo namespace HDOS với LOCATION ở bucket riêng (idempotent).
+
+    ns = 'iceberg.hdos_bronze' → LOCATION 's3://<HDOS_BUCKET>/hdos_bronze'.
+    Bảng tạo sau trong ns sẽ mặc định nằm dưới location này.
+    """
+    sub = ns.split(".")[-1]                       # hdos_bronze / hdos_silver / hdos_gold
+    loc = f"s3://{HDOS_BUCKET}/{sub}"
+    spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {ns} LOCATION '{loc}'")
+
 
 # ── Cấu hình bảng nguồn cho Bronze ───────────────────────────────────────────
 # columns: chỉ lấy cột cần (tránh kéo 200 cột rác + PII). big/pk: đọc chia
@@ -149,6 +169,6 @@ def dedup_pk(df, keys):
 
 
 def write_silver(df, short):
-    table = f"iceberg.silver.hdos_{short}"
+    table = f"{NS_SILVER}.{short}"
     df.writeTo(table).using("iceberg").createOrReplace()
     print(f"[silver] {table}: {df.count()} dòng")

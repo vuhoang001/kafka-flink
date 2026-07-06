@@ -13,6 +13,7 @@ Chạy:  make hdos-silver
 """
 
 from spark_session import get_spark
+from hdos_common import ensure_namespace, NS_SILVER
 
 
 SILVER = {
@@ -21,20 +22,20 @@ SILVER = {
         SELECT dm_serviceobjectid,
                dm_serviceobjectname AS ten_doi_tuong,   -- BHYT/viện phí/dịch vụ...
                vat
-        FROM iceberg.bronze.hdos_dm_serviceobject
+        FROM iceberg.hdos_bronze.dm_serviceobject
     """,
     "dm_billaccount_group": """
         SELECT dm_billaccount_groupid,
                dm_billaccount_groupcode,
                dm_billaccount_groupname AS ten_nhom_tk
-        FROM iceberg.bronze.hdos_dm_billaccount_group
+        FROM iceberg.hdos_bronze.dm_billaccount_group
     """,
     "department": """
         SELECT departmentid, departmentcode, departmentname,
                dm_departmenttypeid, dm_khoilamsangid,
                CAST(sogiuongthucke AS int) AS so_giuong,
                userid_truongkhoa
-        FROM iceberg.bronze.hdos_department
+        FROM iceberg.hdos_bronze.department
     """,
     "dm_service": """
         SELECT dm_05_danhmucdichvuid       AS serviceid,
@@ -44,7 +45,7 @@ SILVER = {
                CAST(don_gia AS decimal(18,2))        AS don_gia,
                CAST(gia_thanh_toan AS decimal(18,2)) AS gia_thanh_toan,
                ma_cskcb
-        FROM iceberg.bronze.hdos_dm_service
+        FROM iceberg.hdos_bronze.dm_service
     """,
     # nhanvien đã strip PII ở Bronze — Silver chỉ đổi tên.
     "nhanvien": """
@@ -52,7 +53,7 @@ SILVER = {
                nhanvienname    AS ho_ten,
                nhanvienchucvu  AS chuc_vu,
                dm_nhanvientypeid, khoachucnangid, dm_gioitinhid, isdanglamviec
-        FROM iceberg.bronze.hdos_nhanvien
+        FROM iceberg.hdos_bronze.nhanvien
     """,
 
     # ── Header lượt khám ──
@@ -67,7 +68,7 @@ SILVER = {
                CAST(tongbenhnhan   AS decimal(18,2)) AS tongbenhnhan,
                CAST(tongnguonkhac  AS decimal(18,2)) AS tongnguonkhac,
                tuyen_benh_vien, chi_tra_trai_tuyen
-        FROM iceberg.bronze.hdos_patientrecord
+        FROM iceberg.hdos_bronze.patientrecord
     """,
 
     # ── Fact trung tâm: chỉ định dịch vụ + viện phí ──
@@ -90,7 +91,7 @@ SILVER = {
                CAST(tongnguonkhac AS decimal(18,2)) AS tongnguonkhac,
                CAST(tongdathu     AS decimal(18,2)) AS tongdathu,
                servicecode, servicename
-        FROM iceberg.bronze.hdos_servicedata
+        FROM iceberg.hdos_bronze.servicedata
     """,
 
     # ── Fact hóa đơn dịch vụ ──
@@ -111,20 +112,20 @@ SILVER = {
                CAST(tongbhyt         AS decimal(18,2)) AS tongbhyt,
                CAST(tongdathu        AS decimal(18,2)) AS tongdathu,
                huyphieu_status, isngoaigio
-        FROM iceberg.bronze.hdos_serviceinvoice
+        FROM iceberg.hdos_bronze.serviceinvoice
     """,
 }
 
 
 def build(spark, short, sql):
-    table = f"iceberg.silver.hdos_{short}"
+    table = f"{NS_SILVER}.{short}"
     spark.sql(f"CREATE OR REPLACE TABLE {table} USING iceberg AS {sql}")
     print(f"[silver] {table}: {spark.table(table).count()} dòng")
 
 
 def main():
     spark = get_spark("hdos_silver")
-    spark.sql("CREATE NAMESPACE IF NOT EXISTS iceberg.silver")
+    ensure_namespace(spark, NS_SILVER)            # namespace HDOS ở bucket riêng
 
     for short, sql in SILVER.items():
         build(spark, short, sql)

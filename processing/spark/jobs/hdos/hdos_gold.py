@@ -21,6 +21,7 @@ Chạy:  make hdos-gold
 """
 
 from spark_session import get_spark
+from hdos_common import ensure_namespace, NS_GOLD
 
 
 # ══ DIMENSIONS ═══════════════════════════════════════════════════════════════
@@ -28,25 +29,25 @@ DIMS = {
     "dim_service": """
         SELECT serviceid, ma_bhyt, ten_dich_vu, nhom_dich_vu_id,
                don_gia, gia_thanh_toan
-        FROM iceberg.silver.hdos_dm_service
+        FROM iceberg.hdos_silver.dm_service
     """,
 
     "dim_service_object": """
         SELECT dm_serviceobjectid, ten_doi_tuong, vat
-        FROM iceberg.silver.hdos_dm_serviceobject
+        FROM iceberg.hdos_silver.dm_serviceobject
     """,
 
     "dim_department": """
         SELECT departmentid, departmentcode, departmentname,
                dm_khoilamsangid AS khoi_lam_sang_id, so_giuong
-        FROM iceberg.silver.hdos_department
+        FROM iceberg.hdos_silver.department
     """,
 
     "dim_staff": """
         SELECT nhanvienid AS userid, nhanviencode, ho_ten, chuc_vu,
                dm_nhanvientypeid AS loai_nhan_vien_id, khoachucnangid AS khoa_id,
                isdanglamviec
-        FROM iceberg.silver.hdos_nhanvien
+        FROM iceberg.hdos_silver.nhanvien
     """,
 
     # 1 dòng/người thật (patientid). Nhiều lượt khám/người → dedup giữ lượt mới nhất.
@@ -56,7 +57,7 @@ DIMS = {
                    row_number() OVER (
                        PARTITION BY patientid ORDER BY patientrecorddate DESC
                    ) AS rn
-            FROM iceberg.silver.hdos_patientrecord
+            FROM iceberg.hdos_silver.patientrecord
             WHERE patientid IS NOT NULL
         )
         SELECT patientid,
@@ -70,7 +71,7 @@ DIMS = {
         WITH bounds AS (
             SELECT min(date(servicedatadate)) AS d0,
                    max(date(servicedatadate)) AS d1
-            FROM iceberg.silver.hdos_servicedata
+            FROM iceberg.hdos_silver.servicedata
             WHERE servicedatadate IS NOT NULL
         ),
         days AS (
@@ -105,7 +106,7 @@ FACTS = {
                datediff(do_servicedatadate, servicedatadate) AS ngay_cho_thuc_hien,
                soluong, dongia, miengiam,
                tongchiphi, tongbhyt, tongbenhnhan, tongnguonkhac, tongdathu
-        FROM iceberg.silver.hdos_servicedata
+        FROM iceberg.hdos_silver.servicedata
     """,
 
     # Grain hóa đơn — 1 dòng dịch vụ trên hóa đơn.
@@ -118,7 +119,7 @@ FACTS = {
                sotiendathu_vat0, sotiendathu_vat5, sotiendathu_bhyt,
                sotiencanthu, tongchiphi, tongbhyt, tongdathu,
                huyphieu_status
-        FROM iceberg.silver.hdos_serviceinvoice
+        FROM iceberg.hdos_silver.serviceinvoice
     """,
 
     # Header lượt khám — 1 lượt. tongchiphi = tổng line (đừng cộng với fact line).
@@ -130,7 +131,7 @@ FACTS = {
                tongchiphi, tongchiphi_vp, tongchiphi_bh,
                tongbhyt, tongbenhnhan, tongnguonkhac,
                tuyen_benh_vien, chi_tra_trai_tuyen
-        FROM iceberg.silver.hdos_patientrecord
+        FROM iceberg.hdos_silver.patientrecord
     """,
 }
 
@@ -144,8 +145,8 @@ MARTS = {
                round(sum(f.tongchiphi))   AS doanh_thu,
                round(sum(f.tongbhyt))     AS phan_bhyt,
                round(sum(f.tongbenhnhan)) AS phan_benh_nhan
-        FROM iceberg.gold.hdos_fact_service_order f
-        JOIN iceberg.gold.hdos_dim_date d ON f.date_key = d.date_key
+        FROM iceberg.hdos_gold.fact_service_order f
+        JOIN iceberg.hdos_gold.dim_date d ON f.date_key = d.date_key
         GROUP BY d.date_key, d.year, d.month
         ORDER BY d.date_key
     """,
@@ -156,8 +157,8 @@ MARTS = {
                count(*)                 AS so_chi_dinh,
                round(sum(f.tongchiphi))   AS doanh_thu,
                round(sum(f.tongbhyt))     AS phan_bhyt
-        FROM iceberg.gold.hdos_fact_service_order f
-        JOIN iceberg.gold.hdos_dim_department dep ON f.departmentid = dep.departmentid
+        FROM iceberg.hdos_gold.fact_service_order f
+        JOIN iceberg.hdos_gold.dim_department dep ON f.departmentid = dep.departmentid
         GROUP BY dep.departmentname
         ORDER BY doanh_thu DESC
     """,
@@ -169,8 +170,8 @@ MARTS = {
                round(sum(f.tongchiphi))   AS doanh_thu,
                round(sum(f.tongbhyt))     AS phan_bhyt,
                round(sum(f.tongbenhnhan)) AS phan_benh_nhan
-        FROM iceberg.gold.hdos_fact_service_order f
-        JOIN iceberg.gold.hdos_dim_service_object so ON f.dm_serviceobjectid = so.dm_serviceobjectid
+        FROM iceberg.hdos_gold.fact_service_order f
+        JOIN iceberg.hdos_gold.dim_service_object so ON f.dm_serviceobjectid = so.dm_serviceobjectid
         GROUP BY so.ten_doi_tuong
         ORDER BY doanh_thu DESC
     """,
@@ -178,14 +179,14 @@ MARTS = {
 
 
 def build(spark, table, sql):
-    full = f"iceberg.gold.hdos_{table}"
+    full = f"{NS_GOLD}.{table}"
     spark.sql(f"CREATE OR REPLACE TABLE {full} USING iceberg AS {sql}")
     print(f"[gold] {full}: {spark.table(full).count()} dòng")
 
 
 def main():
     spark = get_spark("hdos_gold")
-    spark.sql("CREATE NAMESPACE IF NOT EXISTS iceberg.gold")
+    ensure_namespace(spark, NS_GOLD)              # namespace HDOS ở bucket riêng
 
     print("── DIMENSIONS ──")
     for t, sql in DIMS.items():
