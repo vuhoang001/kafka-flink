@@ -141,7 +141,9 @@
 - **Nguồn**: `tb_instrumentresultdata`. **Dòng**: 1.421.856 → **CDC**.
 - **Grain**: 1 **chỉ số xét nghiệm** (1 test trong 1 mẫu). **Khóa**: `instrumentresultdataid`.
 - FK dim: `servicedataid` (nối về chỉ định), `instrumentid` (máy).
-- Thời gian: `createdate, testdate` → TAT.
+- **BẪY dữ liệu thật**: `createdate` là TEXT và NULL 100%; `testdate` rác `0001-01-01`
+  ở 99.9% dòng. → Ngày của fact lấy từ **servicedata.servicedatadate** (join
+  `servicedataid`, khớp ~73%); TAT chỉ tính được ở số ít dòng có `testdate` sạch.
 - Đo: `testvalue, testunit, testrange` (khoảng tham chiếu), `testcode, testname`.
 - Cờ bất thường: suy từ `testvalue` vs `testrange` (ngoài khoảng = abnormal/critical).
 
@@ -151,6 +153,8 @@
 - FK dim: `patientrecordid, medicalrecordid, servicedataid, equipmentid,
   userid_nguoithuchien, userid_nguoitraketqua`.
 - Thời gian: `ngaynhap, ngaythuchien, ngaytraketqua` → thời gian trả kết quả.
+- **BẪY dữ liệu thật**: `ngaynhap` = ngày **nhập liệu** (sau `ngaythuchien` ở 100% ca)
+  → TAT đúng = `ngaytraketqua - ngaythuchien`. 6 dòng `ngaythuchien = 0001-01-01` → NULL ở Silver.
 
 ### fact_surgery  *(phẫu thuật & thủ thuật)*
 - **Nguồn**: `tb_servicedata_pttt`. **Dòng**: 62.458.

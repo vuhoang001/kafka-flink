@@ -119,6 +119,96 @@ BRONZE_TABLES = [
                     "medicalrecordid", "userid", "departmentid", "roomid", "isngoaigio",
                     "dm_serviceobjectid", "tongchiphi", "tongbhyt", "tongdathu"],
     },
+
+    # ── Danh mục bổ sung (dim) ──
+    {
+        "src": "tb_dm_03_danhmucthuoc", "short": "dm_medicine", "pk": None, "big": False,
+        "columns": ["dm_03_danhmucthuocid", "ma_thuoc", "ten_thuoc", "ten_hoat_chat",
+                    "don_vi_tinh", "ham_luong", "duong_dung", "don_gia", "don_gia_bh",
+                    "nha_sx", "nuoc_sx", "dm_03_danhmucthuocgroupid"],
+    },
+    {
+        "src": "tb_dm_icd10", "short": "dm_icd10", "pk": None, "big": False,
+        "columns": ["dm_icd10code", "dm_icd10name", "dm_icd10name_en", "dm_icd10chapter",
+                    "dm_icd10group", "ma_drg", "dm_icd10_benhungthu"],
+    },
+
+    # ── M08 Thiết bị y tế ──
+    {
+        "src": "tb_dm_06_danhmucmayte", "short": "dm_equipment", "pk": None, "big": False,
+        "columns": ["dm_06_danhmucmayyteid", "dm_06_danhmucmayytegroupid", "ten_tb",
+                    "ky_hieu", "ma_may", "so_luu_hanh", "congty_sx", "nuoc_sx",
+                    "nam_sx", "nam_sd", "hd_tu", "hd_den"],
+    },
+
+    # ── M02 Nội trú: bệnh án + giường ──
+    {
+        "src": "tb_medicalrecord", "short": "medicalrecord", "pk": "medicalrecordid", "big": False,
+        "columns": ["medicalrecordid", "patientrecordid", "departmentid_in", "departmentid",
+                    "roomid", "bedid", "userid_dieutri", "medicalrecorddate_in",
+                    "medicalrecorddate_out", "chandoan_in_icd10", "chandoan_icd10",
+                    "dm_ketquadieutriid", "dm_hinhthucravienid", "dm_medicalrecordtypeid",
+                    "isphauthuat", "isthuthuat", "istaibien", "isbienchung"],
+    },
+    {
+        "src": "tb_servicedata_bed", "short": "servicedata_bed", "pk": "servicedata_bedid", "big": False,
+        "columns": ["servicedata_bedid", "patientrecordid", "medicalrecordid", "departmentid",
+                    "roomid", "bedid", "userid_dieutri", "ngayvao", "ngayra",
+                    "soluongnamghep", "huy_is"],
+    },
+
+    # ── M03 Cận lâm sàng: xét nghiệm + CĐHA ──
+    {
+        "src": "tb_instrumentresultdata", "short": "lab_result", "pk": "instrumentresultdataid", "big": True,
+        "columns": ["instrumentresultdataid", "instrumentid", "instrumentresultid",
+                    "servicedataid", "testcode", "testname", "testvalue", "testunit",
+                    "testrange", "createdate", "testdate"],
+    },
+    {
+        "src": "tb_servicedata_cdha", "short": "servicedata_cdha", "pk": "servicedata_cdhaid", "big": False,
+        "columns": ["servicedata_cdhaid", "patientrecordid", "medicalrecordid", "servicedataid",
+                    "equipmentid", "ngaynhap", "ngaythuchien", "ngaytraketqua",
+                    "userid_nguoithuchien", "userid_nguoitraketqua"],
+    },
+
+    # ── M04 Phẫu thuật ──
+    {
+        "src": "tb_servicedata_pttt", "short": "servicedata_pttt", "pk": "servicedata_ptttid", "big": False,
+        "columns": ["servicedata_ptttid", "patientrecordid", "medicalrecordid", "serviceid",
+                    "departmentid", "roomid", "userid_phauthuatvien_1", "userid_bacsigayme",
+                    "ngaypttt", "ngaypttt_end", "dm_pttt_loaiid", "dm_pttt_phuongphapid",
+                    "dm_pttt_taibienid", "dm_pttt_tuvongid",
+                    "chandoan_truoc_phauthuat_icd10", "chandoan_sau_phauthuat_icd10"],
+    },
+
+    # ── M07 Dược: hóa đơn thuốc + cấp phát + tồn kho ──
+    {
+        "src": "tb_medicinebill", "short": "medicinebill", "pk": "medicinebillid", "big": True,
+        "columns": ["medicinebillid", "patientrecordid", "userid_bacsi", "departmentid",
+                    "roomid", "medicine_nhacungcapid", "chandoan_icd10", "medicalrecordid",
+                    "medicinebilldate", "medicinebillusedate", "dm_medicinebilltypeid",
+                    "tongchiphi", "tongdathu", "tongmiengiam", "tongtienhoadon"],
+    },
+    {
+        # KHÔNG có departmentid/roomid (chỉ medicine_export_room) → join khoa qua medicinebill.
+        "src": "tb_medicinedata", "short": "medicinedata", "pk": "medicinedataid", "big": True,
+        "columns": ["medicinedataid", "medicineid", "medicinebillid", "servicedataid",
+                    "medicinestoreid", "medicine_export_room", "medicine_export_date",
+                    "soluong", "medicine_gia", "medicine_gia_ban", "giabhyt", "giavienphi",
+                    "giadichvu", "thuoc_duongdung", "thuoc_luongdung"],
+    },
+    {
+        "src": "tb_medicinestore", "short": "medicinestore", "pk": "medicinestoreid", "big": False,
+        "columns": ["medicinestoreid", "medicineid", "departmentid", "roomid",
+                    "soluongdauky", "soluongtonkho", "soluongduyetxuat", "soluongluutru"],
+    },
+
+    # ── M09 Nhân sự: hoạt động ──
+    {
+        "src": "tb_nhanvienactivity", "short": "nhanvienactivity", "pk": "nhanvienactivityid", "big": True,
+        "columns": ["nhanvienactivityid", "nhanvienid", "servicedataid", "treatmentid",
+                    "activitytypeid", "begintime", "endtime"],
+    },
 ]
 
 
