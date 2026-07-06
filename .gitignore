@@ -5,5 +5,5 @@ __pycache__/
 *.pyo
 .env
 logs/
-data/
+!data/olist
 .vscode/
