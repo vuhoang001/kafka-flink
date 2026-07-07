@@ -1,0 +1,24 @@
+version: 2
+
+sources:
+  - name: hdos_silver
+    database: iceberg
+    schema: hdos_silver
+    tables: 
+      - name: nhanvien
+        columns: 
+          - name: nhanviencode
+            tests: 
+              - not_null
+              - unique
+      
+  # - name: hdos_gold
+  #   database: iceberg
+  #   schema: hdos_gold
+  #   tables: 
+  #     - name: hdos_gold
+  #       columns: 
+  #         - name: order_id
+  #           tests: 
+  #             - not_null
+  #             - unique

@@ -1,0 +1,13 @@
+version: 2
+
+sources:
+  - name: olist_silver
+    database: iceberg
+    schema: silver
+    tables: 
+      - name: olist_orders
+        columns: 
+          - name: order_id
+            tests: 
+              - not_null
+              - unique

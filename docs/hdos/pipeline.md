@@ -8,7 +8,7 @@
 ## 1. Kiến trúc
 
 ```
-HIS Postgres (14.224.138.121:16386, external)
+HIS Postgres (<HIS_HOST>:<HIS_PORT>, external)
    │  Spark JDBC SELECT (partitioned theo pk cho bảng lớn)
    ▼
 iceberg.hdos_bronze.*   ← raw landing, +_ingested_at +_source_table   (hdos_bronze.py)
@@ -68,8 +68,8 @@ docker/spark/Dockerfile               # +postgresql-42.7.3.jar (JDBC driver)
 
 1. **Điền creds HIS vào `.env`** (KHÔNG commit — `.env` đã gitignore):
    ```
-   HIS_JDBC_URL=jdbc:postgresql://14.224.138.121:16386/cloud_testsnbn_0604
-   HIS_USER=foxai_01
+   HIS_JDBC_URL=jdbc:postgresql://<HIS_HOST>:<HIS_PORT>/<his_database>
+   HIS_USER=<his_user>
    HIS_PASSWORD=<mật khẩu thật>
    ```
 2. **Rebuild image Spark** để có JDBC driver (Dockerfile đã thêm postgresql jar):
@@ -77,8 +77,8 @@ docker/spark/Dockerfile               # +postgresql-42.7.3.jar (JDBC driver)
    docker compose build spark-master spark-worker
    make up        # bật lại minio/iceberg/spark
    ```
-3. **Kiểm mạng**: container Spark trên server phải ra được `14.224.138.121:16386`.
-   Test: `docker exec spark-master bash -lc "getent hosts 14.224.138.121 || true"` và
+3. **Kiểm mạng**: container Spark trên server phải ra được `<HIS_HOST>:<HIS_PORT>`.
+   Test: `docker exec spark-master bash -lc "getent hosts <HIS_HOST> || true"` và
    thử 1 câu nhỏ (chạy `make hdos-bronze`, nếu treo ở connect → firewall/outbound).
 
 ## 5. Chạy

@@ -32,8 +32,7 @@ FORECAST = [
 PATIENT_FLOW = [
     {"stage": "Đăng ký", "count": 1247, "state": "done"},
     {"stage": "Chờ khám", "count": 312, "state": "warn"},
-    {"stage": "Đang khám", "count": 89, "state": "done"},
-    {"stage": "Chờ CLS", "count": 145, "state": "pending"},
+    {"stage": "Đang khám", "count": 89, "state": "done"}, {"stage": "Chờ CLS", "count": 145, "state": "pending"},
     {"stage": "Nhận KQ", "count": 203, "state": "pending"},
     {"stage": "Kê đơn/NV", "count": 498, "state": "done"},
     {"stage": "Hoàn thành", "count": 498, "state": "done"},

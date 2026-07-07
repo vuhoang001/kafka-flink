@@ -1,12 +1,13 @@
-realtime_streaming:
-  target: dev
-  outputs:
-    dev:
-      type: trino
+data_quality: 
+  target: dev 
+  outputs: 
+    dev: 
+      type: trino 
       method: none
-      host: localhost
+      host: "{{ env_var('TRINO_HOST', 'localhost') }}"
       port: 8080
-      database: iceberg   # tên catalog Trino = tên file iceberg.properties
-      schema: bronze       # default schema (override per-model trong dbt_project.yml)
+      user: dbt 
+      database: iceberg
+      schema: silver
       threads: 4
       prepared_statements_enabled: false

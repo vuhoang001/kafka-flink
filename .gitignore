@@ -8,3 +8,5 @@ __pycache__/
 logs/
 !data/olist
 .vscode/
+target/
+.user.yml

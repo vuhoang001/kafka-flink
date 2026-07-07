@@ -1,7 +1,7 @@
 # HDOS — Mô hình chiều (Dimensions / Facts / Marts) cho 21 module
 
 > Thiết kế star-schema cho warehouse phục vụ app **FOXAI HDOS v3.0** (21 module +
-> Executive Dashboard). Nguồn: HIS Postgres `cloud_testsnbn_0604` (`processing/his/`).
+> Executive Dashboard). Nguồn: HIS Postgres `<his_database>` (`processing/his/`).
 > Nguyên tắc: **conformed dimensions** dùng chung cho mọi fact; mỗi mart nuôi 1–vài
 > endpoint HDOS. Đưa về medallion Bronze → Silver → Gold như luồng Olist.
 

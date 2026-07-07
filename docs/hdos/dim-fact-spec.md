@@ -1,7 +1,7 @@
 # HDOS — Spec chi tiết Dimensions & Facts (cột thật từ HIS)
 
 > Spec build-ready: mỗi dim/fact có **nguồn, grain, khóa tự nhiên, danh sách cột** đã
-> rút gọn từ cột thật của Postgres `cloud_testsnbn_0604`. Dùng để code Silver/Gold.
+> rút gọn từ cột thật của Postgres `<his_database>`. Dùng để code Silver/Gold.
 > Marts + ánh xạ 21 module xem `dimensional-model.md`.
 >
 > Quy ước: cột ghi dạng `nguồn_col → đích_col` (đổi tên) hoặc `col` (giữ nguyên).
