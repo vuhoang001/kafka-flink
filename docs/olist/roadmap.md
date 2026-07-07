@@ -68,13 +68,13 @@ Tái dùng gần như 100%: `spark_session.py`, catalog Iceberg, Trino, pattern
   spark-submit`, `bronze >> silver >> gold`, `@hourly`, `catchup=False`, retry 1 lần/2 phút.
   Đã chứng kiến dependency thật: bronze fail → silver/gold `upstream_failed`; sửa xong → cả 3 xanh
   (bronze 24s, silver 46s, gold 32s). `make airflow-up / airflow-pass`. UI port 8081.
-- [ ] **Phase 7 — Data quality (dbt tests)**: khai `sources.yml` cho bảng Olist + test `not_null`/`unique`/`accepted_values` theo bảng quyết định mục 9. Học: test khai báo, `dbt test`, CI chất lượng. (Đã bàn ở buổi trước.)
+- [x] **Phase 7 — Data quality (dbt tests)**: XONG (2026-07-07). Project `query/dbt` (dbt-trino, profile `data_quality`): 63 test — olist 8 bảng silver (not_null/unique/accepted_values theo mục 9; PK cặp cột `order_items`/`order_payments` bằng singular test), hdos 11 bảng silver + 7 gold (PK verify trên data thật), 2 test `relationships` fact→dim. Task `dbt_test` đã nối vào cả 2 DAG Airflow sau `gold` (dbt cài venv riêng `/opt/dbt-venv` trong image airflow, project mount `/opt/dbt`). Học: generic vs singular test, severity warn/error, `dbt show`/`--store-failures` để soi bản ghi lỗi. **Phát hiện nhờ test**: `servicedata/serviceinvoice.serviceid` KHÔNG trỏ tới `dm_service` (orphan 425K/427K ở fact) → `dim_service` chưa đúng nguồn, để severity=warn chờ tìm danh mục service thật trong HIS. *Còn nợ: rebuild image airflow trên server để task `dbt_test` chạy.*
 - [ ] **Phase 8 — Iceberg maintenance + time-travel**: chạy `rewrite_data_files` + `expire_snapshots` cho bảng Olist; thử query time-travel (`FOR VERSION AS OF`). Học: nén small-file, snapshot, time-travel. (Giống `maintenance.py` sẵn có.)
 - [ ] **Phase 9 — BI dashboard**: cắm Metabase/Superset vào Trino, dựng dashboard trên star schema (doanh thu theo bang, review vs giao trễ...). Học: tầng phục vụ, trực quan hoá.
 
 ## 4. Trạng thái hiện tại
 
-**Phase 0–6 ĐÃ XONG** (batch medallion + CDC + incremental Silver + Airflow). Tiếp theo: Phase 7–9.
+**Phase 0–7 ĐÃ XONG** (batch medallion + CDC + incremental Silver + Airflow + dbt tests). Tiếp theo: Phase 8–9.
 
 **Môi trường:** pipeline giờ deploy trên **server** `192.168.100.60` (repo `~/kafka-flink`, pull từ GitLab).
 Port từ máy dev: Airflow 8081 (admin, pass: `make airflow-pass`), Trino 8080, Flink UI 18081,
@@ -109,8 +109,8 @@ Bài học vận hành đã gặp:
   bảng đúng cách: `DROP TABLE` (lúc bảng còn lành) để catalog + file xóa đồng bộ.
 - `MINIO_BUCKET` thực tế của môi trường này = `hoanggggf` (không phải `warehouse`).
 
-**Tiếp theo: Phase 7 (Data quality — dbt tests).** Kafka trong project CHỈ dùng cho CDC.
-Thứ tự học còn lại: **7 (dbt test) → 8 (maintenance) → 9 (BI).**
+**Tiếp theo: Phase 8 (Iceberg maintenance + time-travel).** Kafka trong project CHỈ dùng cho CDC.
+Thứ tự học còn lại: **8 (maintenance) → 9 (BI).**
 
 ## 5. Lệnh hay dùng
 
