@@ -44,5 +44,18 @@ with DAG(
     silver = BashOperator(task_id="silver", bash_command=submit("olist_silver.py"))
     gold   = BashOperator(task_id="gold",   bash_command=submit("olist_gold.py"))
 
-    # Phụ thuộc: bronze xong → silver → gold
-    bronze >> silver >> gold # type: ignore
+    # Data quality (Phase 7): dbt test chạy TRONG container Airflow
+    # (dbt ở /opt/dbt-venv, project mount ở /opt/dbt — xem docker/airflow/Dockerfile
+    # + docker-compose). TRINO_HOST=trino vì cùng network confluent.
+    # "source:olist_silver+" = các test gắn với source olist + singular test phụ thuộc nó.
+    dbt_test = BashOperator(
+        task_id="dbt_test",
+        bash_command=(
+            "cd /opt/dbt && "
+            "TRINO_HOST=trino DBT_PROFILES_DIR=/opt/dbt "
+            "/opt/dbt-venv/bin/dbt test --select 'source:olist_silver+' --no-use-colors"
+        ),
+    )
+
+    # Phụ thuộc: bronze xong → silver → gold → kiểm tra chất lượng
+    bronze >> silver >> gold >> dbt_test # type: ignore

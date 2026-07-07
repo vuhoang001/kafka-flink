@@ -437,6 +437,7 @@ services:
       - "8081:8080"
     volumes:
       - ./orchestration/dags:/opt/airflow/dags
+      - ./query/dbt:/opt/dbt          # project dbt cho task dbt_test
       - airflow_data:/opt/airflow
       - /var/run/docker.sock:/var/run/docker.sock
     networks:

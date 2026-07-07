@@ -45,4 +45,16 @@ with DAG(
     silver = BashOperator(task_id="silver", bash_command=submit("hdos_silver.py"))
     gold   = BashOperator(task_id="gold",   bash_command=submit("hdos_gold.py"))
 
-    bronze >> silver >> gold  # type: ignore
+    # Data quality (Phase 7): test silver + gold HDOS sau khi build xong.
+    # Chạy trong container Airflow, dbt ở /opt/dbt-venv, project mount /opt/dbt.
+    dbt_test = BashOperator(
+        task_id="dbt_test",
+        bash_command=(
+            "cd /opt/dbt && "
+            "TRINO_HOST=trino DBT_PROFILES_DIR=/opt/dbt "
+            "/opt/dbt-venv/bin/dbt test "
+            "--select 'source:hdos_silver+' 'source:hdos_gold+' --no-use-colors"
+        ),
+    )
+
+    bronze >> silver >> gold >> dbt_test  # type: ignore
