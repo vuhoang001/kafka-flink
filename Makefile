@@ -6,7 +6,7 @@
 # Cách dùng:  make up  /  make explore  /  make bronze
 # ─────────────────────────────────────────────────────────────
 
-.PHONY: up down explore bronze silver gold trino cdc-up cdc-status \
+.PHONY: up down explore bronze silver gold maintenance trino cdc-up cdc-status \
         flink-up cdc-deploy cdc-flink cdc-count airflow-up airflow-pass hdos-up \
         hdos-bronze hdos-silver hdos-gold hdos-all
 
@@ -80,6 +80,10 @@ silver:
 
 gold:
 	$(SUBMIT) /opt/spark/jobs/olist/olist_gold.py
+
+# Iceberg maintenance (Phase 8): dọn snapshot + small-file toàn catalog
+maintenance:
+	$(SUBMIT) /opt/spark/jobs/iceberg_maintenance.py
 
 # ── Job HDOS (nguồn HIS Postgres qua JDBC) ──
 # --py-files nạp file chung: spark_session + hdos_common (giống Olist dùng olist_comon)
