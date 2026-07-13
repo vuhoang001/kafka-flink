@@ -88,7 +88,8 @@ kafka-flink/
 
 | Tài liệu | Mô tả |
 |---|---|
-| [docs/hdos/cdc-runbook.md](docs/hdos/cdc-runbook.md) | ⭐ Vận hành CDC từ lúc SSH vào server + hai cái bẫy đã đốt |
+| [docs/hdos/cdc-how-it-works.md](docs/hdos/cdc-how-it-works.md) | ⭐ CDC hoạt động thế nào + hướng dẫn tự test (3 kịch bản) + bảng tra lỗi |
+| [docs/hdos/cdc-runbook.md](docs/hdos/cdc-runbook.md) | Vận hành CDC từ lúc SSH vào server (bật/tắt/reset) |
 | [docs/hdos/dimensional-model.md](docs/hdos/dimensional-model.md) | Star schema: dim/fact, hạt, quan hệ |
 | [docs/hdos/dim-fact-spec.md](docs/hdos/dim-fact-spec.md) | Spec từng bảng + bẫy dữ liệu thật trong HIS |
 | [docs/hdos/pipeline.md](docs/hdos/pipeline.md) | Luồng batch bronze → silver → gold |
