@@ -32,11 +32,23 @@ def _create_catalog(t_env):
     """)
     t_env.execute_sql("CREATE DATABASE IF NOT EXISTS iceberg.bronze")
 
-    
+
+def _sink_of(cfg):
+    """Bảng đích. Mặc định giữ nguyên quy ước Olist: iceberg.bronze.olist_<name>_cdc."""
+    return cfg.get("sink", f"iceberg.bronze.olist_{cfg['name']}_cdc")
+
+
 def _build_pipeline(t_env, stmt_set, cfg):
     name    = cfg["name"]
     columns = cfg["columns"]
     col_names = ", ".join(c.strip().split()[0] for c in columns.split(","))
+    sink = _sink_of(cfg)
+    ns = sink.rsplit(".", 1)[0]                       # iceberg.<namespace>
+    t_env.execute_sql(f"CREATE DATABASE IF NOT EXISTS {ns}")
+
+    # iceberg-rest BỎ QUA location của namespace → phải ép LOCATION cho TỪNG bảng
+    # mới đẩy được data sang bucket riêng (xem hdos_common.table_location).
+    loc = f",\n            'location' = '{cfg['location']}'" if cfg.get("location") else ""
 
     t_env.execute_sql(f"""
         CREATE TABLE IF NOT EXISTS {name}_source (
@@ -53,18 +65,18 @@ def _build_pipeline(t_env, stmt_set, cfg):
     """)
 
     t_env.execute_sql(f"""
-        CREATE TABLE IF NOT EXISTS iceberg.bronze.olist_{name}_cdc (
+        CREATE TABLE IF NOT EXISTS {sink} (
             {columns},
             PRIMARY KEY ({cfg['pk']}) NOT ENFORCED
         ) WITH (
             'format-version'       = '2',
             'write.format.default' = 'parquet',
-            'write.upsert.enabled' = 'true'
+            'write.upsert.enabled' = 'true'{loc}
         )
     """)
 
     stmt_set.add_insert_sql(f"""
-        INSERT INTO iceberg.bronze.olist_{name}_cdc
+        INSERT INTO {sink}
         SELECT {col_names}
         FROM default_catalog.default_database.{name}_source
     """)

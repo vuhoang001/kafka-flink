@@ -8,7 +8,8 @@
 
 .PHONY: up down explore bronze silver gold maintenance trino cdc-up cdc-status \
         flink-up cdc-deploy cdc-flink cdc-count airflow-up airflow-pass hdos-up \
-        hdos-bronze hdos-silver hdos-gold hdos-all
+        hdos-bronze hdos-silver hdos-gold hdos-all \
+        hdos-cdc-deploy hdos-cdc-flink hdos-cdc-count hdos-cdc-status
 
 # Câu spark-submit dùng chung (sửa 1 chỗ → mọi target hưởng).
 SUBMIT = docker exec spark-master /opt/spark/bin/spark-submit \
@@ -52,6 +53,25 @@ cdc-flink:
 # Đếm dòng trong Bronze mirror để kiểm chứng
 cdc-count:
 	@docker exec trino trino --execute "SELECT count(*) FROM iceberg.bronze.olist_sellers_cdc"
+
+# ── CDC HDOS: HIS tb_patient → Kafka → Iceberg hdos_bronze.patient_cdc ──
+# Điều kiện: DBA đã bật wal_level=logical + chạy cdc/hdos-cdc-setup.sql trên HIS.
+hdos-cdc-deploy:
+	curl -X PUT http://localhost:8083/connectors/hdos-patient-connector/config \
+		-H "Content-Type: application/json" \
+		-d @cdc/hdos-patient-connector.json
+
+hdos-cdc-flink:
+	docker exec flink-jobmanager flink run -d \
+		-pyfs /opt/flink/jobs/cdc_common.py \
+		-py /opt/flink/jobs/hdos_patient_cdc.py
+
+hdos-cdc-count:
+	@docker exec trino trino --execute "SELECT count(*) FROM iceberg.hdos_bronze.patient_cdc"
+
+# Trạng thái connector + slot (canh wal_lag: tăng đều không tụt = slot kẹt)
+hdos-cdc-status:
+	@curl -s http://localhost:8083/connectors/hdos-patient-connector/status | python3 -m json.tool
 
 # ── Airflow (Phase 6): orchestrator ──
 airflow-up:
