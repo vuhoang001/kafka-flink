@@ -1,7 +1,7 @@
 """
 Helper dùng chung cho pipeline HDOS (nguồn HIS Postgres → medallion).
 
-Khác Olist (đọc CSV), HDOS đọc thẳng từ HIS Postgres qua **JDBC SELECT** (batch).
+HDOS đọc thẳng từ HIS Postgres qua **JDBC SELECT** (batch).
 Về sau các bảng lớn sẽ chuyển sang **CDC** (Debezium→Kafka→Flink) — lúc đó chỉ cần
 đổi nguồn của Bronze, Silver/Gold giữ nguyên.
 
@@ -20,9 +20,9 @@ HIS_USER     = os.environ["HIS_USER"]
 HIS_PASSWORD = os.environ["HIS_PASSWORD"]
 JDBC_DRIVER  = "org.postgresql.Driver"
 
-# HDOS ghi vào BUCKET RIÊNG (tách khỏi Olist). Cơ chế: namespace HDOS có LOCATION
-# trỏ vào bucket này → mọi bảng tạo trong namespace tự nằm ở đó, không đụng
-# namespace bronze/silver/gold của Olist (vẫn ở MINIO_BUCKET).
+# HDOS ghi vào BUCKET RIÊNG (hdos-warehouse), tách khỏi warehouse gốc của catalog.
+# Xem table_location() bên dưới: catalog BỎ QUA location của namespace nên phải ép
+# LOCATION cho từng bảng.
 HDOS_BUCKET = os.environ.get("MINIO_BUCKET_HDOS", "hdos-warehouse")
 
 NS_BRONZE = "iceberg.hdos_bronze"

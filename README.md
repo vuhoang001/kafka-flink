@@ -1,91 +1,67 @@
-# Olist Lakehouse — Medallion Architecture (Batch + CDC)
+# HDOS Lakehouse — Medallion Architecture (Batch + CDC)
 
-Data platform trên dataset **Olist Brazilian E-Commerce**: Medallion (Bronze → Silver → Gold)
-trên **Spark + Iceberg + Trino**, CDC realtime qua **Debezium + Kafka + Flink**, orchestrate
-bằng **Airflow**. Lakehouse lưu trên **MinIO** (S3), catalog qua **Iceberg REST**.
+Data platform cho dữ liệu bệnh viện (HIS): Medallion (Bronze → Silver → Gold) trên
+**Iceberg + MinIO**, batch bằng **Spark**, CDC realtime bằng **Debezium → Kafka → Flink**,
+query bằng **Trino**, test bằng **dbt**, điều phối bằng **Airflow**.
 
-> 📍 Lộ trình + trạng thái từng phase: [`docs/olist/roadmap.md`](docs/olist/roadmap.md)
+> 📍 Vận hành CDC: [`docs/hdos/cdc-runbook.md`](docs/hdos/cdc-runbook.md)
+> 📍 Mô hình chiều: [`docs/hdos/dimensional-model.md`](docs/hdos/dimensional-model.md)
 
 ## Kiến trúc
 
 ```
-  ┌─ BATCH (8 bảng CSV) ──────────┐     ┌─ CDC (sellers) ───────────────────────┐
-  │  data/olist/*.csv             │     │  Postgres olist.sellers               │
-  │        │ Spark (make bronze)  │     │        │ WAL → Debezium                │
-  │        ▼                      │     │        ▼ Kafka (Avro + Schema Registry)│
-  │  bronze.olist_*  (raw string) │     │  cdc.olist.sellers                    │
-  └────────┬──────────────────────┘     │        │ Flink (debezium-avro, upsert)│
-           │                            │        ▼                              │
-           │                            │  bronze.olist_sellers_cdc  (mirror)   │
-           └──────────────┬─────────────┴────────┬──────────────────────────────┘
-                          ▼                       ▼
-              ┌───────────────────────────────────────────┐
-              │  SILVER  (incremental: watermark + MERGE)  │   iceberg.silver.olist_*
-              └───────────────────┬───────────────────────┘
-                                  ▼
-              ┌───────────────────────────────────────────┐
-              │  GOLD  (Kimball star schema)               │   dim_* / fact_* / mart_*
-              └───────────────────┬───────────────────────┘
-                                  ▼  SQL
-                        Trino  ──  MinIO (Iceberg/Parquet)
-
-        Airflow orchestrate: DAG  bronze → silver → gold  (theo lịch)
+  NGUỒN: HIS Postgres (ehchis_0604 @ 192.168.100.67, chỉ đọc)
+         │
+         ├─── BATCH (Spark, JDBC SELECT) ────┐   ├─── CDC (Debezium → Kafka → Flink) ───┐
+         │                                    │   │                                       │
+   ┌─────▼──────────────────────────┐        │   │  ┌─────────────────────────────────┐ │
+   │  hdos_bronze.*  (20 bảng raw)  │        │   │  │  hdos_bronze.patient_cdc        │ │
+   └─────┬──────────────────────────┘        │   │  │  (mirror tb_patient, upsert PK) │ │
+         │                                    │   │  └─────────────────────────────────┘ │
+   ┌─────▼──────────────────────────┐        │   └───────────────────────────────────────┘
+   │  hdos_silver.*  (chuẩn hoá)    │        │
+   └─────┬──────────────────────────┘        │      Tất cả nằm trên Iceberg (bucket
+         │                                    │      hdos-warehouse trên MinIO)
+   ┌─────▼──────────────────────────┐        │
+   │  hdos_gold.*   (star schema)   │◄───────┘
+   └─────┬──────────────────────────┘
+         │
+    Trino ── dbt test ── hdos-serving API
 ```
 
-## Stack công nghệ
+Hai nhánh chạy độc lập: batch full-reload theo ngày (Airflow), CDC stream liên tục.
 
-| Thành phần | Version | Vai trò |
-|---|---|---|
-| Apache Spark | 3.5.1 | Batch transform Bronze→Silver→Gold |
-| Apache Flink | 1.17.2 | CDC stream: Kafka → Bronze mirror (upsert) |
-| Apache Kafka | 7.4.0 (Confluent) | Message broker (KRaft) — chỉ dùng cho CDC |
-| Debezium | 2.4.2 | PostgreSQL CDC → Kafka (Avro) |
-| Schema Registry | 7.4.0 | Enforce Avro schema cho topic CDC |
-| Apache Iceberg | 1.5.2 | Table format (ACID, time-travel) |
-| tabulario/iceberg-rest | latest | Iceberg REST catalog (metadata) |
-| MinIO | latest | Object storage S3-compatible |
-| Trino | 435 | SQL query engine |
-| Apache Airflow | 2.9.3 | Orchestration (medallion DAG) |
-| PostgreSQL | 15 | Source DB cho CDC |
-| FastAPI | — | HTTP ingestion (demo `users` cũ) |
-
-## Ports
-
-| Service | Port | URL / login |
-|---|---|---|
-| Trino | 8080 | http://localhost:8080 |
-| Airflow | 8081 | http://localhost:8081 (`make airflow-pass` lấy mật khẩu) |
-| Kafka Connect | 8083 | http://localhost:8083/connectors |
-| Schema Registry | 8085 | http://localhost:8085/subjects |
-| Spark UI | 8090 | http://localhost:8090 |
-| MinIO Console | 9001 | http://localhost:9001 (minio / minio123) |
-| Iceberg REST | 8181 | http://localhost:8181/v1/config |
-| Flink UI | 18081 | http://localhost:18081 |
-| PostgreSQL | 5555 | localhost:5555 (postgres/postgres) |
-| Kafka | 9092 | localhost:9092 |
-
-## Cách chạy (Makefile)
+## Chạy
 
 ```bash
-# Batch medallion
-make up            # MinIO + Iceberg REST + Spark
-make bronze        # 8 CSV → bronze.olist_*
-make silver        # → silver.olist_* (incremental MERGE)
-make gold          # → gold star schema (dim/fact/mart)
-make trino         # mở Trino CLI
+cp .env.example .env        # điền HIS_JDBC_URL / HIS_USER / HIS_PASSWORD
 
-# CDC (sellers): Postgres → Debezium → Kafka → Flink → Bronze mirror
-make cdc-up        # Postgres + Kafka + Schema Registry + Debezium
-make flink-up      # Flink + sink
-make cdc-deploy    # deploy Debezium connector
-make cdc-flink     # submit Flink CDC job
-make cdc-count     # kiểm chứng bronze.olist_sellers_cdc
+make up                     # MinIO + Postgres(catalog) + Iceberg REST + Spark
+make hdos-all               # bronze → silver → gold  (JDBC batch từ HIS)
+make trino                  # Trino CLI để soi dữ liệu
 
-# Orchestration
-make airflow-up    # Airflow standalone (DAG olist_medallion)
+make airflow-up             # Airflow (DAG hdos_pipeline, iceberg_maintenance)
+make hdos-up                # HDOS Serving API → http://localhost:8000/docs
+make maintenance            # dọn snapshot + small-file toàn catalog
 ```
 
-> Seed data: tải dataset Kaggle `olistbr/brazilian-ecommerce` vào `data/olist/` (xem roadmap).
+### CDC (HIS tb_patient → Iceberg, realtime)
+
+Cần chuẩn bị bên HIS trước: `wal_level = logical`, role `cdc_user`, publication,
+và `REPLICA IDENTITY FULL` — xem [`cdc/hdos-cdc-setup.sql`](cdc/hdos-cdc-setup.sql).
+
+```bash
+make cdc-up                 # Kafka + Schema Registry + Kafka Connect
+make flink-up               # Flink cluster
+make hdos-cdc-deploy        # Debezium connector
+make hdos-cdc-wait          # CHẶN tới khi topic có thật (submit sớm là Flink chết)
+make hdos-cdc-flink         # Flink job → Iceberg
+make hdos-cdc-count         # kiểm chứng (đợi qua 60s = 1 checkpoint)
+```
+
+⚠️ **Tắt CDC phải `make hdos-cdc-down` rồi drop replication slot bên HIS.** Chỉ
+`docker compose down` thì slot vẫn sống, WAL phình trên DB nguồn.
+Chi tiết + hai cái bẫy đã gặp: [`docs/hdos/cdc-runbook.md`](docs/hdos/cdc-runbook.md).
 
 ## Cấu trúc thư mục
 
@@ -94,36 +70,36 @@ kafka-flink/
 ├── docker-compose.yaml
 ├── Makefile                       # phím tắt toàn bộ pipeline
 ├── docker/                        # gom Dockerfile theo công nghệ (xem docker/README.md)
-│   ├── cdc/ api/ airflow/ flink/ spark/
-├── data/olist/                    # 9 CSV Olist (không commit)
-├── cdc/                           # Debezium connector configs (*.json)
-├── storage/postgres/init.sql      # DB init (catalogdb + demo users)
+│   ├── cdc/ airflow/ flink/ spark/ hdos-serving/
+├── cdc/                           # hdos-cdc-setup.sql + Debezium connector config
+├── storage/postgres/init.sql      # tạo catalogdb (metadata Iceberg REST) ⚠️ đừng xoá
 ├── processing/
-│   ├── spark/jobs/olist/          # explore/bronze/silver/gold + olist_comon (helper)
-│   └── flink/                     # cdc_common.py + olist_sellers_cdc.py (CDC job)
-├── orchestration/
-│   └── dags/olist_pipeline.py     # Airflow DAG: bronze → silver → gold
-├── query/trino/etc/               # Trino config + Iceberg catalog
-└── docs/
-    ├── olist/roadmap.md           # ⭐ lộ trình + trạng thái từng phase
-    └── olist/cdc-source-setup.md  # yêu cầu database cho CDC
+│   ├── spark/jobs/hdos/           # bronze/silver/gold + hdos_common (helper)
+│   └── flink/                     # cdc_common.py + hdos_patient_cdc.py
+├── orchestration/dags/            # hdos_pipeline.py, iceberg_maintenance.py
+├── query/
+│   ├── dbt/                       # test dữ liệu (models/hdos)
+│   └── trino/etc/                 # Trino config + Iceberg catalog
+├── hdos-serving/                  # FastAPI phục vụ Gold
+└── docs/hdos/                     # runbook CDC, mô hình chiều, spec dim/fact
 ```
 
 ## Tài liệu
 
 | Tài liệu | Mô tả |
 |---|---|
-| [docs/olist/roadmap.md](docs/olist/roadmap.md) | ⭐ Lộ trình 9 phase, trạng thái, quyết định thiết kế, bài học |
-| [docs/olist/cdc-source-setup.md](docs/olist/cdc-source-setup.md) | Database cần chuẩn bị gì để CDC (WAL, role, publication, replica identity) |
+| [docs/hdos/cdc-runbook.md](docs/hdos/cdc-runbook.md) | ⭐ Vận hành CDC từ lúc SSH vào server + hai cái bẫy đã đốt |
+| [docs/hdos/dimensional-model.md](docs/hdos/dimensional-model.md) | Star schema: dim/fact, hạt, quan hệ |
+| [docs/hdos/dim-fact-spec.md](docs/hdos/dim-fact-spec.md) | Spec từng bảng + bẫy dữ liệu thật trong HIS |
+| [docs/hdos/pipeline.md](docs/hdos/pipeline.md) | Luồng batch bronze → silver → gold |
+| [docs/minio-replication.md](docs/minio-replication.md) | Replicate MinIO sang node backup |
 | [docker/README.md](docker/README.md) | Bản đồ image: tech → Dockerfile / build context / config |
 
 ## Tiến độ
 
-- [x] Bronze / Silver / Gold (star schema) — batch
-- [x] CDC end-to-end (Debezium → Kafka → Flink → Bronze mirror)
-- [x] Silver incremental (watermark + MERGE)
+- [x] Bronze / Silver / Gold (star schema) — batch JDBC từ HIS
+- [x] dbt tests (63 test) + Iceberg maintenance
 - [x] Airflow orchestration
-- [ ] dbt tests · Iceberg maintenance · BI dashboard
-
-> Repo còn giữ demo `users` cũ (`processing/spark/jobs/silver_transform.py`, `gold_transform.py`,
-> `ingestion/api/`) làm mẫu tham khảo — pipeline chính là **Olist**.
+- [x] CDC end-to-end: tb_patient → Debezium → Kafka → Flink → Iceberg (upsert theo PK)
+- [ ] Mở rộng CDC sang các bảng lớn khác (servicedata, serviceinvoice)
+- [ ] BI dashboard

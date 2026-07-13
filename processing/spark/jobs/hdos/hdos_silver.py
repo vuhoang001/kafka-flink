@@ -8,7 +8,7 @@ Trọng tâm Silver ở đây:
   - Ngày rác 0001-01-01 (HIS dùng thay NULL) → NULL thật, Gold khỏi phải né.
 
 Full-rebuild: DROP PURGE + CREATE TABLE ... LOCATION (bucket HDOS) AS SELECT. Khi chuyển CDC,
-Silver có thể nâng lên MERGE + watermark như Olist (olist_comon) — chưa cần lúc này.
+Silver có thể nâng lên MERGE + watermark incremental — chưa cần lúc này.
 
 Chạy:  make hdos-silver
 """
