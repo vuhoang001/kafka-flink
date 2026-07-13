@@ -10,7 +10,9 @@
         airflow-up airflow-pass hdos-up \
         hdos-bronze hdos-silver hdos-gold hdos-all \
         hdos-cdc-deploy hdos-cdc-wait hdos-cdc-flink hdos-cdc-count \
-        hdos-cdc-status hdos-cdc-down
+        hdos-cdc-status hdos-cdc-down \
+        hdos-inv-deploy hdos-inv-wait hdos-inv-flink hdos-inv-count \
+        hdos-inv-status hdos-inv-down
 
 # ── Hạ tầng ──
 # ⚠️ postgres KHÔNG phải đồ demo: iceberg-rest lưu metadata catalog vào
@@ -76,6 +78,40 @@ hdos-cdc-down:
 	-curl -s -X DELETE http://localhost:8083/connectors/$(CDC_CONN)
 	@echo 'Da xoa connector. Gio DROP SLOT tren HIS:'
 	@echo "  SELECT pg_drop_replication_slot('hdos_patient_slot');"
+
+# ── CDC HDOS #2: HIS tb_serviceinvoice → iceberg.hdos_bronze.serviceinvoice_cdc ──
+# Slot + publication RIÊNG (hdos_invoice_slot / hdos_invoice_pub) → cách ly hoàn
+# toàn với CDC patient đang chạy. Điều kiện: chạy cdc/hdos-serviceinvoice-setup.sql.
+# Đổi tên INV_CONN khi cần snapshot lại (Connect 7.4 không reset offset được).
+INV_CONN = hdos-invoice-src
+
+hdos-inv-deploy:
+	curl -X PUT http://localhost:8083/connectors/$(INV_CONN)/config \
+		-H "Content-Type: application/json" \
+		-d @cdc/hdos-serviceinvoice-connector.json
+
+hdos-inv-wait:
+	@echo 'Doi topic hdos.public.tb_serviceinvoice xuat hien...'
+	@until docker exec broker kafka-topics --bootstrap-server localhost:9092 \
+		--list 2>/dev/null | grep -qx 'hdos.public.tb_serviceinvoice'; do sleep 3; done
+	@docker exec broker kafka-run-class kafka.tools.GetOffsetShell \
+		--bootstrap-server localhost:9092 --topic hdos.public.tb_serviceinvoice
+
+hdos-inv-flink:
+	docker exec flink-jobmanager flink run -d \
+		-pyfs /opt/flink/jobs/cdc_common.py \
+		-py /opt/flink/jobs/hdos_serviceinvoice_cdc.py
+
+hdos-inv-count:
+	@docker exec trino trino --execute "SELECT count(*) FROM iceberg.hdos_bronze.serviceinvoice_cdc"
+
+hdos-inv-status:
+	@curl -s http://localhost:8083/connectors/$(INV_CONN)/status | python3 -m json.tool
+
+hdos-inv-down:
+	-curl -s -X DELETE http://localhost:8083/connectors/$(INV_CONN)
+	@echo 'Da xoa connector. Gio DROP SLOT tren HIS:'
+	@echo "  SELECT pg_drop_replication_slot('hdos_invoice_slot');"
 
 # ── Airflow (Phase 6): orchestrator ──
 airflow-up:
