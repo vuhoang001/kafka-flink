@@ -1,8 +1,8 @@
 """
 HDOS Medallion DAG — HIS Postgres (JDBC) → bronze → silver → gold, theo lịch.
 
-Giống olist_pipeline: Airflow gọi spark-submit trong spark-master qua docker exec.
-Khác: --py-files nạp hdos_common (không phải olist_comon).
+Airflow gọi spark-submit trong container spark-master qua docker exec.
+--py-files nạp spark_session + hdos_common.
 
 Nguồn hiện tại = JDBC SELECT (batch). Khi chuyển CDC, chỉ đổi Bronze; DAG giữ nguyên.
 """
@@ -35,7 +35,7 @@ with DAG(
     dag_id="hdos_medallion",
     description="HIS → Bronze → Silver → Gold cho HDOS",
     start_date=datetime(2026, 1, 1),
-    schedule="@daily",                    # dữ liệu BV theo ngày; nặng hơn Olist nên @daily
+    schedule="@daily",                    # dữ liệu bệnh viện theo ngày
     catchup=False,
     default_args=default_args,
     tags=["hdos", "medallion"],

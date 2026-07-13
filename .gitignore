@@ -6,7 +6,6 @@ __pycache__/
 *.pyo
 .env
 logs/
-!data/olist
 .vscode/
 target/
 .user.yml

@@ -30,19 +30,11 @@ def _create_catalog(t_env):
             's3.region'='{AWS_REGION}'
         )
     """)
-    t_env.execute_sql("CREATE DATABASE IF NOT EXISTS iceberg.bronze")
-
-
-def _sink_of(cfg):
-    """Bảng đích. Mặc định giữ nguyên quy ước Olist: iceberg.bronze.olist_<name>_cdc."""
-    return cfg.get("sink", f"iceberg.bronze.olist_{cfg['name']}_cdc")
-
-
 def _build_pipeline(t_env, stmt_set, cfg):
     name    = cfg["name"]
     columns = cfg["columns"]
     col_names = ", ".join(c.strip().split()[0] for c in columns.split(","))
-    sink = _sink_of(cfg)
+    sink = cfg["sink"]                                # vd iceberg.hdos_bronze.patient_cdc
     ns = sink.rsplit(".", 1)[0]                       # iceberg.<namespace>
     t_env.execute_sql(f"CREATE DATABASE IF NOT EXISTS {ns}")
 

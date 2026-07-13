@@ -118,30 +118,8 @@ services:
       timeout: 10s
       retries: 10
 
-  connector-init:
-    image: confluentinc/cp-kafka:7.4.0
-    container_name: connector-init
-    volumes:
-      - ./cdc:/connectors
-    entrypoint: /bin/bash
-    command:
-      - -c
-      - |
-        kafka-topics --bootstrap-server ${KAFKA_BOOTSTRAP_SERVERS} --create --if-not-exists \
-          --topic users_created --partitions 1 --replication-factor 1
-        # PUT /config: idempotent — tạo connector nếu chưa có, cập nhật config nếu đã có
-        # (POST trả 409 khi connector tồn tại → đổi config sẽ không bao giờ được áp dụng)
-        curl -s -X PUT http://kafka-connect:8083/connectors/postgres-connector/config \
-          -H "Content-Type: application/json" \
-          -d @/connectors/postgres-connector.json
-    networks:
-      - confluent
-    depends_on:
-      broker:
-        condition: service_healthy
-      kafka-connect:
-        condition: service_healthy
-    restart: on-failure
+  # Connector CDC HDOS KHÔNG tự deploy lúc up: nó cần wal_level=logical + cdc_user
+  # + publication sẵn sàng bên HIS. Deploy tay bằng `make hdos-cdc-deploy`.
 
   # ─────────────────────────────────────────
   # MINIO - lưu trữ output (S3-compatible)
@@ -311,36 +289,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
-
-  # ─────────────────────────────────────────
-  # USER INGEST API (FastAPI)
-  # ─────────────────────────────────────────
-  api:
-    build:
-      context: ./ingestion/api
-      dockerfile: ../../docker/api/Dockerfile
-    container_name: user-api
-    ports:
-      - "8888:8000"
-    environment:
-      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    networks:
-      - confluent
-    depends_on:
-      broker:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
 
   # ─────────────────────────────────────────
   # FLINK CLUSTER
