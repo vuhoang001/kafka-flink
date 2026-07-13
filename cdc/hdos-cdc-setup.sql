@@ -51,19 +51,25 @@ EXCEPTION WHEN duplicate_object THEN
     RAISE NOTICE 'hdos_pub đã tồn tại, bỏ qua';
 END $$;
 
--- ── Bước 3 — REPLICA IDENTITY: giữ nguyên DEFAULT, CỐ Ý ─────────────────────
--- tb_patient đã có PRIMARY KEY (patientid) và replica identity = default → đủ
--- cho Debezium + Iceberg upsert theo PK.
--- KHÔNG đặt REPLICA IDENTITY FULL như olist.sellers: bảng này 129 cột, FULL bắt
--- Postgres ghi TOÀN BỘ before-image vào WAL cho MỖI UPDATE → phình WAL trên DB
--- production. Không đáng.
+-- ── Bước 3 — REPLICA IDENTITY FULL: BẮT BUỘC ────────────────────────────────
+-- Đã thử để DEFAULT (chỉ ghi PK vào before-image) và nó VỠ THẬT (2026-07-13):
+--   Flink debezium-avro-confluent ném:
+--     IllegalStateException: The "before" field of UPDATE message is null
+--   → snapshot chạy ngon (toàn INSERT), nhưng UPDATE ĐẦU TIÊN giết job Flink.
+-- Flink cần before-image để dựng UPDATE_BEFORE cho changelog. Không có cách lách
+-- ở tầng Debezium/Flink nếu vẫn dùng format debezium-avro-confluent.
+--
+-- CÁI GIÁ (chấp nhận): mỗi UPDATE lên tb_patient bắt Postgres ghi before-image
+-- đủ 129 cột vào WAL. OK vì ehchis_0604 là bản copy cho DW, không phải instance
+-- phục vụ lâm sàng. KHÔNG làm thế này trên HIS production thật.
+ALTER TABLE public.tb_patient REPLICA IDENTITY FULL;
 
 -- ── Kiểm chứng ──────────────────────────────────────────────────────────────
 SHOW wal_level;                                   -- kỳ vọng: logical
 SHOW max_slot_wal_keep_size;                      -- kỳ vọng: KHÔNG phải -1
 SELECT rolname, rolreplication, rolsuper FROM pg_roles WHERE rolname = 'cdc_user';
 SELECT * FROM pg_publication_tables WHERE pubname = 'hdos_pub';
-SELECT relreplident FROM pg_class WHERE relname = 'tb_patient';   -- 'd' = default
+SELECT relreplident FROM pg_class WHERE relname = 'tb_patient';   -- kỳ vọng 'f' = FULL
 
 -- Sau khi connector chạy, theo dõi slot — cột lag là thứ phải canh:
 --   SELECT slot_name, active,

@@ -99,9 +99,13 @@ Snapshot 16,141 dòng `tb_patient` sẽ chảy vào topic `hdos.public.tb_patien
 docker exec broker kafka-topics --bootstrap-server localhost:9092 --list | grep hdos
 ```
 
-## Bước 5 — Submit Flink job
+## Bước 5 — ĐỢI topic rồi mới submit Flink
+
+**Thứ tự này bắt buộc.** Submit Flink khi topic chưa tồn tại → job chết ngay với
+`UnknownTopicOrPartitionException: This server does not host this topic-partition`.
 
 ```bash
+make hdos-cdc-wait      # chặn tới khi topic hdos.public.tb_patient xuất hiện
 make hdos-cdc-flink
 ```
 
@@ -150,6 +154,46 @@ curl -X DELETE http://localhost:8083/connectors/hdos-patient-connector
 ```sql
 -- trên HIS
 SELECT pg_drop_replication_slot('hdos_patient_slot');
+```
+
+---
+
+## HAI CÁI BẪY đã đốt chúng ta (2026-07-13) — đọc trước khi reset
+
+### 1. REPLICA IDENTITY phải là FULL
+
+Để DEFAULT thì snapshot chạy ngon nhưng **UPDATE đầu tiên giết job Flink**:
+
+```
+IllegalStateException: The "before" field of UPDATE message is null
+```
+
+Flink `debezium-avro-confluent` cần before-image. Đã fix bằng
+`ALTER TABLE public.tb_patient REPLICA IDENTITY FULL` (xem `cdc/hdos-cdc-setup.sql`).
+
+### 2. Xoá connector KHÔNG xoá offset của Kafka Connect
+
+Connect 7.4 (Kafka 3.4) chưa có API `DELETE /connectors/{name}/offsets` (chỉ có từ
+Kafka 3.5+). Offset lưu trong topic nội bộ `debezium_connect_offsets`, **keyed theo
+TÊN connector**, và sống sót qua `DELETE /connectors/{name}`.
+
+Hệ quả: deploy lại **cùng tên** → Debezium đọc offset cũ → tưởng "snapshot xong rồi"
+→ **bỏ qua snapshot** → không có message nào → **topic không được tạo** → Flink chết
+vì `UnknownTopicOrPartition`.
+
+### Reset đúng cách (snapshot lại từ đầu)
+
+Muốn snapshot lại thì phải **đổi tên connector** (biến `CDC_CONN` trong Makefile):
+
+```bash
+make hdos-cdc-down                      # xoá connector
+# trên HIS: SELECT pg_drop_replication_slot('hdos_patient_slot');
+docker exec broker kafka-topics --bootstrap-server localhost:9092 \
+  --delete --topic hdos.public.tb_patient
+# trên Trino: DROP TABLE iceberg.hdos_bronze.patient_cdc;
+
+# sửa CDC_CONN trong Makefile sang tên MỚI (vd hdos-patient-src2), rồi:
+make hdos-cdc-deploy && make hdos-cdc-wait && make hdos-cdc-flink
 ```
 
 ---

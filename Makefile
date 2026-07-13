@@ -9,7 +9,8 @@
 .PHONY: up down explore bronze silver gold maintenance trino cdc-up cdc-status \
         flink-up cdc-deploy cdc-flink cdc-count airflow-up airflow-pass hdos-up \
         hdos-bronze hdos-silver hdos-gold hdos-all \
-        hdos-cdc-deploy hdos-cdc-flink hdos-cdc-count hdos-cdc-status
+        hdos-cdc-deploy hdos-cdc-wait hdos-cdc-flink hdos-cdc-count \
+        hdos-cdc-status hdos-cdc-down
 
 # Câu spark-submit dùng chung (sửa 1 chỗ → mọi target hưởng).
 SUBMIT = docker exec spark-master /opt/spark/bin/spark-submit \
@@ -55,11 +56,29 @@ cdc-count:
 	@docker exec trino trino --execute "SELECT count(*) FROM iceberg.bronze.olist_sellers_cdc"
 
 # ── CDC HDOS: HIS tb_patient → Kafka → Iceberg hdos_bronze.patient_cdc ──
-# Điều kiện: DBA đã bật wal_level=logical + chạy cdc/hdos-cdc-setup.sql trên HIS.
+# Điều kiện: DBA đã bật wal_level=logical + chạy cdc/hdos-cdc-setup.sql trên HIS,
+# và tb_patient phải là REPLICA IDENTITY FULL (Flink debezium-avro cần before-image).
+#
+# ⚠️ Kafka Connect 7.4 (Kafka 3.4) CHƯA có API reset offset. Offset lưu theo TÊN
+# connector và KHÔNG bị xoá khi DELETE connector → deploy lại cùng tên sẽ bị
+# Debezium coi là "snapshot xong rồi", bỏ qua snapshot, không tạo topic, Flink chết
+# vì UnknownTopicOrPartition. Muốn snapshot lại: đổi CDC_CONN sang tên mới.
+CDC_CONN = hdos-patient-src
+
 hdos-cdc-deploy:
-	curl -X PUT http://localhost:8083/connectors/hdos-patient-connector/config \
+	curl -X PUT http://localhost:8083/connectors/$(CDC_CONN)/config \
 		-H "Content-Type: application/json" \
 		-d @cdc/hdos-patient-connector.json
+
+# Đợi Debezium snapshot xong (topic xuất hiện) RỒI mới submit Flink — submit sớm
+# thì Flink không thấy topic và fail ngay.
+hdos-cdc-wait:
+	@echo 'Doi topic hdos.public.tb_patient xuat hien...'
+	@until docker exec broker kafka-topics --bootstrap-server localhost:9092 \
+		--list 2>/dev/null | grep -qx 'hdos.public.tb_patient'; do sleep 3; done
+	@echo 'Topic da co. Offset hien tai:'
+	@docker exec broker kafka-run-class kafka.tools.GetOffsetShell \
+		--bootstrap-server localhost:9092 --topic hdos.public.tb_patient
 
 hdos-cdc-flink:
 	docker exec flink-jobmanager flink run -d \
@@ -71,7 +90,14 @@ hdos-cdc-count:
 
 # Trạng thái connector + slot (canh wal_lag: tăng đều không tụt = slot kẹt)
 hdos-cdc-status:
-	@curl -s http://localhost:8083/connectors/hdos-patient-connector/status | python3 -m json.tool
+	@curl -s http://localhost:8083/connectors/$(CDC_CONN)/status | python3 -m json.tool
+
+# Tắt CDC ĐÚNG CÁCH: xoá connector RỒI drop slot. Bỏ qua bước drop slot thì WAL
+# phình trên HIS cho tới khi chạm max_slot_wal_keep_size (10GB).
+hdos-cdc-down:
+	-curl -s -X DELETE http://localhost:8083/connectors/$(CDC_CONN)
+	@echo 'Da xoa connector. Gio DROP SLOT tren HIS:'
+	@echo "  SELECT pg_drop_replication_slot('hdos_patient_slot');"
 
 # ── Airflow (Phase 6): orchestrator ──
 airflow-up:
