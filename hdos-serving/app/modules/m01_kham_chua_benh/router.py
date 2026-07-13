@@ -8,16 +8,29 @@ router = APIRouter(prefix="/api/v1/m01", tags=["M01 · Khám chữa bệnh"])
 
 @router.get("/kpis")
 def kpis():
-    """Card 'Tổng lượt khám' = số thật ngày mới nhất; các card realtime giữ mock."""
+    """Lượt khám = số thật (kèm % so ngày trước). Thời gian chờ & triage GIỮ MOCK —
+    gold không có mốc thời gian hàng đợi (giờ đăng ký / giờ được gọi) nên không
+    tính được, bịa ra thì tệ hơn là để mock."""
     cards = [dict(c) for c in data.KPIS]
     flow = query_or(
         "SELECT date_key, so_luot_kham, so_benh_nhan FROM mart_patient_flow_daily "
-        "ORDER BY date_key DESC LIMIT 1", None)
+        "ORDER BY date_key DESC LIMIT 2", None)
     if flow:
         r = flow[0]
-        cards[0] = {**cards[0], "value": r["so_luot_kham"],
-                    "trend": f"{r['so_benh_nhan']} BN · ngày {dmy(r['date_key'])}"}
+        trend = f"{r['so_benh_nhan']} BN · ngày {dmy(r['date_key'])}"
+        if len(flow) > 1 and flow[1]["so_luot_kham"]:
+            pct = (r["so_luot_kham"] - flow[1]["so_luot_kham"]) / flow[1]["so_luot_kham"] * 100
+            trend = f"{'▲' if pct >= 0 else '▼'} {abs(pct):.0f}% · {trend}"
+        cards[0] = {**cards[0], "value": r["so_luot_kham"], "trend": trend}
     return cards
+
+
+@router.get("/visits-by-department")
+def visits_by_department():
+    """Lượt chỉ định theo khoa — gold mart thật (mart_revenue_by_department)."""
+    return query_or(
+        "SELECT departmentname, so_chi_dinh, doanh_thu, phan_bhyt "
+        "FROM mart_revenue_by_department ORDER BY so_chi_dinh DESC", [])
 
 
 @router.get("/clinic-rooms")

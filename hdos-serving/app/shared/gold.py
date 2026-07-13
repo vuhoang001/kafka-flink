@@ -1,0 +1,113 @@
+"""Truy vấn gold dùng chung cho nhiều module (dashboard, M01, M02).
+
+Gom vào đây để 3 router không lặp SQL — sửa 1 chỗ, cả 3 hưởng.
+
+⚠️ KHÔNG PHẢI "REALTIME": dữ liệu HIS dừng ở ~2026-06. Mọi con số nội trú ở đây là
+**census của ngày dữ liệu đầy đủ gần nhất**, không phải thời điểm thật. Luôn gắn mốc
+ngày (census_date) vào trend, đừng bao giờ ghi "hôm nay".
+
+BA CÁI BẪY ĐÃ VẤP KHI DỰNG FILE NÀY (2026-07-13) — đừng lặp lại:
+
+1. `ngayra IS NULL` KHÔNG phải "đang nằm viện". 81/58810 dòng có ngayra NULL và
+   **ngayvao cũng NULL** → đó là bản ghi rác, không phải bệnh nhân. Dùng nó ra
+   BOR 10%, sai hoàn toàn. Phải dùng census: có mặt tại thời điểm D.
+
+2. `fact_bed_stay` là 1 dòng / 1 LẦN NẰM GIƯỜNG, không phải 1 dòng / bệnh nhân —
+   trung bình **5.2 dòng mỗi bệnh nhân** (chuyển giường, chuyển khoa). Đếm count(*)
+   ra BOR 125-146% (vượt công suất). Phải count(DISTINCT patientrecordid).
+
+3. Ngày MỚI NHẤT bị cắt giữa chừng (census tụt còn 50% so với 70-80% các ngày
+   trước) → lấy ngày đầy đủ gần nhất = max(date_key) loại trừ chính nó.
+"""
+
+from app.shared.trino_client import dmy, query_or
+
+GOLD = "iceberg.hdos_gold"
+
+# Khoa nội trú = có so_giuong > 0 (13/37 khoa). Khoa ngoại trú phải loại: riêng
+# "Khoa khám bệnh" có 40,459 đợt LOS 0 ngày, để lẫn vào là mọi trung bình toàn
+# viện thành vô nghĩa (LOS toàn viện tụt từ 3.6 xuống 1.0 ngày).
+_WARD = "d.so_giuong > 0"
+
+# Ngày đầy đủ gần nhất — xem bẫy #3.
+_CENSUS_DATE = (
+    f"SELECT max(date_key) AS d FROM {GOLD}.fact_bed_stay "
+    f"WHERE date_key < (SELECT max(date_key) FROM {GOLD}.fact_bed_stay)"
+)
+
+# Bệnh nhân CÓ MẶT tại ngày census: vào trước hết ngày, chưa ra trước đầu ngày.
+_PRESENT = (
+    "b.ngayvao < CAST(cd.d AS timestamp) + INTERVAL '1' DAY "
+    "AND (b.ngayra IS NULL OR b.ngayra >= CAST(cd.d AS timestamp))"
+)
+
+
+def census_date():
+    """Ngày census (dd/mm). None nếu chưa đọc được."""
+    r = query_or(_CENSUS_DATE, None)
+    return dmy(r[0]["d"]) if r and r[0]["d"] else None
+
+
+def _dept_type(name):
+    """Tên khoa → nhóm màu frontend đang dùng (giữ nguyên bảng màu cũ)."""
+    n = (name or "").lower()
+    if "hồi sức" in n or "cấp cứu" in n or "gây mê" in n:
+        return "critical"
+    if "sản" in n or "phụ" in n or "sinh sản" in n:
+        return "ob"
+    if "sơ sinh" in n or "nhi" in n:
+        return "peds"
+    if "ngoại" in n:
+        return "surg"
+    return "med"
+
+
+def bed_occupancy():
+    """Công suất giường theo khoa tại ngày census — số thật.
+
+    beds     = dim_department.so_giuong
+    occupied = số BỆNH NHÂN (distinct) có mặt tại khoa đó ngày census
+    """
+    return query_or(
+        f"WITH cd AS ({_CENSUS_DATE}) "
+        f"SELECT d.departmentname AS name, "
+        f"       CAST(d.so_giuong AS integer) AS beds, "
+        f"       CAST(count(DISTINCT b.patientrecordid) AS integer) AS occupied "
+        f"FROM {GOLD}.dim_department d "
+        f"CROSS JOIN cd "
+        f"LEFT JOIN {GOLD}.fact_bed_stay b "
+        f"       ON b.departmentid = d.departmentid AND {_PRESENT} "
+        f"WHERE {_WARD} "
+        f"GROUP BY d.departmentname, d.so_giuong "
+        f"ORDER BY count(DISTINCT b.patientrecordid) DESC", [])
+
+
+def with_bor(depts):
+    """Gắn bor_pct + type. Chặn chia 0, kẹp trần 100% (khoa kê giường tạm thì
+    occupied > beds là có thật — để nguyên sẽ ra BOR 130% trông như bug)."""
+    out = []
+    for d in depts:
+        beds = d.get("beds") or 0
+        occ = d.get("occupied") or 0
+        bor = min(round(occ / beds * 100), 100) if beds else 0
+        out.append({**d, "type": d.get("type") or _dept_type(d.get("name")),
+                    "bor_pct": bor})
+    return out
+
+
+def bor_toan_vien(depts):
+    """BOR toàn viện = tổng BN nội trú / tổng giường (chỉ khoa nội trú)."""
+    beds = sum(d.get("beds") or 0 for d in depts)
+    occ = sum(d.get("occupied") or 0 for d in depts)
+    return round(occ / beds * 100) if beds else None
+
+
+def los_noi_tru():
+    """LOS trung bình — CHỈ khoa nội trú (xem lý do ở _WARD)."""
+    r = query_or(
+        f"SELECT round(sum(l.so_dot_dieu_tri * l.los_trung_binh) "
+        f"           / nullif(sum(l.so_dot_dieu_tri), 0), 1) AS los "
+        f"FROM {GOLD}.mart_inpatient_los l "
+        f"JOIN {GOLD}.dim_department d ON d.departmentname = l.departmentname "
+        f"WHERE {_WARD}", None)
+    return r[0]["los"] if r else None

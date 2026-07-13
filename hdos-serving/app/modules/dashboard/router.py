@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.shared import data as shared
+from app.shared import gold
 from app.shared.trino_client import dmy, query_or
 from . import data
 
@@ -28,6 +29,21 @@ def kpis():
         cards[1] = {**cards[1], "value": round(rev[0]["doanh_thu"] / 1e9, 2),
                     "trend": f"ngày {dmy(rev[0]['date_key'])}"}
 
+    # BN nội trú + BOR toàn viện — số thật từ fact_bed_stay × dim_department.
+    # Mốc ngày gắn vào trend: dữ liệu HIS dừng ~11/06, ghi "hôm nay" là nói dối.
+    depts = gold.with_bor(gold.bed_occupancy())
+    if depts:
+        asof = gold.census_date()
+        moc = f" · census {asof}" if asof else ""
+        dang_nam = sum(d["occupied"] for d in depts)
+        cards[2] = {**cards[2], "value": dang_nam,
+                    "trend": f"{len(depts)} khoa nội trú{moc}"}
+        bor = gold.bor_toan_vien(depts)
+        if bor is not None:
+            cao = max(depts, key=lambda d: d["bor_pct"])
+            cards[3] = {**cards[3], "value": bor,
+                        "trend": f"cao nhất {cao['name']} {cao['bor_pct']}%"}
+
     # Tổng bệnh nhân — mirror CDC của HIS tb_patient, cập nhật gần thời gian thực.
     # Chỉ thêm card khi đọc được: bảng CDC chưa dựng thì dashboard giữ nguyên 6 tile.
     pat = query_or(
@@ -44,11 +60,15 @@ def kpis():
 
 @router.get("/bed-occupancy")
 def bed_occupancy():
-    """Công suất giường theo khoa (BOR realtime)."""
-    return [
-        {**d, "bor_pct": round(d["occupied"] / d["beds"] * 100)}
-        for d in shared.DEPTS
-    ]
+    """Công suất giường theo khoa — số thật (13 khoa có so_giuong > 0).
+
+    Giữ nguyên shape mock (name/beds/occupied/type/bor_pct) → frontend không sửa gì.
+    Warehouse chưa sẵn sàng thì rơi về mock cũ.
+    """
+    real = gold.bed_occupancy()
+    if real:
+        return gold.with_bor(real)
+    return gold.with_bor(shared.DEPTS)
 
 
 @router.get("/alerts")
