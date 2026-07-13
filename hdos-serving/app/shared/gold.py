@@ -20,9 +20,44 @@ BA CÁI BẪY ĐÃ VẤP KHI DỰNG FILE NÀY (2026-07-13) — đừng lặp l�
    trước) → lấy ngày đầy đủ gần nhất = max(date_key) loại trừ chính nó.
 """
 
+import re
+
+from fastapi import HTTPException
+
 from app.shared.trino_client import dmy, query_or
 
 GOLD = "iceberg.hdos_gold"
+
+
+# ── Chống SQL injection ──────────────────────────────────────────────────────
+# trino_client.query() nhận SQL THÔ (driver không hỗ trợ bind param qua helper này),
+# nên MỌI giá trị từ query string phải đi qua 2 hàm dưới. Đừng bao giờ f-string
+# thẳng input của user vào SQL.
+
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def safe_date(v, field):
+    """Chỉ cho phép YYYY-MM-DD. Sai định dạng → 400, không đẩy xuống SQL."""
+    if v is None:
+        return None
+    if not _DATE_RE.match(v):
+        raise HTTPException(400, f"{field} phải dạng YYYY-MM-DD (nhận: {v!r})")
+    return v
+
+
+def safe_str(v):
+    """Escape nháy đơn cho string literal trong SQL ('  →  '')."""
+    return None if v is None else str(v).replace("'", "''")
+
+
+def safe_limit(v, default=30, maximum=500):
+    """Kẹp limit: chặn client kéo cả bảng về."""
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return default
+    return max(1, min(n, maximum))
 
 # Khoa nội trú = có so_giuong > 0 (13/37 khoa). Khoa ngoại trú phải loại: riêng
 # "Khoa khám bệnh" có 40,459 đợt LOS 0 ngày, để lẫn vào là mọi trung bình toàn

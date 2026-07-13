@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from app.shared import data as shared
 from app.shared import gold
@@ -59,16 +59,26 @@ def kpis():
 
 
 @router.get("/bed-occupancy")
-def bed_occupancy():
+def bed_occupancy(
+    dept: str | None = Query(None, description="Lọc theo tên khoa (khớp một phần)"),
+    type: str | None = Query(None, description="Nhóm khoa: critical / ob / peds / surg / med"),
+    min_bor: int | None = Query(None, ge=0, le=100, description="Chỉ khoa có BOR >= N%"),
+):
     """Công suất giường theo khoa — số thật (13 khoa có so_giuong > 0).
 
     Giữ nguyên shape mock (name/beds/occupied/type/bor_pct) → frontend không sửa gì.
     Warehouse chưa sẵn sàng thì rơi về mock cũ.
+
+    Lọc bằng Python (13 dòng, không đáng đẩy xuống SQL).
     """
-    real = gold.bed_occupancy()
-    if real:
-        return gold.with_bor(real)
-    return gold.with_bor(shared.DEPTS)
+    rows = gold.with_bor(gold.bed_occupancy() or shared.DEPTS)
+    if dept:
+        rows = [d for d in rows if dept.lower() in d["name"].lower()]
+    if type:
+        rows = [d for d in rows if d["type"] == type.lower()]
+    if min_bor is not None:
+        rows = [d for d in rows if d["bor_pct"] >= min_bor]
+    return rows
 
 
 @router.get("/alerts")

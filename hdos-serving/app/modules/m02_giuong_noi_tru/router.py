@@ -44,7 +44,9 @@ def departments(name: str | None = Query(None, description="Lọc theo tên khoa
     """
     depts = gold.with_bor(gold.bed_occupancy()) or gold.with_bor(shared.DEPTS)
     if name:
-        depts = [d for d in depts if d["name"] == name]
+        # Khớp MỘT PHẦN: tên khoa thật là "Khoa Sản đẻ", so khớp chính xác với
+        # "Sản" sẽ ra rỗng → filter vô dụng trên dữ liệu thật.
+        depts = [d for d in depts if name.lower() in d["name"].lower()]
     result = []
     for d in depts:
         beds = [
@@ -79,8 +81,26 @@ def inpatient_detail(mrn: str):
 
 
 @router.get("/los-by-department")
-def los_by_department():
-    """Số ngày nằm viện trung bình (LOS) theo khoa — gold mart thật."""
+def los_by_department(
+    dept: str | None = Query(None, description="Lọc theo tên khoa (khớp một phần)"),
+    inpatient_only: bool = Query(True, description="Chỉ khoa nội trú (so_giuong > 0)"),
+    min_cases: int = Query(0, ge=0, description="Bỏ khoa có ít hơn N đợt điều trị"),
+):
+    """LOS trung bình theo khoa — gold mart thật.
+
+    inpatient_only MẶC ĐỊNH true và nên để nguyên: khoa ngoại trú ('Khoa khám bệnh'
+    40,459 đợt LOS 0 ngày) sẽ kéo mọi biểu đồ về 0 nếu để lẫn vào.
+    """
+    conds = []
+    if dept:
+        conds.append(f"lower(l.departmentname) LIKE lower('%{gold.safe_str(dept)}%')")
+    if min_cases:
+        conds.append(f"l.so_dot_dieu_tri >= {int(min_cases)}")
+    if inpatient_only:
+        conds.append("d.so_giuong > 0")
+    where = f"WHERE {' AND '.join(conds)} " if conds else ""
     return query_or(
-        "SELECT departmentname, so_dot_dieu_tri, los_trung_binh "
-        "FROM mart_inpatient_los", [])
+        f"SELECT l.departmentname, l.so_dot_dieu_tri, l.los_trung_binh "
+        f"FROM {gold.GOLD}.mart_inpatient_los l "
+        f"LEFT JOIN {gold.GOLD}.dim_department d ON d.departmentname = l.departmentname "
+        f"{where}ORDER BY l.los_trung_binh DESC", [])

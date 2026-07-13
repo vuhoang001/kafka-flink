@@ -88,6 +88,7 @@ kafka-flink/
 
 | Tài liệu | Mô tả |
 |---|---|
+| [docs/hdos/api-frontend.md](docs/hdos/api-frontend.md) | ⭐ API cho FE: endpoint, filter, field nào THẬT / field nào mock |
 | [docs/hdos/cdc-how-it-works.md](docs/hdos/cdc-how-it-works.md) | ⭐ CDC hoạt động thế nào + hướng dẫn tự test (3 kịch bản) + bảng tra lỗi |
 | [docs/hdos/cdc-runbook.md](docs/hdos/cdc-runbook.md) | Vận hành CDC từ lúc SSH vào server (bật/tắt/reset) |
 | [docs/hdos/dimensional-model.md](docs/hdos/dimensional-model.md) | Star schema: dim/fact, hạt, quan hệ |

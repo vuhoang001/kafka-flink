@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Query
 
 from . import data
+from app.shared import gold
 from app.shared.trino_client import dmy, query_or
 
 router = APIRouter(prefix="/api/v1/m01", tags=["M01 · Khám chữa bệnh"])
@@ -26,11 +27,18 @@ def kpis():
 
 
 @router.get("/visits-by-department")
-def visits_by_department():
-    """Lượt chỉ định theo khoa — gold mart thật (mart_revenue_by_department)."""
+def visits_by_department(
+    dept: str | None = Query(None, description="Lọc theo tên khoa (khớp một phần, không phân biệt hoa thường)"),
+    limit: int = Query(50, ge=1, le=500),
+):
+    """Lượt chỉ định + doanh thu theo khoa — gold mart thật."""
+    where = ""
+    if dept:
+        where = f"WHERE lower(departmentname) LIKE lower('%{gold.safe_str(dept)}%') "
     return query_or(
-        "SELECT departmentname, so_chi_dinh, doanh_thu, phan_bhyt "
-        "FROM mart_revenue_by_department ORDER BY so_chi_dinh DESC", [])
+        f"SELECT departmentname, so_chi_dinh, doanh_thu, phan_bhyt "
+        f"FROM mart_revenue_by_department {where}"
+        f"ORDER BY so_chi_dinh DESC LIMIT {gold.safe_limit(limit, 50)}", [])
 
 
 @router.get("/clinic-rooms")
@@ -61,8 +69,23 @@ def emergency_cases(triage: str | None = Query(None, description="Lọc theo m�
 
 
 @router.get("/flow-daily")
-def flow_daily():
-    """Lượt khám + số bệnh nhân duy nhất theo ngày — gold mart thật."""
+def flow_daily(
+    from_date: str | None = Query(None, alias="from", description="Từ ngày (YYYY-MM-DD)"),
+    to_date: str | None = Query(None, alias="to", description="Đến ngày (YYYY-MM-DD)"),
+    limit: int = Query(30, ge=1, le=500),
+    order: str = Query("desc", pattern="^(asc|desc)$", description="Thứ tự theo ngày"),
+):
+    """Lượt khám + số bệnh nhân duy nhất theo ngày — gold mart thật.
+
+    Vẽ line chart thì dùng order=asc. Dữ liệu có 149 ngày (đến ~11/06/2026).
+    """
+    conds = []
+    if f := gold.safe_date(from_date, "from"):
+        conds.append(f"date_key >= DATE '{f}'")
+    if t := gold.safe_date(to_date, "to"):
+        conds.append(f"date_key <= DATE '{t}'")
+    where = f"WHERE {' AND '.join(conds)} " if conds else ""
     return query_or(
-        "SELECT date_key, year, month, so_luot_kham, so_benh_nhan "
-        "FROM mart_patient_flow_daily ORDER BY date_key DESC LIMIT 30", [])
+        f"SELECT date_key, year, month, so_luot_kham, so_benh_nhan "
+        f"FROM mart_patient_flow_daily {where}"
+        f"ORDER BY date_key {order.upper()} LIMIT {gold.safe_limit(limit)}", [])
