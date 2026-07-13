@@ -9,10 +9,10 @@ của chúng (xem cột "Config"). `docker/` chỉ chứa **cách dựng image**
 | Thư mục | Base image | Thêm gì | Build context | Config (nơi khác) | Service compose |
 |---|---|---|---|---|---|
 | `docker/cdc` | `cp-kafka-connect:7.4.0` | Debezium PG connector 2.4.2 | `./docker/cdc` | `cdc/*.json` | kafka-connect |
-| `docker/api` | `python:3.11-slim` | FastAPI + deps | `./ingestion/api` | `ingestion/api/main.py` | api |
 | `docker/airflow` | `apache/airflow:2.9.3` | docker CLI (để `docker exec`) | `./docker/airflow` | `orchestration/dags/` | airflow |
 | `docker/flink` | `flink:1.17-scala_2.12-java11` | PyFlink + Kafka/Iceberg/Avro/Hadoop jars | `./processing/flink` | `processing/flink/*.py` | flink-jobmanager, flink-taskmanager |
 | `docker/spark` | `apache/spark:3.5.1` | Iceberg + AWS bundle jars | `./processing/spark` | `processing/spark/jobs/` | spark-master, spark-worker |
+| `docker/hdos-serving` | `python:3.11-slim` | FastAPI + deps | `./hdos-serving` | `hdos-serving/app/` | hdos-serving |
 
 ## Image dùng sẵn (không Dockerfile)
 
@@ -23,7 +23,7 @@ Kafka `cp-kafka:7.4.0` · Postgres `postgres:15` · Schema Registry `cp-schema-r
 
 Dockerfile dời vào `docker/` nhưng **context ở đâu tuỳ vào việc Dockerfile có `COPY` file local không**:
 
-- **api / flink / spark** — có `COPY` (requirements, jar, jobs) → context **phải giữ ở thư mục code**.
+- **flink / spark / hdos-serving** — có `COPY` (requirements, jar, jobs) → context **phải giữ ở thư mục code**.
   Compose tách:
   ```yaml
   build:
