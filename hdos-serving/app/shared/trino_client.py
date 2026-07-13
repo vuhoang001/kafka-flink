@@ -16,8 +16,11 @@ import trino
 TRINO_HOST = os.environ.get("TRINO_HOST", "trino")
 TRINO_PORT = int(os.environ.get("TRINO_PORT", "8080"))
 TRINO_USER = os.environ.get("TRINO_USER", "hdos")
-CATALOG    = os.environ.get("TRINO_CATALOG", "iceberg")
-SCHEMA     = os.environ.get("HDOS_GOLD_SCHEMA", "hdos_gold")
+# Gold đọc từ Polaris của partner (catalog `polaris`, namespace `hdos_dw`).
+# Bronze/CDC vẫn ở catalog local `iceberg` → query nào cần nó phải ghi ĐỦ TÊN
+# (iceberg.hdos_bronze.patient_cdc), vì default catalog giờ là polaris.
+CATALOG    = os.environ.get("TRINO_CATALOG", "polaris")
+SCHEMA     = os.environ.get("HDOS_GOLD_SCHEMA", "hdos_dw")
 
 
 def _jsonify(v):

@@ -275,6 +275,14 @@ services:
       AWS_REGION: ${AWS_REGION}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      # Catalog gold của partner qua Polaris (xem query/trino/etc/catalog/polaris.properties)
+      POLARIS_URI: ${POLARIS_URI}
+      POLARIS_WAREHOUSE: ${POLARIS_WAREHOUSE}
+      POLARIS_CREDENTIAL: ${POLARIS_CREDENTIAL}
+      POLARIS_S3_ENDPOINT: ${POLARIS_S3_ENDPOINT}
+      POLARIS_S3_REGION: ${POLARIS_S3_REGION}
+      POLARIS_S3_KEY: ${POLARIS_S3_KEY}
+      POLARIS_S3_SECRET: ${POLARIS_S3_SECRET}
     volumes:
       - ./query/trino/etc:/etc/trino
     networks:
@@ -401,6 +409,13 @@ services:
     container_name: hdos-serving
     ports:
       - "8000:8000"
+    environment:
+      TRINO_HOST: trino
+      TRINO_PORT: "8080"
+      # Gold đọc từ Polaris của partner. Muốn quay về gold local thì đổi 2 dòng này
+      # thành iceberg / hdos_gold — không phải sửa code.
+      TRINO_CATALOG: ${TRINO_CATALOG:-polaris}
+      HDOS_GOLD_SCHEMA: ${HDOS_GOLD_SCHEMA:-hdos_dw}
     networks:
       - confluent
     healthcheck:

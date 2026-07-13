@@ -20,13 +20,19 @@ BA CÁI BẪY ĐÃ VẤP KHI DỰNG FILE NÀY (2026-07-13) — đừng lặp l�
    trước) → lấy ngày đầy đủ gần nhất = max(date_key) loại trừ chính nó.
 """
 
+import os
 import re
 
 from fastapi import HTTPException
 
 from app.shared.trino_client import dmy, query_or
 
-GOLD = "iceberg.hdos_gold"
+# Catalog gold — mặc định trỏ Polaris của partner (192.168.100.66), namespace hdos_dw.
+# Đổi 2 biến env này là quay về catalog local (iceberg.hdos_gold) mà không sửa code.
+GOLD = "{}.{}".format(
+    os.environ.get("TRINO_CATALOG", "polaris"),
+    os.environ.get("HDOS_GOLD_SCHEMA", "hdos_dw"),
+)
 
 
 # ── Chống SQL injection ──────────────────────────────────────────────────────
