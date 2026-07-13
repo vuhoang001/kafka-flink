@@ -27,6 +27,18 @@ def kpis():
     if rev:
         cards[1] = {**cards[1], "value": round(rev[0]["doanh_thu"] / 1e9, 2),
                     "trend": f"ngày {dmy(rev[0]['date_key'])}"}
+
+    # Tổng bệnh nhân — mirror CDC của HIS tb_patient, cập nhật gần thời gian thực.
+    # Chỉ thêm card khi đọc được: bảng CDC chưa dựng thì dashboard giữ nguyên 6 tile.
+    pat = query_or(
+        "SELECT count(*) AS n FROM iceberg.hdos_bronze.patient_cdc", None)
+    if pat:
+        cards.append({
+            "label": "Tổng bệnh nhân",
+            "value": pat[0]["n"],
+            "trend": "CDC realtime từ HIS",
+            "status": "success",
+        })
     return cards
 
 
