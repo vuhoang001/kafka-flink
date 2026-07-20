@@ -8,11 +8,13 @@ toàn bộ bảng/biểu đồ của 21 module + Executive Dashboard, tổ chứ
 ```
 hdos-serving/
 ├── requirements.txt
+├── tools/mockdata.py           # sinh mock data bắn vào API ingest
 └── app/
     ├── main.py                 # FastAPI app, include tất cả router
     ├── shared/data.py          # Dữ liệu dùng chung (DEPTS, INPATIENTS, DRUGS, STAFF, EMS, ...)
     └── modules/
         ├── dashboard/          # Executive Dashboard
+        ├── ingest/             # NHẬN dimension bên thứ ba → raw zone (MinIO)
         ├── m01_kham_chua_benh/ # mỗi module: data.py (dữ liệu mẫu) + router.py (API)
         ├── m02_giuong_noi_tru/
         ├── ...
@@ -88,6 +90,50 @@ docker run -d --name hdos-serving --restart unless-stopped -p 8000:8000 hdos-ser
 | M19 Population Health | `/api/v1/m19` | `/kpis` `/registries` `/risk-stratification` `/preventive-care` `/epidemiology` |
 | M20 Research | `/api/v1/m20` | `/kpis` `/trials` `POST /cohort` `/revenue` |
 | M21 Multi-Hospital | `/api/v1/m21` | `/kpis` `/hospitals` `/benchmarking` `/shared-services` `/transfers` |
+
+## Ingest Dimension (bên thứ ba bắn sang)
+
+Khác với 21 module ở trên (chỉ ĐỌC dữ liệu mẫu), nhóm này **NHẬN** dữ liệu: bên
+thứ ba POST một lô bản ghi, mỗi lần gọi ghi thành một object NDJSON mới trong raw
+zone `s3://hdos-warehouse/hdos-raw/<ten_bang>/ingest_date=YYYY-MM-DD/`.
+Append-only — không bao giờ đè file cũ, nên replay/đối soát được.
+
+| Endpoint | Việc |
+|---|---|
+| `GET /api/v1/ingest/tables` | Danh mục 6 bảng + trường bắt buộc |
+| `POST /api/v1/ingest/{table}` | Nhận một lô → 1 file raw |
+| `GET /api/v1/ingest/{table}/batches` | Các lô đã nhận (mới nhất trước) |
+
+6 bảng: `dim_phong_ban` `dim_benh_nhan` `dim_nhan_vien` `dim_trang_thai_xn`
+`dim_tt_thanh_toan` `dim_trang_thai_kham`.
+
+```bash
+curl -X POST http://localhost:8000/api/v1/ingest/dim_phong_ban \
+     -H 'Content-Type: application/json' -H 'X-API-Key: <key>' \
+     -d '{"rows":[{"ma_phong_ban":"PB01","ten_phong_ban":"Khoa Nội"}],"source":"his"}'
+```
+
+Validate ở mức vừa đủ: thiếu trường bắt buộc là **reject cả lô** (422), nhưng
+trường lạ vẫn được giữ nguyên — raw phải bảo toàn payload gốc.
+
+> `INGEST_API_KEY` chưa set thì endpoint để mở (tiện dev). **Production bắt buộc
+> set**, không có nó thì ai cũng ghi được vào raw zone.
+
+### Sinh mock data
+
+`tools/mockdata.py` đóng vai bên thứ ba, sinh dữ liệu cho cả 6 bảng rồi bắn vào
+API — dùng để test đường ingest end-to-end khi bên gửi thật chưa tích hợp xong.
+Chỉ dùng stdlib, không cần cài thêm gì.
+
+```bash
+python tools/mockdata.py --dry-run                          # xem trước, không gọi API
+python tools/mockdata.py --base-url http://<host>:8000      # bắn thật
+python tools/mockdata.py --tables dim_benh_nhan --patients 5000
+```
+
+Các bảng danh mục trạng thái sinh đúng tập giá trị đóng trong spec; phòng ban và
+nhân viên lấy từ `app/shared/data.py` (DEPTS, STAFF) nên khớp với dữ liệu 21
+module đang demo. Random có seed cố định (`--seed`) → chạy lại ra đúng bộ cũ.
 
 ## Ví dụ
 
