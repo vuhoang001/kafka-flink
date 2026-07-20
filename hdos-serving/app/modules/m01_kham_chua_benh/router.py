@@ -13,6 +13,17 @@ bao giờ hiển thị "hiện tại".
 
 `/forecast` vẫn là mock: mart chốt theo NGÀY, không giữ phân bố theo giờ, nên
 không dựng được dự báo 4 giờ tới. Bịa ra thì tệ hơn là để mock.
+
+TÊN TRƯỜNG TRẢ VỀ GIỮ NGUYÊN NHƯ BẢN CŨ để frontend không phải sửa. Mart dùng
+tên khác (ten_phong_ban, luot_kham, ...) nên mỗi endpoint có một lớp map, đặt
+ngay trong SQL bằng `AS` để đọc phát thấy luôn cột nào ra trường nào.
+
+Ba trường frontend đang đọc mà mart KHÔNG có nguồn — trả `null`, không bịa:
+
+    doanh_thu, phan_bhyt   `hdos_dm` dựng từ luồng khám, không có dữ liệu viện phí
+    so_benh_nhan           mart chỉ đếm lượt, không đếm bệnh nhân duy nhất
+
+Muốn có thì phải bổ sung ở tầng mart, đừng chế ở đây.
 """
 
 from fastapi import APIRouter, Query
@@ -96,28 +107,43 @@ def kpis():
         else:
             trend = f"ngày {dmy(ngay_moi)}"
 
-        cards.append({
+        card = {
             "label": r["label"],
             "value": round(gia_tri),
-            "unit": r["unit"] or None,
             "trend": trend,
             "status": _status(key, gia_tri),
-        })
+        }
+        # Bản cũ chỉ có khoá "unit" ở card nào thực sự có đơn vị — giữ đúng vậy,
+        # đừng thêm "unit": null vào card không đơn vị.
+        if r["unit"]:
+            card["unit"] = r["unit"]
+        cards.append(card)
     return cards
 
 
 @router.get("/visits-by-department")
 def visits_by_department(
-    dept: str | None = Query(None, description="Lọc theo tên phòng ban (khớp một phần, không phân biệt hoa thường)"),
+    dept: str | None = Query(None, description="Lọc theo tên khoa (khớp một phần, không phân biệt hoa thường)"),
     ngay: str | None = Query(None, description="Ngày YYYY-MM-DD; bỏ trống = ngày mới nhất"),
     limit: int = Query(50, ge=1, le=500),
 ):
-    """Lượt khám / chờ trung bình / số ca cấp cứu theo phòng ban."""
+    """Lượt khám theo khoa.
+
+    `so_chi_dinh` bản cũ là SỐ CHỈ ĐỊNH DỊCH VỤ lấy từ mart viện phí của partner;
+    ở đây nguồn là LƯỢT KHÁM. Hai đại lượng khác nhau, giữ tên cũ chỉ để frontend
+    không phải sửa — đọc số thì hiểu là lượt khám.
+
+    doanh_thu / phan_bhyt: `hdos_dm` không có dữ liệu viện phí → null.
+    """
     where = _ngay_filter("visits_by_department", ngay)
     if dept:
         where += f" AND lower(ten_phong_ban) LIKE lower('%{gold.safe_str(dept)}%')"
     return query_or(
-        f"SELECT ngay, ma_phong_ban, ten_phong_ban, luot_kham, "
+        f"SELECT ten_phong_ban        AS departmentname, "
+        f"       luot_kham            AS so_chi_dinh, "
+        f"       CAST(NULL AS double) AS doanh_thu, "
+        f"       CAST(NULL AS double) AS phan_bhyt, "
+        f"       ngay, ma_phong_ban, "
         f"       CAST(cho_tb_phut AS integer) AS cho_tb_phut, cap_cuu "
         f"FROM {DM}.visits_by_department {where} "
         f"ORDER BY luot_kham DESC LIMIT {gold.safe_limit(limit, 50)}", [])
@@ -125,60 +151,96 @@ def visits_by_department(
 
 @router.get("/clinic-rooms")
 def clinic_rooms(ngay: str | None = Query(None, description="Ngày YYYY-MM-DD; bỏ trống = ngày mới nhất")):
-    """Tải theo phòng khám: danh mục phòng + lượt khám và chờ trung bình ngày đó.
+    """Tải theo phòng khám — shape cũ: room / wait_minutes / waiting_patients / status.
 
     `clinic_rooms` chỉ là danh mục (27 phòng, không có số đo) nên phải LEFT JOIN
     sang `visits_by_department` mới ra tải thực tế. LEFT JOIN để phòng không phát
-    sinh lượt khám nào vẫn hiện với luot_kham = 0 thay vì biến mất — phòng vắng
-    cũng là thông tin.
+    sinh lượt khám nào vẫn hiện với 0 thay vì biến mất — phòng vắng cũng là tin.
+
+    `waiting_patients` bản cũ là số BN ĐANG ĐỢI tại thời điểm xem; mart chốt theo
+    ngày nên ở đây là TỔNG LƯỢT KHÁM cả ngày của phòng đó.
     """
     ngay_sql = (f"DATE '{gold.safe_date(ngay, 'ngay')}'" if ngay
                 else _ngay_moi_nhat("visits_by_department"))
-    return query_or(
-        f"SELECT r.ma_phong_ban, r.ten_phong_ban, r.loai_phong_ban, r.so_giuong, "
-        f"       coalesce(v.luot_kham, 0) AS luot_kham, "
-        f"       CAST(v.cho_tb_phut AS integer) AS cho_tb_phut, "
-        f"       coalesce(v.cap_cuu, 0) AS cap_cuu "
+    rows = query_or(
+        f"SELECT r.ten_phong_ban AS room, "
+        f"       CAST(v.cho_tb_phut AS integer) AS wait_minutes, "
+        f"       coalesce(v.luot_kham, 0)       AS waiting_patients, "
+        f"       r.ma_phong_ban, r.loai_phong_ban, r.so_giuong, "
+        f"       coalesce(v.cap_cuu, 0)         AS cap_cuu "
         f"FROM {DM}.clinic_rooms r "
         f"LEFT JOIN {DM}.visits_by_department v "
         f"       ON v.ma_phong_ban = r.ma_phong_ban AND v.ngay = {ngay_sql} "
-        f"ORDER BY coalesce(v.luot_kham, 0) DESC", data.CLINIC_ROOMS)
+        f"ORDER BY coalesce(v.luot_kham, 0) DESC", None)
+    if rows is None:
+        return data.CLINIC_ROOMS
+
+    # status: giữ đúng 3 giá trị bản cũ (normal/warn/over) để frontend tô màu.
+    for r in rows:
+        cho = r["wait_minutes"]
+        r["status"] = "normal" if not cho else "over" if cho > 30 else "warn" if cho > 15 else "normal"
+    return rows
 
 
 @router.get("/emergency-cases")
 def emergency_cases(
+    triage: str | None = Query(None, deprecated=True,
+                               description="KHÔNG CÒN TÁC DỤNG — HIS Việt Nam không phân loại P1/P2/P3"),
     ngay: str | None = Query(None, description="Ngày YYYY-MM-DD; bỏ trống = ngày mới nhất"),
     limit: int = Query(50, ge=1, le=500),
 ):
-    """Danh sách ca cấp cứu trong ngày.
+    """Ca cấp cứu trong ngày — shape cũ: id / patient / doctor / waiting / status.
 
-    Không có cột triage P1/P2/P3 — HIS Việt Nam không phân loại mức độ ưu tiên,
-    đây là điều partner đã xác nhận và frontend cũng gỡ card Triage. `trang_thai`
-    suy từ time_hoan_thanh: chưa có mốc đó nghĩa là ca chưa xong.
+    `triage` luôn null: HIS Việt Nam không phân loại mức độ ưu tiên, partner đã
+    xác nhận và frontend gỡ card Triage. Vẫn trả khoá này để FE cũ không KeyError,
+    và tham số lọc giữ lại (không tác dụng) để URL cũ không gãy thành 422.
+
+    `waiting` là TỔNG THỜI GIAN XỬ LÝ (đăng ký → hoàn thành), không phải thời
+    gian chờ: mart `emergency_cases` không có `time_bat_dau_kham` nên không tính
+    được mốc bắt đầu khám. Ca chưa xong thì null.
     """
     return query_or(
-        f"SELECT ngay, so_kham_benh_id, ma_benh_nhan, ten_benh_nhan, "
-        f"       ma_nhan_vien, ten_bac_si, ma_phong_ban, ten_phong_ban, "
-        f"       time_dang_ky_kham, time_hoan_thanh, "
+        f"SELECT so_kham_benh_id AS id, "
+        f"       ten_benh_nhan   AS patient, "
+        f"       ten_bac_si      AS doctor, "
+        f"       CAST(NULL AS varchar) AS triage, "
+        f"       CASE WHEN time_hoan_thanh IS NULL THEN NULL "
+        f"            ELSE CAST(date_diff('minute', "
+        f"                 from_iso8601_timestamp(time_dang_ky_kham), "
+        f"                 from_iso8601_timestamp(time_hoan_thanh)) AS varchar) || ' phút' "
+        f"       END AS waiting, "
         f"       CASE WHEN time_hoan_thanh IS NULL THEN 'Đang xử lý' "
-        f"            ELSE 'Đã hoàn thành' END AS trang_thai "
+        f"            ELSE 'Đã hoàn thành' END AS status, "
+        f"       ngay, ma_benh_nhan, ma_nhan_vien, ma_phong_ban, ten_phong_ban, "
+        f"       time_dang_ky_kham, time_hoan_thanh "
         f"FROM {DM}.emergency_cases {_ngay_filter('emergency_cases', ngay)} "
         f"ORDER BY time_dang_ky_kham DESC LIMIT {gold.safe_limit(limit, 50)}", [])
 
 
 @router.get("/patient-flow")
 def patient_flow(ngay: str | None = Query(None, description="Ngày YYYY-MM-DD; bỏ trống = ngày mới nhất")):
-    """Dòng chảy bệnh nhân trong ngày — số lượt ở từng trạng thái khám."""
+    """Dòng chảy bệnh nhân — shape cũ: {stages: [{stage, count, state}], avg_tat_minutes}.
+
+    Bản cũ có 7 bước (Đăng ký → Chờ khám → ... → Hoàn thành) nhưng đó là mock.
+    Mart chỉ chốt 3 trạng thái khám thật, nên trả 3 bước — ít bước hơn nhưng là
+    số thật. `avg_tat_minutes` không có nguồn trong mart → null.
+    """
     rows = query_or(
-        f"SELECT ngay, trang_thai_kham_id, trang_thai_kham_desc, so_luong "
+        f"SELECT ngay, trang_thai_kham_id, trang_thai_kham_desc AS stage, "
+        f"       so_luong AS count "
         f"FROM {DM}.flow_daily {_ngay_filter('flow_daily', ngay)} "
         f"ORDER BY trang_thai_kham_id", None)
     if not rows:
         return {"stages": data.PATIENT_FLOW, "avg_tat_minutes": 23}
+
+    # state: 3 giá trị bản cũ dùng để tô màu bước.
+    _STATE = {1: "warn", 2: "pending", 3: "done"}
     return {
         "ngay": rows[0]["ngay"],
-        "tong": sum(r["so_luong"] for r in rows),
-        "stages": [{"stage": r["trang_thai_kham_desc"], "count": r["so_luong"]} for r in rows],
+        "tong": sum(r["count"] for r in rows),
+        "avg_tat_minutes": None,
+        "stages": [{"stage": r["stage"], "count": r["count"],
+                    "state": _STATE.get(r["trang_thai_kham_id"], "pending")} for r in rows],
     }
 
 
@@ -186,12 +248,16 @@ def patient_flow(ngay: str | None = Query(None, description="Ngày YYYY-MM-DD; b
 def flow_daily(
     from_date: str | None = Query(None, alias="from", description="Từ ngày (YYYY-MM-DD)"),
     to_date: str | None = Query(None, alias="to", description="Đến ngày (YYYY-MM-DD)"),
-    order: str = Query("asc", pattern="^(asc|desc)$", description="Thứ tự theo ngày"),
+    limit: int = Query(30, ge=1, le=500),
+    order: str = Query("desc", pattern="^(asc|desc)$", description="Thứ tự theo ngày"),
 ):
-    """Lượt khám theo ngày, tách theo trạng thái — để vẽ line/stacked chart.
+    """Lượt khám theo ngày — shape cũ: date_key / year / month / so_luot_kham / so_benh_nhan.
 
-    Mart lưu dạng dọc (mỗi ngày × mỗi trạng thái một dòng); pivot sang ngang ngay
-    trong SQL để frontend vẽ thẳng, khỏi gom lại ở client.
+    Kèm thêm 3 cột tách theo trạng thái (dang_cho / dang_kham / da_kham) để vẽ
+    stacked chart; frontend cũ bỏ qua được.
+
+    `so_benh_nhan` (bệnh nhân duy nhất) mart không đếm → null. Vẽ line chart thì
+    dùng order=asc.
     """
     conds = []
     if f := gold.safe_date(from_date, "from"):
@@ -201,13 +267,17 @@ def flow_daily(
     where = f"WHERE {' AND '.join(conds)} " if conds else ""
 
     return query_or(
-        f"SELECT ngay, "
+        f"SELECT ngay AS date_key, "
+        f"       year(ngay)  AS year, "
+        f"       month(ngay) AS month, "
+        f"       sum(so_luong) AS so_luot_kham, "
+        f"       CAST(NULL AS bigint) AS so_benh_nhan, "
         f"       sum(if(trang_thai_kham_id = 1, so_luong, 0)) AS dang_cho, "
         f"       sum(if(trang_thai_kham_id = 2, so_luong, 0)) AS dang_kham, "
-        f"       sum(if(trang_thai_kham_id = 3, so_luong, 0)) AS da_kham, "
-        f"       sum(so_luong) AS tong "
+        f"       sum(if(trang_thai_kham_id = 3, so_luong, 0)) AS da_kham "
         f"FROM {DM}.flow_daily {where}"
-        f"GROUP BY ngay ORDER BY ngay {order.upper()}", [])
+        f"GROUP BY ngay ORDER BY ngay {order.upper()} "
+        f"LIMIT {gold.safe_limit(limit)}", [])
 
 
 @router.get("/forecast")
