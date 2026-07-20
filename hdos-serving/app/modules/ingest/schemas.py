@@ -52,6 +52,50 @@ class DimTrangThaiKham(RawDim):
     trang_thai_kham_desc: str            # Đang chờ / Đang khám / Đã khám
 
 
+class FactKhamChuaBenh(RawDim):
+    """Một dòng = một lượt khám (một sổ khám). Bảng FACT đầu tiên của luồng này.
+
+    Dim chỉ là danh mục nên không tính ra được chỉ số nào — mọi KPI của M01
+    (tổng lượt khám, chờ khám TB, chờ max, số ca cấp cứu) đều tính từ bảng này,
+    chủ yếu bằng HIỆU giữa các mốc `time_*`. Ví dụ:
+        chờ khám = time_bat_dau_kham − time_dang_ky_kham
+
+    Vì thế 10 cột `time_*` là BẮT BUỘC PHẢI CÓ MẶT, nhưng ĐƯỢC PHÉP NULL: một
+    lượt khám đang dở thì các mốc phía sau chưa xảy ra. Khai `str | None` không
+    kèm default nghĩa là "thiếu key thì reject, gửi null thì nhận" — đúng thứ ta
+    cần, vì key vắng mặt thường là lỗi phía gửi, còn null là trạng thái thật.
+
+    Không có cột triage P1/P2/P3: HIS Việt Nam không phân loại mức độ ưu tiên,
+    đếm ca cấp cứu bằng `is_ca_cap_cuu`.
+    """
+
+    # Khoá & liên kết sang các dim
+    so_kham_benh_id: str | int            # PK - mã sổ khám
+    benh_nhan_ma: str | int               # -> dim_benh_nhan.ma_benh_nhan
+    benh_nhan_ten: str
+    ma_nhan_vien: str | int | None        # -> dim_nhan_vien (bác sĩ khám)
+    ma_phong_ban: str | int               # -> dim_phong_ban
+    trang_thai_kham_id: int | str | None  # -> dim_trang_thai_kham
+    trang_thai_xn_id: int | str | None    # -> dim_trang_thai_xn (null nếu không chỉ định CLS)
+    ma_tt_thanh_toan: int | str | None    # -> dim_tt_thanh_toan
+    trang_thai_ylenh_thuoc: str | None
+    is_ca_cap_cuu: bool | int
+    is_phan_cong_KCB: bool | int          # giữ nguyên cách viết hoa theo spec partner
+
+    # Mốc thời gian ISO-8601. Chỉ time_dang_ky_kham là luôn có — đã vào sổ khám
+    # thì chắc chắn đã đăng ký; các mốc sau null khi lượt khám chưa đi tới đó.
+    time_dang_ky_kham: str
+    time_bat_dau_kham: str | None
+    time_chi_dinh_cls: str | None
+    time_lay_mau: str | None
+    time_chay_may_xn: str | None
+    time_tra_ket_qua_xn: str | None
+    time_ra_ylenh: str | None
+    time_thanh_toan: str | None
+    time_xuat_thuoc: str | None
+    time_hoan_thanh: str | None
+
+
 # Registry: tên bảng raw ⇄ schema. Thêm dimension mới = thêm 1 dòng ở đây.
 DIM_TABLES: dict[str, type[RawDim]] = {
     "dim_phong_ban": DimPhongBan,
@@ -61,6 +105,14 @@ DIM_TABLES: dict[str, type[RawDim]] = {
     "dim_tt_thanh_toan": DimTtThanhToan,
     "dim_trang_thai_kham": DimTrangThaiKham,
 }
+
+FACT_TABLES: dict[str, type[RawDim]] = {
+    "fact_kham_chua_benh": FactKhamChuaBenh,
+}
+
+# Endpoint ingest phục vụ cả hai nhóm — tách dict ra chỉ để biết bảng nào là
+# dim, bảng nào là fact khi cần liệt kê.
+INGEST_TABLES: dict[str, type[RawDim]] = {**DIM_TABLES, **FACT_TABLES}
 
 
 def table_fields(model: type[RawDim]) -> list[str]:

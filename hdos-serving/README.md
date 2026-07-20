@@ -104,8 +104,16 @@ Append-only — không bao giờ đè file cũ, nên replay/đối soát đượ
 | `POST /api/v1/ingest/{table}` | Nhận một lô → 1 file raw |
 | `GET /api/v1/ingest/{table}/batches` | Các lô đã nhận (mới nhất trước) |
 
-6 bảng: `dim_phong_ban` `dim_benh_nhan` `dim_nhan_vien` `dim_trang_thai_xn`
-`dim_tt_thanh_toan` `dim_trang_thai_kham`.
+6 bảng dimension: `dim_phong_ban` `dim_benh_nhan` `dim_nhan_vien`
+`dim_trang_thai_xn` `dim_tt_thanh_toan` `dim_trang_thai_kham`.
+
+1 bảng fact: `fact_kham_chua_benh` — mỗi dòng một lượt khám, 21 cột, trong đó 10
+cột `time_*` (ISO-8601) dựng nên dòng chảy đăng ký → khám → CLS → y lệnh →
+thanh toán → xuất thuốc → hoàn thành. Mọi KPI của M01 là HIỆU giữa hai mốc,
+ví dụ `chờ khám = time_bat_dau_kham − time_dang_ky_kham`, nên 10 cột này bắt
+buộc có mặt (được phép null khi lượt khám chưa đi tới bước đó). Không có cột
+triage P1/P2/P3 — HIS Việt Nam không phân loại ưu tiên, đếm cấp cứu bằng
+`is_ca_cap_cuu`.
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/ingest/dim_phong_ban \
@@ -129,6 +137,24 @@ Chỉ dùng stdlib, không cần cài thêm gì.
 python tools/mockdata.py --dry-run                          # xem trước, không gọi API
 python tools/mockdata.py --base-url http://<host>:8000      # bắn thật
 python tools/mockdata.py --tables dim_benh_nhan --patients 5000
+
+# bảng fact: 30 ngày gần nhất, ~1200 lượt/ngày (cuối tuần tự giảm còn ~45%)
+python tools/mockdata.py --tables fact_kham_chua_benh --days 30 --visits-per-day 1200
+```
+
+Timeline của bảng fact dựng đủ 10 mốc rồi **cắt tại thời điểm hiện tại**, và
+trạng thái (`trang_thai_kham_id`, `trang_thai_xn_id`, `ma_tt_thanh_toan`) SUY RA
+từ các mốc còn lại. Nhờ vậy không bao giờ có dòng "Đã khám" mà `time_bat_dau_kham`
+null, và ngày hôm nay tự động là ngày dở với đủ trạng thái đang chờ / đang khám /
+chờ kết quả XN — không cần luật riêng cho hôm nay.
+
+`benh_nhan_ten` là cột phi chuẩn hoá nên phải khớp `dim_benh_nhan` bên nhận. Mặc
+định dựng lại bằng seed; nếu bên nhận có dữ liệu không tái tạo được thì lấy thẳng
+danh sách của họ:
+
+```bash
+python tools/mockdata.py --tables fact_kham_chua_benh \
+    --patient-pool pool.json      # [["BN26000001","Bùi Thị Linh"], ...]
 ```
 
 Các bảng danh mục trạng thái sinh đúng tập giá trị đóng trong spec; phòng ban và

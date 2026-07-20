@@ -16,7 +16,7 @@ from fastapi import APIRouter, Body, Header, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
 from . import storage
-from .schemas import DIM_TABLES, table_fields
+from .schemas import FACT_TABLES, INGEST_TABLES, table_fields
 
 router = APIRouter(prefix="/api/v1/ingest", tags=["Ingest · Dimension (bên thứ ba)"])
 
@@ -43,11 +43,11 @@ def check_api_key(x_api_key: str | None):
 
 
 def resolve_table(table: str):
-    model = DIM_TABLES.get(table)
+    model = INGEST_TABLES.get(table)
     if model is None:
         raise HTTPException(
             404,
-            f"Bảng '{table}' không được hỗ trợ. Hợp lệ: {', '.join(DIM_TABLES)}",
+            f"Bảng '{table}' không được hỗ trợ. Hợp lệ: {', '.join(INGEST_TABLES)}",
         )
     return model
 
@@ -56,8 +56,13 @@ def resolve_table(table: str):
 def tables():
     """Danh mục bảng + trường bắt buộc — bên thứ ba tự tra trước khi tích hợp."""
     return [
-        {"table": name, "fields": table_fields(model), "endpoint": f"/api/v1/ingest/{name}"}
-        for name, model in DIM_TABLES.items()
+        {
+            "table": name,
+            "kind": "fact" if name in FACT_TABLES else "dimension",
+            "fields": table_fields(model),
+            "endpoint": f"/api/v1/ingest/{name}",
+        }
+        for name, model in INGEST_TABLES.items()
     ]
 
 
