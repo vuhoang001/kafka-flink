@@ -34,6 +34,19 @@ GOLD = "{}.{}".format(
     os.environ.get("HDOS_GOLD_SCHEMA", "hdos_dw"),
 )
 
+# Namespace thứ hai trên CÙNG catalog Polaris: các mart dựng từ luồng ingest của
+# ta (fact_kham_chua_benh + 6 dim) — kpis, visits_by_department, emergency_cases,
+# clinic_rooms, flow_daily. Tên bảng đặt trùng luôn tên endpoint của M01.
+#
+# Tách khỏi GOLD vì hai nguồn khác hẳn nhau: `hdos_dw` là warehouse HIS của
+# partner (fact_patient_visit, mart_*), còn `hdos_dm` là data mart của luồng này.
+# Đừng join hai bên: khoá bệnh nhân không khớp (patientid số vs ma_benh_nhan
+# 'BN26xxxxxx' — đã thử, 0 dòng trùng).
+DM = "{}.{}".format(
+    os.environ.get("TRINO_CATALOG", "polaris"),
+    os.environ.get("HDOS_DM_SCHEMA", "hdos_dm"),
+)
+
 
 # ── Chống SQL injection ──────────────────────────────────────────────────────
 # trino_client.query() nhận SQL THÔ (driver không hỗ trợ bind param qua helper này),
