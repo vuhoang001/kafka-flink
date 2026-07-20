@@ -416,6 +416,17 @@ services:
       # thành iceberg / hdos_gold — không phải sửa code.
       TRINO_CATALOG: ${TRINO_CATALOG:-polaris}
       HDOS_GOLD_SCHEMA: ${HDOS_GOLD_SCHEMA:-hdos_dw}
+      # Ingest dimension từ bên thứ ba → raw zone trên MinIO
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+      MINIO_BUCKET_HDOS: ${MINIO_BUCKET_HDOS}
+      HDOS_RAW_PREFIX: ${HDOS_RAW_PREFIX:-hdos-raw}
+      AWS_REGION: ${AWS_REGION}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      INGEST_API_KEY: ${INGEST_API_KEY:-}
+    depends_on:
+      minio:
+        condition: service_healthy
     networks:
       - confluent
     healthcheck:

@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.modules.dashboard import router as dashboard
+from app.modules.ingest import router as ingest
 from app.modules.m01_kham_chua_benh import router as m01
 from app.modules.m02_giuong_noi_tru import router as m02
 from app.modules.m03_can_lam_sang import router as m03
@@ -48,7 +49,7 @@ app.add_middleware(
 )
 
 for r in (dashboard, m01, m02, m03, m04, m05, m06, m07, m08, m09, m10,
-          m11, m12, m13, m14, m15, m16, m17, m18, m19, m20, m21):
+          m11, m12, m13, m14, m15, m16, m17, m18, m19, m20, m21, ingest):
     app.include_router(r.router)
 
 
