@@ -64,12 +64,14 @@ def _ngay_filter(table: str, ngay: str | None) -> str:
 
 # ── KPI cards ────────────────────────────────────────────────────────────────
 #
-# Bảng `kpis` lưu dạng dọc (mỗi dòng một metric), frontend cần card ngang → pivot
-# ở đây. Thứ tự trong list là thứ tự card hiển thị.
+# 4 card của /kpis lấy từ HAI NGUỒN KHÁC NHAU (nên không gộp 1 query được):
+#   "Tổng lượt khám"                     ← iceberg.hdos_silver (đếm thẳng fact ingest)
+#   Chờ khám TB / Chờ max / Ca cấp cứu   ← polaris.hdos_dm.kpis (mart, lưu DỌC)
+# List dưới là 3 card Polaris, theo đúng thứ tự hiển thị (card đầu dựng riêng).
 #
 # Đã bỏ card Triage P1/P2/P3: HIS Việt Nam không phân loại mức độ ưu tiên, thay
 # bằng số ca cấp cứu.
-_CARDS = ["tong_luot_kham", "cho_kham_tb", "cho_max", "cap_cuu"]
+_CARDS_POLARIS = ["cho_kham_tb", "cho_max", "cap_cuu"]
 
 # Ngưỡng (cảnh báo, nguy) tính bằng phút cho các metric thời gian chờ.
 _NGUONG = {"cho_kham_tb": (15, 30), "cho_max": (60, 120)}
@@ -88,49 +90,96 @@ def _status(key: str, value: float) -> str:
 
 @router.get("/kpis")
 def kpis():
-    """4 KPI của ngày mới nhất, kèm so sánh với ngày liền trước."""
-    rows = query_or(
+    """4 KPI của ngày mới nhất. MỖI CARD MỘT NGUỒN, không gộp query được:
+
+      • "Tổng lượt khám"  ← iceberg.hdos_silver.fact_kham_chua_benh (ingest mới)
+      • Chờ khám TB / Chờ max / Ca cấp cứu ← polaris.hdos_dm.kpis (mart partner)
+
+    Nên dựng TỪNG card, mỗi card lấy từ đúng nguồn của nó rồi ghép lại đúng thứ tự.
+    """
+    cards = []
+
+    # ══ CARD 1: "Tổng lượt khám" — đếm thẳng từ iceberg.hdos_silver ══════════
+    # Đếm số lượt của ngày mới nhất có trong fact. Đây là dữ liệu VỪA INGEST, không
+    # đi qua mart Polaris.
+    rows_ice = query_or(
+        f"SELECT count(*)                       AS tong_luot_kham, "
+        f"       max(date(time_dang_ky_kham))   AS ngay "
+        f"FROM {SILVER}.fact_kham_chua_benh "
+        f"WHERE date(time_dang_ky_kham) = "
+        f"      (SELECT max(date(time_dang_ky_kham)) FROM {SILVER}.fact_kham_chua_benh)",
+        None)
+    if rows_ice and rows_ice[0]["tong_luot_kham"]:
+        r = rows_ice[0]
+        card = {}
+        card["label"] = "Tổng lượt khám"
+        card["value"] = round(r["tong_luot_kham"])
+        card["trend"] = f"ngày {dmy(r['ngay'])}"
+        card["status"] = _status("tong_luot_kham", r["tong_luot_kham"])
+        cards.append(card)
+
+    # ══ CARD 2,3,4: Chờ khám TB / Chờ max / Ca cấp cứu — từ polaris.hdos_dm ══
+    # Mart lưu DỌC (mỗi dòng 1 metric). Lấy 2 ngày gần nhất để tính chênh lệch.
+    rows_dm = query_or(
         f"SELECT ngay, metric_key, label, value, unit FROM {DM}.kpis "
         f"WHERE ngay IN (SELECT ngay FROM (SELECT DISTINCT ngay FROM {DM}.kpis "
         f"                                 ORDER BY ngay DESC LIMIT 2)) "
         f"ORDER BY ngay DESC", None)
-    if not rows:
+    if rows_dm:
+        # Tìm ngày mới nhất trong kết quả.
+        ngay_moi = rows_dm[0]["ngay"]
+        for r in rows_dm:
+            if r["ngay"] > ngay_moi:
+                ngay_moi = r["ngay"]
+
+        # Tách số liệu ngày mới / ngày trước theo metric_key.
+        nay = {}
+        truoc = {}
+        for r in rows_dm:
+            if r["ngay"] == ngay_moi:
+                nay[r["metric_key"]] = r
+            else:
+                truoc[r["metric_key"]] = r
+
+        # Dựng 3 card Polaris, theo đúng thứ tự _CARDS_POLARIS.
+        for key in _CARDS_POLARIS:
+            if key not in nay:
+                continue                  # metric này mart chưa có → bỏ qua
+
+            nay_r = nay[key]
+            gia_tri = nay_r["value"] or 0
+            unit = nay_r["unit"]
+
+            # Trend: CHÊNH LỆCH TUYỆT ĐỐI so với hôm trước (không dùng %, vì ngày
+            # mới nhất là ngày đang dở nên luôn thấp hơn — % đọc như sụt giảm).
+            truoc_r = truoc.get(key)
+            if truoc_r is not None and truoc_r["value"] is not None:
+                delta = gia_tri - truoc_r["value"]
+                if delta >= 0:
+                    mui_ten = "▲"
+                else:
+                    mui_ten = "▼"
+                if unit:
+                    don_vi = f" {unit}"
+                else:
+                    don_vi = ""
+                trend = f"{mui_ten} {abs(delta):.0f}{don_vi} so với hôm trước · ngày {dmy(ngay_moi)}"
+            else:
+                trend = f"ngày {dmy(ngay_moi)}"
+
+            card = {}
+            card["label"] = nay_r["label"]
+            card["value"] = round(gia_tri)
+            card["trend"] = trend
+            card["status"] = _status(key, gia_tri)
+            # Chỉ card có đơn vị mới gắn khoá 'unit' (giữ đúng shape bản cũ).
+            if unit:
+                card["unit"] = unit
+            cards.append(card)
+
+    # Cả 2 nguồn đều lỗi/trống → mock cũ để demo không chết.
+    if not cards:
         return data.KPIS
-
-    ngay_moi = max(r["ngay"] for r in rows)
-    nay = {r["metric_key"]: r for r in rows if r["ngay"] == ngay_moi}
-    truoc = {r["metric_key"]: r for r in rows if r["ngay"] != ngay_moi}
-
-    cards = []
-    for key in _CARDS:
-        r = nay.get(key)
-        if r is None:
-            continue
-        gia_tri = r["value"] or 0
-
-        # Ngày mới nhất là ngày ĐANG DỞ nên luôn thấp hơn ngày đủ — so sánh theo
-        # % sẽ ra "▼ 30%", đọc như sụt giảm nghiệp vụ trong khi chỉ là chưa hết
-        # ngày. Dùng chênh lệch tuyệt đối và luôn kèm ngày để thấy rõ bối cảnh.
-        truoc_r = truoc.get(key)
-        if truoc_r and truoc_r["value"] is not None:
-            delta = gia_tri - truoc_r["value"]
-            don_vi = f" {r['unit']}" if r["unit"] else ""
-            trend = (f"{'▲' if delta >= 0 else '▼'} {abs(delta):.0f}{don_vi} "
-                     f"so với hôm trước · ngày {dmy(ngay_moi)}")
-        else:
-            trend = f"ngày {dmy(ngay_moi)}"
-
-        card = {
-            "label": r["label"],
-            "value": round(gia_tri),
-            "trend": trend,
-            "status": _status(key, gia_tri),
-        }
-        # Bản cũ chỉ có khoá "unit" ở card nào thực sự có đơn vị — giữ đúng vậy,
-        # đừng thêm "unit": null vào card không đơn vị.
-        if r["unit"]:
-            card["unit"] = r["unit"]
-        cards.append(card)
     return cards
 
 
