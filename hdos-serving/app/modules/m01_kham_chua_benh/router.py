@@ -435,6 +435,8 @@ def patients_in_exam(
                     "Bỏ trống = tất cả lượt có trạng thái."),
     q: str | None = Query(
         None, description="Tìm theo tên hoặc mã bệnh nhân (khớp một phần, không phân biệt hoa thường)"),
+    ngay: str | None = Query(
+        None, description="Lọc theo ngày đăng ký khám (YYYY-MM-DD). Bỏ trống = ngày hôm nay."),
 ):
     """Danh sách lượt khám (bệnh nhân đang trong quy trình khám) — CÓ PHÂN TRANG.
 
@@ -443,8 +445,10 @@ def patients_in_exam(
     /clinical: bấm mũi tên → xem chi tiết từng bệnh nhân + trạng thái.
 
     Mỗi dòng = MỘT LƯỢT KHÁM (một bệnh nhân có nhiều lượt → nhiều dòng), khoá duy
-    nhất là `so_kham_benh_id`. Mặc định trả mọi lượt có trạng thái (giống điều kiện
-    `trang_thai_kham_id IS NOT NULL`); `trang_thai=2` để lọc riêng "đang khám".
+    nhất là `so_kham_benh_id`. Mặc định lọc theo ngày đăng ký khám = HÔM NAY
+    (`current_date`); truyền `ngay=YYYY-MM-DD` để xem ngày khác. Trả mọi lượt có
+    trạng thái (`trang_thai_kham_id IS NOT NULL`); `trang_thai=2` lọc "đang khám".
+    Tên phòng ban (`ten_phong_ban`) lấy từ dim_phong_ban thay cho mã phòng ban.
 
     Trả về shape phân trang chuẩn:
         {items, page, page_size, total, total_pages}
@@ -453,8 +457,13 @@ def patients_in_exam(
     nhảy dòng giữa các trang.
     """
     # WHERE: luôn có "IS NOT NULL" (bỏ dòng dim không khớp lượt nào), cộng dồn
-    # filter trạng thái + tìm kiếm. Mọi input đã qua safe_* / ép kiểu int.
-    conds = ["f.trang_thai_kham_id IS NOT NULL"]
+    # filter ngày + trạng thái + tìm kiếm. Mọi input đã qua safe_* / ép kiểu int.
+    # Ngày đăng ký khám: có tham số thì dùng, bỏ trống = current_date (hôm nay).
+    ngay_sql = f"DATE '{gold.safe_date(ngay, 'ngay')}'" if ngay else "current_date"
+    conds = [
+        "f.trang_thai_kham_id IS NOT NULL",
+        f"date(f.time_dang_ky_kham) = {ngay_sql}",
+    ]
     if trang_thai is not None:
         conds.append(f"f.trang_thai_kham_id = {int(trang_thai)}")
     if q:
@@ -469,7 +478,9 @@ def patients_in_exam(
         f"LEFT JOIN {SILVER_DM}.fact_kham_chua_benh f "
         f"       ON bn.ma_benh_nhan = f.benh_nhan_ma "
         f"LEFT JOIN {SILVER_DM}.dim_trang_thai_kham tt "
-        f"       ON tt.trang_thai_kham_id = f.trang_thai_kham_id ")
+        f"       ON tt.trang_thai_kham_id = f.trang_thai_kham_id "
+        f"LEFT JOIN {SILVER_DM}.dim_phong_ban pb "
+        f"       ON pb.ma_phong_ban = f.ma_phong_ban ")
 
     # Tổng số dòng khớp filter (cho phân trang). Trino lỗi/trống → 0, không crash.
     total_rows = query_or(f"SELECT count(*) AS total {frm}{where}", None)
@@ -480,7 +491,7 @@ def patients_in_exam(
         f"SELECT f.so_kham_benh_id, "
         f"       bn.ma_benh_nhan, bn.ten_benh_nhan, "
         f"       f.trang_thai_kham_id, tt.trang_thai_kham_desc, "
-        f"       f.ma_phong_ban, f.time_dang_ky_kham, f.time_bat_dau_kham "
+        f"       pb.ten_phong_ban, f.time_dang_ky_kham, f.time_bat_dau_kham "
         f"{frm}{where} "
         f"ORDER BY bn.ma_benh_nhan, f.so_kham_benh_id "
         f"OFFSET {offset} LIMIT {page_size}", [])
