@@ -67,6 +67,19 @@ def _ngay_dk_dm(col: str = "time_dang_ky_kham") -> str:
     return f"date(substr({col}, 1, 10))"
 
 
+# Thời gian chờ (phút) trên namespace hdos_dm (SILVER_DM). Khác _CHO_PHUT ở trên
+# (dùng cho silver luồng ingest, time_* đã là timestamp): ở đây time_* là VARCHAR
+# ISO8601 nên phải from_iso8601_timestamp trước khi date_diff. Lượt CHƯA vào khám
+# (time_bat_dau_kham NULL) → chờ tính tới current_timestamp (vẫn đang đợi). `alias`
+# cho phép prefix bảng ("f.") khi join.
+def _cho_phut_dm(alias: str = "") -> str:
+    p = f"{alias}." if alias else ""
+    return (
+        f"date_diff('minute', from_iso8601_timestamp({p}time_dang_ky_kham), "
+        f"COALESCE(from_iso8601_timestamp({p}time_bat_dau_kham), current_timestamp))"
+    )
+
+
 def _ngay_moi_nhat(table: str) -> str:
     return f"(SELECT max(ngay) FROM {DM}.{table})"
 
@@ -520,6 +533,96 @@ def patients_in_exam(
         "total": total,
         "total_pages": (total + page_size - 1) // page_size if total else 0,
         # Ngày thực sự đang lọc (đã resolve) để FE hiển thị đúng trên DatePicker.
+        "ngay": ngay_resolved,
+    }
+
+
+@router.get("/waiting-patients")
+def waiting_patients(
+    page: int = Query(1, ge=1, description="Trang hiện tại (1-based)"),
+    page_size: int = Query(20, ge=1, le=100, description="Số dòng mỗi trang"),
+    trang_thai: int | None = Query(
+        None, ge=1, le=3,
+        description="Lọc trạng thái khám: 1 Đang chờ · 2 Đang khám · 3 Đã khám. "
+                    "Bỏ trống = tất cả lượt có trạng thái."),
+    q: str | None = Query(
+        None, description="Tìm theo tên hoặc mã bệnh nhân (khớp một phần, không phân biệt hoa thường)"),
+    ngay: str | None = Query(
+        None, description="Lọc theo ngày đăng ký khám (YYYY-MM-DD). Bỏ trống = HÔM NAY."),
+):
+    """Chi tiết thời gian chờ khám — drill-down cho card "Chờ khám TB". CÓ PHÂN TRANG.
+
+    Nguồn: `polaris_silver.hdos_dm` (dim_benh_nhan × fact_kham_chua_benh ×
+    dim_trang_thai_kham × dim_phong_ban) — đúng câu truy vấn dựng card. Mỗi dòng =
+    MỘT LƯỢT KHÁM kèm `so_phut_cho`:
+
+        so_phut_cho = time_bat_dau_kham − time_dang_ky_kham (phút)
+
+    Lượt CHƯA vào khám (time_bat_dau_kham NULL) thì chờ tính tới HIỆN TẠI
+    (current_timestamp) — tức đang đợi tới giờ. Sắp xếp chờ lâu nhất lên đầu.
+
+    Mặc định lọc theo NGÀY HÔM NAY (current_date) — cùng phạm vi với card "Chờ khám
+    TB" ở /kpis (card cũng tính cho current_date). Truyền `ngay=YYYY-MM-DD` để xem
+    ngày khác. Trả mọi lượt có trạng thái (`trang_thai_kham_id IS NOT NULL`);
+    `trang_thai=1` lọc riêng hàng đợi đang chờ.
+
+    Trả về shape phân trang chuẩn: {items, page, page_size, total, total_pages, ngay}.
+
+    ORDER BY so_phut_cho DESC NULLS LAST, ma_benh_nhan, so_kham_benh_id — khoá phụ
+    ổn định để OFFSET/LIMIT không nhảy dòng khi thời gian chờ trùng nhau.
+    """
+    # Ngày mặc định = HÔM NAY (khác /patients-in-exam lấy ngày mới nhất): card
+    # "Chờ khám TB" tính cho current_date nên drill-down bám đúng phạm vi đó.
+    if ngay:
+        ngay_resolved = gold.safe_date(ngay, "ngay")
+        ngay_sql = f"DATE '{ngay_resolved}'"
+    else:
+        ngay_resolved = None   # FE tự đặt DatePicker mặc định hôm nay
+        ngay_sql = "current_date"
+
+    conds = [
+        "f.trang_thai_kham_id IS NOT NULL",
+        f"{_ngay_dk_dm('f.time_dang_ky_kham')} = {ngay_sql}",
+    ]
+    if trang_thai is not None:
+        conds.append(f"f.trang_thai_kham_id = {int(trang_thai)}")
+    if q:
+        kw = gold.safe_str(q)
+        conds.append(
+            f"(lower(bn.ten_benh_nhan) LIKE lower('%{kw}%') "
+            f"OR lower(bn.ma_benh_nhan) LIKE lower('%{kw}%'))")
+    where = "WHERE " + " AND ".join(conds)
+
+    frm = (
+        f"FROM {SILVER_DM}.dim_benh_nhan bn "
+        f"LEFT JOIN {SILVER_DM}.fact_kham_chua_benh f "
+        f"       ON bn.ma_benh_nhan = f.benh_nhan_ma "
+        f"LEFT JOIN {SILVER_DM}.dim_trang_thai_kham tt "
+        f"       ON tt.trang_thai_kham_id = f.trang_thai_kham_id "
+        f"LEFT JOIN {SILVER_DM}.dim_phong_ban pb "
+        f"       ON pb.ma_phong_ban = f.ma_phong_ban ")
+
+    total_rows = query_or(f"SELECT count(*) AS total {frm}{where}", None)
+    total = int(total_rows[0]["total"]) if total_rows and total_rows[0]["total"] else 0
+
+    offset = (page - 1) * page_size
+    items = query_or(
+        f"SELECT f.so_kham_benh_id, "
+        f"       bn.ma_benh_nhan, bn.ten_benh_nhan, "
+        f"       f.trang_thai_kham_id, tt.trang_thai_kham_desc, "
+        f"       pb.ten_phong_ban, f.time_dang_ky_kham, f.time_bat_dau_kham, "
+        f"       {_cho_phut_dm('f')} AS so_phut_cho "
+        f"{frm}{where} "
+        f"ORDER BY so_phut_cho DESC NULLS LAST, bn.ma_benh_nhan, f.so_kham_benh_id "
+        f"OFFSET {offset} LIMIT {page_size}", [])
+
+    return {
+        "items": items,
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+        "total_pages": (total + page_size - 1) // page_size if total else 0,
+        # Ngày đang lọc (null khi mặc định hôm nay — FE đã tự biết hôm nay).
         "ngay": ngay_resolved,
     }
 
