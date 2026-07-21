@@ -27,6 +27,7 @@ Muốn có thì phải bổ sung ở tầng mart, đừng chế ở đây.
 """
 
 import os
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Query
 
@@ -624,6 +625,100 @@ def waiting_patients(
         "total_pages": (total + page_size - 1) // page_size if total else 0,
         # Ngày đang lọc (null khi mặc định hôm nay — FE đã tự biết hôm nay).
         "ngay": ngay_resolved,
+    }
+
+
+def _default_last_n_days(days: int = 7) -> tuple[str | None, str | None]:
+    r = query_or(
+        f"SELECT max(date(substr(time_dang_ky_kham, 1, 10))) AS d "
+        f"FROM {SILVER_DM}.fact_kham_chua_benh",
+        None)
+    if not r or not r[0]["d"]:
+        return None, None
+    latest = date.fromisoformat(r[0]["d"])
+    return str(latest - timedelta(days=days - 1)), str(latest)
+
+
+@router.get("/max-waiting-by-day")
+def max_waiting_by_day(
+    page: int = Query(1, ge=1, description="Trang hiện tại (1-based)"),
+    page_size: int = Query(20, ge=1, le=100, description="Số dòng mỗi trang"),
+    from_date: str | None = Query(None, alias="from", description="Từ ngày (YYYY-MM-DD)"),
+    to_date: str | None = Query(None, alias="to", description="Đến ngày (YYYY-MM-DD)"),
+):
+    """Mỗi ngày lấy lượt khám có thời gian chờ dài nhất. Có phân trang và mặc định lấy 7 ngày gần nhất.
+
+    Kết quả lấy từ `polaris_silver.hdos_dm` dựa trên `fact_kham_chua_benh` và các dim
+    bảng bệnh nhân / trạng thái / phòng ban. Khi không có `from`/`to`, mặc định lọc
+    7 ngày gần nhất trong nguồn dữ liệu.
+    """
+    if from_date:
+        from_resolved = gold.safe_date(from_date, "from")
+    else:
+        from_resolved = None
+    if to_date:
+        to_resolved = gold.safe_date(to_date, "to")
+    else:
+        to_resolved = None
+
+    if not from_resolved and not to_resolved:
+        from_resolved, to_resolved = _default_last_n_days(7)
+
+    conds = ["f.trang_thai_kham_id IS NOT NULL"]
+    if from_resolved:
+        conds.append(f"ngay >= DATE '{from_resolved}'")
+    if to_resolved:
+        conds.append(f"ngay <= DATE '{to_resolved}'")
+    where = f"WHERE {' AND '.join(conds)} " if conds else ""
+
+    date_filters = []
+    if from_resolved:
+        date_filters.append(f"date(from_iso8601_timestamp(time_dang_ky_kham)) >= DATE '{from_resolved}'")
+    if to_resolved:
+        date_filters.append(f"date(from_iso8601_timestamp(time_dang_ky_kham)) <= DATE '{to_resolved}'")
+    date_where = f" AND {' AND '.join(date_filters)}" if date_filters else ""
+
+    total_rows = query_or(
+        f"SELECT count(DISTINCT date(from_iso8601_timestamp(time_dang_ky_kham))) AS total "
+        f"FROM {SILVER_DM}.fact_kham_chua_benh "
+        f"WHERE trang_thai_kham_id IS NOT NULL{date_where}",
+        None)
+    total = int(total_rows[0]["total"]) if total_rows and total_rows[0]["total"] else 0
+
+    offset = (page - 1) * page_size
+    items = query_or(
+        f"WITH base AS ("
+        f"    SELECT bn.ma_benh_nhan, bn.ten_benh_nhan, pb.ten_phong_ban, "
+        f"           tt.trang_thai_kham_desc, "
+        f"           date(from_iso8601_timestamp(f.time_dang_ky_kham)) AS ngay, "
+        f"           date_diff('minute', from_iso8601_timestamp(f.time_dang_ky_kham), "
+        f"                     COALESCE(from_iso8601_timestamp(f.time_bat_dau_kham), current_timestamp)) AS so_phut_cho "
+        f"    FROM {SILVER_DM}.dim_benh_nhan bn "
+        f"    LEFT JOIN {SILVER_DM}.fact_kham_chua_benh f "
+        f"           ON bn.ma_benh_nhan = f.benh_nhan_ma "
+        f"    LEFT JOIN {SILVER_DM}.dim_trang_thai_kham tt "
+        f"           ON tt.trang_thai_kham_id = f.trang_thai_kham_id "
+        f"    LEFT JOIN {SILVER_DM}.dim_phong_ban pb "
+        f"           ON pb.ma_phong_ban = f.ma_phong_ban "
+        f"    WHERE f.trang_thai_kham_id IS NOT NULL "
+        f"), "
+        f"ranked AS ("
+        f"    SELECT *, ROW_NUMBER() OVER (PARTITION BY ngay ORDER BY so_phut_cho DESC) AS rn "
+        f"    FROM base "
+        f") "
+        f"SELECT ma_benh_nhan, ten_benh_nhan, ten_phong_ban, trang_thai_kham_desc, ngay, so_phut_cho "
+        f"FROM ranked {where}AND rn = 1 "
+        f"ORDER BY ngay ASC "
+        f"OFFSET {offset} LIMIT {page_size}", [] )
+
+    return {
+        "items": items,
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+        "total_pages": (total + page_size - 1) // page_size if total else 0,
+        "from": from_resolved,
+        "to": to_resolved,
     }
 
 
