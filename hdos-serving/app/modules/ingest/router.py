@@ -15,7 +15,7 @@ import os
 from fastapi import APIRouter, Body, Header, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
-from . import storage
+from . import silver, storage
 from .schemas import FACT_TABLES, INGEST_TABLES, table_fields
 
 router = APIRouter(prefix="/api/v1/ingest", tags=["Ingest · Dimension (bên thứ ba)"])
@@ -101,7 +101,23 @@ def ingest(
     except Exception as e:                       # MinIO down / sai credential / thiếu bucket
         raise HTTPException(502, f"Ghi raw zone thất bại: {e}") from e
 
-    return {"status": "ok", "table": table, **result}
+    # Ngay sau khi raw ghi xong, đẩy tiếp sang iceberg.hdos_silver.<table> (Parquet
+    # có kiểu) để query được luôn từ Trino/M01. BEST-EFFORT: silver hỏng KHÔNG làm
+    # hỏng request — raw đã vào là nguồn sự thật, replay lại silver từ raw được.
+    if os.environ.get("INGEST_SILVER_ENABLED", "1") == "1":
+        try:
+            silver_result = silver.upsert_batch(table, rows, meta={
+                "_ingested_at": result["ingested_at"],
+                "_batch_id": result["batch_id"],
+                "_source": source,
+            })
+        except Exception as e:                   # catalog down / lệch schema / commit fail
+            print(f"[ingest] silver lỗi (raw vẫn OK): {e}")
+            silver_result = {"status": "error", "detail": str(e)[:500]}
+    else:
+        silver_result = {"status": "disabled"}
+
+    return {"status": "ok", "table": table, **result, "silver": silver_result}
 
 
 @router.get("/{table}/batches")

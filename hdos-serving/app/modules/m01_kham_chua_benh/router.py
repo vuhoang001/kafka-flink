@@ -37,6 +37,19 @@ router = APIRouter(prefix="/api/v1/m01", tags=["M01 · Khám chữa bệnh"])
 
 DM = gold.DM
 
+# Silver của LUỒNG INGEST: bảng Iceberg (Parquet) do API ghi thẳng khi nhận dữ liệu
+# (app/modules/ingest/silver.py). Nằm ở catalog local `iceberg` — tham chiếu ĐỦ TÊN
+# vì kết nối Trino mặc định catalog `polaris`. Đây là dữ liệu MỚI NHẤT vừa bắn vào,
+# chưa qua tầng mart Polaris — dùng để đối chiếu / xem realtime-ish ngay sau ingest.
+SILVER = "iceberg.hdos_silver"
+
+# Chờ khám (phút) = time_bat_dau_kham − time_dang_ky_kham; null khi chưa gọi vào khám.
+_CHO_PHUT = "date_diff('minute', time_dang_ky_kham, time_bat_dau_kham)"
+# Ngày nghiệp vụ = ngày đăng ký khám; "hôm nay" = ngày mới nhất có trong fact.
+_NGAY_MOI_SILVER = (
+    f"(SELECT max(date(time_dang_ky_kham)) FROM {SILVER}.fact_kham_chua_benh)"
+)
+
 
 def _ngay_moi_nhat(table: str) -> str:
     return f"(SELECT max(ngay) FROM {DM}.{table})"
@@ -278,6 +291,84 @@ def flow_daily(
         f"FROM {DM}.flow_daily {where}"
         f"GROUP BY ngay ORDER BY ngay {order.upper()} "
         f"LIMIT {gold.safe_limit(limit)}", [])
+
+
+# ── Đọc THẲNG từ silver luồng ingest (iceberg.hdos_silver) ────────────────────
+#
+# Khác nhóm endpoint trên (đọc mart Polaris đã tổng hợp): nhóm /silver/* tính KPI
+# trực tiếp từ fact_kham_chua_benh vừa ingest, chứng minh dữ liệu bắn qua API là
+# query được ngay end-to-end. Cùng shape trả về nên frontend M01 dùng lại được.
+
+
+@router.get("/silver/kpis")
+def silver_kpis(ngay: str | None = Query(None, description="Ngày YYYY-MM-DD; bỏ trống = ngày mới nhất")):
+    """4 KPI của ngày mới nhất, tính thẳng từ iceberg.hdos_silver.fact_kham_chua_benh."""
+    where = (f"WHERE date(time_dang_ky_kham) = DATE '{gold.safe_date(ngay, 'ngay')}'"
+             if ngay else f"WHERE date(time_dang_ky_kham) = {_NGAY_MOI_SILVER}")
+    rows = query_or(
+        f"SELECT max(date(time_dang_ky_kham))      AS ngay, "
+        f"       count(*)                          AS tong_luot_kham, "
+        f"       round(avg({_CHO_PHUT}))           AS cho_kham_tb, "
+        f"       max({_CHO_PHUT})                  AS cho_max, "
+        f"       count_if(is_ca_cap_cuu)           AS cap_cuu "
+        f"FROM {SILVER}.fact_kham_chua_benh {where}", None)
+    if not rows or rows[0]["tong_luot_kham"] in (None, 0):
+        return data.KPIS                          # silver trống / Trino lỗi → mock cũ
+
+    r = rows[0]
+    ngay_moi = r["ngay"]
+
+    def card(label, key, value, unit=None):
+        c = {"label": label, "value": round(value or 0),
+             "trend": f"ngày {dmy(ngay_moi)}", "status": _status(key, value or 0)}
+        if unit:
+            c["unit"] = unit
+        return c
+
+    return [
+        card("Tổng lượt khám", "tong_luot_kham", r["tong_luot_kham"]),
+        card("Chờ khám TB", "cho_kham_tb", r["cho_kham_tb"], "phút"),
+        card("Chờ max", "cho_max", r["cho_max"], "phút"),
+        card("Ca cấp cứu", "cap_cuu", r["cap_cuu"]),
+    ]
+
+
+@router.get("/silver/visits-by-department")
+def silver_visits_by_department(
+    ngay: str | None = Query(None, description="Ngày YYYY-MM-DD; bỏ trống = ngày mới nhất"),
+    limit: int = Query(50, ge=1, le=500),
+):
+    """Lượt khám theo khoa — join fact silver × dim_phong_ban silver."""
+    ngay_sql = (f"DATE '{gold.safe_date(ngay, 'ngay')}'" if ngay else _NGAY_MOI_SILVER)
+    return query_or(
+        f"SELECT p.ten_phong_ban              AS departmentname, "
+        f"       count(*)                     AS so_chi_dinh, "
+        f"       p.ma_phong_ban, "
+        f"       CAST(round(avg({_CHO_PHUT})) AS integer) AS cho_tb_phut, "
+        f"       count_if(f.is_ca_cap_cuu)    AS cap_cuu, "
+        f"       date(f.time_dang_ky_kham)    AS ngay "
+        f"FROM {SILVER}.fact_kham_chua_benh f "
+        f"JOIN {SILVER}.dim_phong_ban p ON p.ma_phong_ban = f.ma_phong_ban "
+        f"WHERE date(f.time_dang_ky_kham) = {ngay_sql} "
+        f"GROUP BY p.ten_phong_ban, p.ma_phong_ban, date(f.time_dang_ky_kham) "
+        f"ORDER BY count(*) DESC LIMIT {gold.safe_limit(limit, 50)}", [])
+
+
+@router.get("/silver/flow-daily")
+def silver_flow_daily(
+    limit: int = Query(30, ge=1, le=500),
+    order: str = Query("desc", pattern="^(asc|desc)$", description="Thứ tự theo ngày"),
+):
+    """Lượt khám theo ngày (tách theo trạng thái khám) — thẳng từ fact silver."""
+    return query_or(
+        f"SELECT date(time_dang_ky_kham)              AS date_key, "
+        f"       count(*)                             AS so_luot_kham, "
+        f"       count_if(trang_thai_kham_id = 1)     AS dang_cho, "
+        f"       count_if(trang_thai_kham_id = 2)     AS dang_kham, "
+        f"       count_if(trang_thai_kham_id = 3)     AS da_kham "
+        f"FROM {SILVER}.fact_kham_chua_benh "
+        f"GROUP BY date(time_dang_ky_kham) "
+        f"ORDER BY 1 {order.upper()} LIMIT {gold.safe_limit(limit)}", [])
 
 
 @router.get("/forecast")

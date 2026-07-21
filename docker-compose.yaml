@@ -278,6 +278,8 @@ services:
       # Catalog gold của partner qua Polaris (xem query/trino/etc/catalog/polaris.properties)
       POLARIS_URI: ${POLARIS_URI}
       POLARIS_WAREHOUSE: ${POLARIS_WAREHOUSE}
+      # Bronze của partner = catalog Polaris KHÁC, cùng URI/credential (polaris_bronze.properties)
+      POLARIS_BRONZE_WAREHOUSE: ${POLARIS_BRONZE_WAREHOUSE}
       POLARIS_CREDENTIAL: ${POLARIS_CREDENTIAL}
       POLARIS_S3_ENDPOINT: ${POLARIS_S3_ENDPOINT}
       POLARIS_S3_REGION: ${POLARIS_S3_REGION}
@@ -420,6 +422,10 @@ services:
       MINIO_ENDPOINT: ${MINIO_ENDPOINT}
       MINIO_BUCKET_HDOS: ${MINIO_BUCKET_HDOS}
       HDOS_RAW_PREFIX: ${HDOS_RAW_PREFIX:-hdos-raw}
+      # Ingest → iceberg.hdos_silver (Parquet): PyIceberg cần REST catalog + warehouse gốc
+      ICEBERG_REST_URI: ${ICEBERG_REST_URI}
+      MINIO_BUCKET: ${MINIO_BUCKET}
+      INGEST_SILVER_ENABLED: ${INGEST_SILVER_ENABLED:-1}
       AWS_REGION: ${AWS_REGION}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
