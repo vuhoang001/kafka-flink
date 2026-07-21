@@ -144,12 +144,13 @@ def kpis():
     """
     cards = []
 
-    # ══ 1. Tổng lượt khám — đếm lượt ĐĂNG KÝ KHÁM HÔM NAY (time_dang_ky_kham) ══
-    # Lọc theo ngày đăng ký khám = hôm nay (không phải ngày ingest).
+    # ══ 1. Tổng lượt khám — đếm lượt ĐĂNG KÝ KHÁM HÔM NAY (current_date) ═══════
+    # Đọc mart partner SILVER_DM (= polaris_silver.hdos_dm), time_* là VARCHAR ISO
+    # nên from_iso8601_timestamp trước khi date(). Cần polaris có dữ liệu hôm nay.
     rows = query_or(
         f"SELECT count(*) AS tong_luot_kham "
-        f"FROM {SILVER}.fact_kham_chua_benh "
-        f"WHERE date(time_dang_ky_kham) = current_date",
+        f"FROM {SILVER_DM}.fact_kham_chua_benh "
+        f"WHERE date(from_iso8601_timestamp(time_dang_ky_kham)) = current_date",
         None)
     if rows:
         gia_tri = rows[0]["tong_luot_kham"] or 0
