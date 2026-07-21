@@ -664,13 +664,8 @@ def max_waiting_by_day(
     if not from_resolved and not to_resolved:
         from_resolved, to_resolved = _default_last_n_days(7)
 
-    conds = ["f.trang_thai_kham_id IS NOT NULL"]
-    if from_resolved:
-        conds.append(f"ngay >= DATE '{from_resolved}'")
-    if to_resolved:
-        conds.append(f"ngay <= DATE '{to_resolved}'")
-    where = f"WHERE {' AND '.join(conds)} " if conds else ""
-
+    # Lọc ngày dùng chung cho cả count và base. Cột time_dang_ky_kham chỉ có ở
+    # fact nên không cần tiền tố alias — không nhập nhằng kể cả khi join dim.
     date_filters = []
     if from_resolved:
         date_filters.append(f"date(from_iso8601_timestamp(time_dang_ky_kham)) >= DATE '{from_resolved}'")
@@ -700,14 +695,14 @@ def max_waiting_by_day(
         f"           ON tt.trang_thai_kham_id = f.trang_thai_kham_id "
         f"    LEFT JOIN {SILVER_DM}.dim_phong_ban pb "
         f"           ON pb.ma_phong_ban = f.ma_phong_ban "
-        f"    WHERE f.trang_thai_kham_id IS NOT NULL "
+        f"    WHERE f.trang_thai_kham_id IS NOT NULL{date_where} "
         f"), "
         f"ranked AS ("
         f"    SELECT *, ROW_NUMBER() OVER (PARTITION BY ngay ORDER BY so_phut_cho DESC) AS rn "
         f"    FROM base "
         f") "
         f"SELECT ma_benh_nhan, ten_benh_nhan, ten_phong_ban, trang_thai_kham_desc, ngay, so_phut_cho "
-        f"FROM ranked {where}AND rn = 1 "
+        f"FROM ranked WHERE rn = 1 "
         f"ORDER BY ngay ASC "
         f"OFFSET {offset} LIMIT {page_size}", [] )
 
