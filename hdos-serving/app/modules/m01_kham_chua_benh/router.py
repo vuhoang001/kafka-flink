@@ -60,6 +60,11 @@ _CHO_PHUT = "date_diff('minute', time_dang_ky_kham, time_bat_dau_kham)"
 _NGAY_MOI_SILVER = (
     f"(SELECT max(date(time_dang_ky_kham)) FROM {SILVER}.fact_kham_chua_benh)"
 )
+# Trong namespace hdos_dm (SILVER_DM), time_dang_ky_kham là VARCHAR ISO8601
+# ("2026-07-20T09:17:04") chứ không phải timestamp → date(varchar) sẽ lỗi cast.
+# Lấy 10 ký tự đầu (YYYY-MM-DD) rồi mới ép date. `col` cho phép prefix "f." khi join.
+def _ngay_dk_dm(col: str = "time_dang_ky_kham") -> str:
+    return f"date(substr({col}, 1, 10))"
 
 
 def _ngay_moi_nhat(table: str) -> str:
@@ -445,8 +450,9 @@ def patients_in_exam(
     /clinical: bấm mũi tên → xem chi tiết từng bệnh nhân + trạng thái.
 
     Mỗi dòng = MỘT LƯỢT KHÁM (một bệnh nhân có nhiều lượt → nhiều dòng), khoá duy
-    nhất là `so_kham_benh_id`. Mặc định lọc theo ngày đăng ký khám = HÔM NAY
-    (`current_date`); truyền `ngay=YYYY-MM-DD` để xem ngày khác. Trả mọi lượt có
+    nhất là `so_kham_benh_id`. Mặc định lọc theo NGÀY MỚI NHẤT có trong fact (data
+    batch/mock không nằm đúng current_date); truyền `ngay=YYYY-MM-DD` để xem ngày
+    khác. Trả mọi lượt có
     trạng thái (`trang_thai_kham_id IS NOT NULL`); `trang_thai=2` lọc "đang khám".
     Tên phòng ban (`ten_phong_ban`) lấy từ dim_phong_ban thay cho mã phòng ban.
 
@@ -458,11 +464,22 @@ def patients_in_exam(
     """
     # WHERE: luôn có "IS NOT NULL" (bỏ dòng dim không khớp lượt nào), cộng dồn
     # filter ngày + trạng thái + tìm kiếm. Mọi input đã qua safe_* / ép kiểu int.
-    # Ngày đăng ký khám: có tham số thì dùng, bỏ trống = current_date (hôm nay).
-    ngay_sql = f"DATE '{gold.safe_date(ngay, 'ngay')}'" if ngay else "current_date"
+    # Ngày đăng ký khám: có tham số thì dùng, bỏ trống = ngày mới nhất trong fact
+    # (data batch/mock không nằm đúng current_date thật → lấy max date, giống các
+    # endpoint silver khác dùng _NGAY_MOI_SILVER). Resolve luôn ra string để trả
+    # về cho FE hiển thị đúng ngày đang xem trên DatePicker.
+    if ngay:
+        ngay_resolved = gold.safe_date(ngay, "ngay")
+    else:
+        r = query_or(
+            f"SELECT max({_ngay_dk_dm()}) AS d "
+            f"FROM {SILVER_DM}.fact_kham_chua_benh", None)
+        ngay_resolved = str(r[0]["d"]) if r and r[0]["d"] else None
+    # Không có ngày nào trong fact → giữ current_date để query vẫn hợp lệ (trả rỗng).
+    ngay_sql = f"DATE '{ngay_resolved}'" if ngay_resolved else "current_date"
     conds = [
         "f.trang_thai_kham_id IS NOT NULL",
-        f"date(f.time_dang_ky_kham) = {ngay_sql}",
+        f"{_ngay_dk_dm('f.time_dang_ky_kham')} = {ngay_sql}",
     ]
     if trang_thai is not None:
         conds.append(f"f.trang_thai_kham_id = {int(trang_thai)}")
@@ -502,6 +519,8 @@ def patients_in_exam(
         "page_size": page_size,
         "total": total,
         "total_pages": (total + page_size - 1) // page_size if total else 0,
+        # Ngày thực sự đang lọc (đã resolve) để FE hiển thị đúng trên DatePicker.
+        "ngay": ngay_resolved,
     }
 
 
