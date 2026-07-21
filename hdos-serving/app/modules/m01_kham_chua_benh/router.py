@@ -77,10 +77,11 @@ _NGAY_MOI_SILVER = (
 )
 
 
-# Ngày đăng ký khám (DATE) từ SILVER_DM. VARCHAR → cắt 10 ký tự đầu rồi ép date;
-# timestamp → date() thẳng. `col` cho phép prefix "f." khi join.
+# Ngày đăng ký khám (DATE) từ SILVER_DM. VARCHAR → from_iso8601_timestamp rồi date()
+# (đúng ngày thực tế theo timezone; substr 10 ký tự lấy nhầm ngày UTC gốc);
+# timestamp → date() thẳng. `col` cho phép prefix "f." khi join. Dùng chung _dm_ts().
 def _ngay_dk_dm(col: str = "time_dang_ky_kham") -> str:
-    return f"date(substr({col}, 1, 10))" if _DM_TIME_VARCHAR else f"date({col})"
+    return f"date({_dm_ts(col)})"
 
 
 # Thời gian chờ (phút) trên SILVER_DM. Lượt CHƯA vào khám (time_bat_dau_kham NULL)
@@ -498,19 +499,14 @@ def patients_in_exam(
     """
     # WHERE: luôn có "IS NOT NULL" (bỏ dòng dim không khớp lượt nào), cộng dồn
     # filter ngày + trạng thái + tìm kiếm. Mọi input đã qua safe_* / ép kiểu int.
-    # Ngày đăng ký khám: có tham số thì dùng, bỏ trống = ngày mới nhất trong fact
-    # (data batch/mock không nằm đúng current_date thật → lấy max date, giống các
-    # endpoint silver khác dùng _NGAY_MOI_SILVER). Resolve luôn ra string để trả
-    # về cho FE hiển thị đúng ngày đang xem trên DatePicker.
+    # Ngày đăng ký khám: có tham số thì dùng, bỏ trống = HÔM NAY (current_date) —
+    # giống /waiting-patients. FE tự đặt DatePicker mặc định hôm nay khi ngay = None.
     if ngay:
         ngay_resolved = gold.safe_date(ngay, "ngay")
+        ngay_sql = f"DATE '{ngay_resolved}'"
     else:
-        r = query_or(
-            f"SELECT max({_ngay_dk_dm()}) AS d "
-            f"FROM {SILVER_DM}.fact_kham_chua_benh", None)
-        ngay_resolved = str(r[0]["d"]) if r and r[0]["d"] else None
-    # Không có ngày nào trong fact → giữ current_date để query vẫn hợp lệ (trả rỗng).
-    ngay_sql = f"DATE '{ngay_resolved}'" if ngay_resolved else "current_date"
+        ngay_resolved = None   # FE tự đặt DatePicker mặc định hôm nay
+        ngay_sql = "current_date"
     conds = [
         "f.trang_thai_kham_id IS NOT NULL",
         f"{_ngay_dk_dm('f.time_dang_ky_kham')} = {ngay_sql}",
