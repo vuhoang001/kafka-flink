@@ -50,15 +50,18 @@ SILVER = "iceberg.hdos_silver"
 # namespace `hdos_dm` (dim_benh_nhan, fact_kham_chua_benh, dim_trang_thai_kham...).
 # KHÁC hẳn `SILVER` ở trên (silver luồng ingest của ta, catalog local `iceberg`).
 # Nguồn cho endpoint /patients-in-exam. Đổi env này quay về catalog khác mà không sửa code.
-SILVER_DM = os.environ.get("HDOS_SILVER_DM_SCHEMA", "polaris_silver.hdos_dm")
+#
+# TẠM: cắm mặc định vào iceberg.hdos_silver (= SILVER) để chạy trên dữ liệu ingest
+# mới nhất thay vì mart partner. Muốn quay lại mart: đặt env
+# HDOS_SILVER_DM_SCHEMA=polaris_silver.hdos_dm và HDOS_SILVER_DM_TIME_VARCHAR=1.
+SILVER_DM = os.environ.get("HDOS_SILVER_DM_SCHEMA", SILVER)
 
 # Cột time_* của SILVER_DM là kiểu gì?
 #   - Mart partner (polaris_silver.hdos_dm): VARCHAR ISO8601 ("2026-07-20T09:17:04")
 #     → date(varchar) lỗi cast, phải from_iso8601_timestamp / substr trước.
 #   - iceberg.hdos_silver (silver luồng ingest): timestamp THẬT → dùng thẳng.
-# Trỏ HDOS_SILVER_DM_SCHEMA sang iceberg.hdos_silver thì đặt HDOS_SILVER_DM_TIME_VARCHAR=0
-# để mọi biểu thức thời gian dưới đây chuyển sang xử lý timestamp. Mặc định "1" (mart).
-_DM_TIME_VARCHAR = os.environ.get("HDOS_SILVER_DM_TIME_VARCHAR", "1") == "1"
+# TẠM: mặc định "0" (timestamp) khớp với SILVER_DM đang cắm vào iceberg.hdos_silver.
+_DM_TIME_VARCHAR = os.environ.get("HDOS_SILVER_DM_TIME_VARCHAR", "0") == "1"
 
 
 def _dm_ts(col: str) -> str:
@@ -646,7 +649,7 @@ def waiting_patients(
 
 def _default_last_n_days(days: int = 7) -> tuple[str | None, str | None]:
     r = query_or(
-        f"SELECT max(date(substr(time_dang_ky_kham, 1, 10))) AS d "
+        f"SELECT max({_ngay_dk_dm()}) AS d "
         f"FROM {SILVER_DM}.fact_kham_chua_benh",
         None)
     if not r or not r[0]["d"]:
