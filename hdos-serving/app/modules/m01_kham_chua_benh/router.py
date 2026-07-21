@@ -26,6 +26,8 @@ Ba trường frontend đang đọc mà mart KHÔNG có nguồn — trả `null`,
 Muốn có thì phải bổ sung ở tầng mart, đừng chế ở đây.
 """
 
+import os
+
 from fastapi import APIRouter, Query
 
 from app.shared import gold
@@ -42,6 +44,15 @@ DM = gold.DM
 # vì kết nối Trino mặc định catalog `polaris`. Đây là dữ liệu MỚI NHẤT vừa bắn vào,
 # chưa qua tầng mart Polaris — dùng để đối chiếu / xem realtime-ish ngay sau ingest.
 SILVER = "iceberg.hdos_silver"
+
+# Data mart tầng SILVER của partner trên Polaris — catalog `polaris_silver`,
+# namespace `hdos_dm` (dim_benh_nhan, fact_kham_chua_benh, dim_trang_thai_kham...).
+# KHÁC hẳn `SILVER` ở trên (silver luồng ingest của ta, catalog local `iceberg`).
+# Nguồn cho endpoint /patients-in-exam. Đổi env này quay về catalog khác mà không sửa code.
+SILVER_DM = os.environ.get("HDOS_SILVER_DM_SCHEMA", "polaris_silver.hdos_dm")
+
+# 3 trạng thái khám trong dim_trang_thai_kham: 1 Đang chờ · 2 Đang khám · 3 Đã khám.
+_TRANG_THAI_KHAM = {1: "Đang chờ", 2: "Đang khám", 3: "Đã khám"}
 
 # Chờ khám (phút) = time_bat_dau_kham − time_dang_ky_kham; null khi chưa gọi vào khám.
 _CHO_PHUT = "date_diff('minute', time_dang_ky_kham, time_bat_dau_kham)"
@@ -412,6 +423,75 @@ def silver_flow_daily(
         f"FROM {SILVER}.fact_kham_chua_benh "
         f"GROUP BY date(time_dang_ky_kham) "
         f"ORDER BY 1 {order.upper()} LIMIT {gold.safe_limit(limit)}", [])
+
+
+@router.get("/patients-in-exam")
+def patients_in_exam(
+    page: int = Query(1, ge=1, description="Trang hiện tại (1-based)"),
+    page_size: int = Query(20, ge=1, le=100, description="Số dòng mỗi trang"),
+    trang_thai: int | None = Query(
+        None, ge=1, le=3,
+        description="Lọc trạng thái khám: 1 Đang chờ · 2 Đang khám · 3 Đã khám. "
+                    "Bỏ trống = tất cả lượt có trạng thái."),
+    q: str | None = Query(
+        None, description="Tìm theo tên hoặc mã bệnh nhân (khớp một phần, không phân biệt hoa thường)"),
+):
+    """Danh sách lượt khám (bệnh nhân đang trong quy trình khám) — CÓ PHÂN TRANG.
+
+    Nguồn: `polaris_silver.hdos_dm` (dim_benh_nhan × fact_kham_chua_benh ×
+    dim_trang_thai_kham). Đây là dữ liệu để mở rộng card "Tổng lượt khám" ở trang
+    /clinical: bấm mũi tên → xem chi tiết từng bệnh nhân + trạng thái.
+
+    Mỗi dòng = MỘT LƯỢT KHÁM (một bệnh nhân có nhiều lượt → nhiều dòng), khoá duy
+    nhất là `so_kham_benh_id`. Mặc định trả mọi lượt có trạng thái (giống điều kiện
+    `trang_thai_kham_id IS NOT NULL`); `trang_thai=2` để lọc riêng "đang khám".
+
+    Trả về shape phân trang chuẩn:
+        {items, page, page_size, total, total_pages}
+
+    ORDER BY ma_benh_nhan, so_kham_benh_id — khoá ổn định để OFFSET/LIMIT không
+    nhảy dòng giữa các trang.
+    """
+    # WHERE: luôn có "IS NOT NULL" (bỏ dòng dim không khớp lượt nào), cộng dồn
+    # filter trạng thái + tìm kiếm. Mọi input đã qua safe_* / ép kiểu int.
+    conds = ["f.trang_thai_kham_id IS NOT NULL"]
+    if trang_thai is not None:
+        conds.append(f"f.trang_thai_kham_id = {int(trang_thai)}")
+    if q:
+        kw = gold.safe_str(q)
+        conds.append(
+            f"(lower(bn.ten_benh_nhan) LIKE lower('%{kw}%') "
+            f"OR lower(bn.ma_benh_nhan) LIKE lower('%{kw}%'))")
+    where = "WHERE " + " AND ".join(conds)
+
+    frm = (
+        f"FROM {SILVER_DM}.dim_benh_nhan bn "
+        f"LEFT JOIN {SILVER_DM}.fact_kham_chua_benh f "
+        f"       ON bn.ma_benh_nhan = f.benh_nhan_ma "
+        f"LEFT JOIN {SILVER_DM}.dim_trang_thai_kham tt "
+        f"       ON tt.trang_thai_kham_id = f.trang_thai_kham_id ")
+
+    # Tổng số dòng khớp filter (cho phân trang). Trino lỗi/trống → 0, không crash.
+    total_rows = query_or(f"SELECT count(*) AS total {frm}{where}", None)
+    total = int(total_rows[0]["total"]) if total_rows and total_rows[0]["total"] else 0
+
+    offset = (page - 1) * page_size
+    items = query_or(
+        f"SELECT f.so_kham_benh_id, "
+        f"       bn.ma_benh_nhan, bn.ten_benh_nhan, "
+        f"       f.trang_thai_kham_id, tt.trang_thai_kham_desc, "
+        f"       f.ma_phong_ban, f.time_dang_ky_kham, f.time_bat_dau_kham "
+        f"{frm}{where} "
+        f"ORDER BY bn.ma_benh_nhan, f.so_kham_benh_id "
+        f"OFFSET {offset} LIMIT {page_size}", [])
+
+    return {
+        "items": items,
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+        "total_pages": (total + page_size - 1) // page_size if total else 0,
+    }
 
 
 @router.get("/forecast")
