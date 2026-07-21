@@ -132,27 +132,26 @@ def _status(key: str, value: float) -> str:
 
 @router.get("/kpis")
 def kpis():
-    """4 KPI HÔM NAY (current_date). Tất cả đọc DỮ LIỆU THẬT từ SILVER_DM (mặc định
-    polaris_silver.hdos_dm — mart partner):
+    """4 KPI HÔM NAY (current_date). Tất cả đọc từ SILVER (iceberg.hdos_silver —
+    silver luồng ingest, nơi simulator/API ingest ghi vào):
 
       1. "Tổng lượt khám"    ← count lượt đăng ký khám hôm nay
       2. "Chờ khám TB"       ← sum(chờ)/count lượt hôm nay
       3. "Tổng số bệnh nhân" ← count dim_benh_nhan (toàn hệ thống, không lọc ngày)
       4. "Chờ tối đa"        ← max(chờ) của lượt Đang chờ hôm nay (tới hiện tại)
 
-    time_* ở SILVER_DM là VARCHAR ISO8601 → from_iso8601_timestamp trước date()/
-    date_diff(). Mart trễ 1 ngày nên hôm nay CHƯA có dữ liệu thì card date-based ra
-    0/ẩn — đó là đúng thực trạng, không bịa số. Không gộp query, không loop.
+    time_* ở iceberg là timestamp THẬT → date()/date_diff() thẳng, KHÔNG
+    from_iso8601_timestamp. Nhờ đọc iceberg nên simulator ingest tới đâu card cập
+    nhật tới đó. Không gộp query, không loop.
     """
     cards = []
 
     # ══ 1. Tổng lượt khám — đếm lượt ĐĂNG KÝ KHÁM HÔM NAY (current_date) ═══════
-    # Đọc mart partner SILVER_DM (= polaris_silver.hdos_dm), time_* là VARCHAR ISO
-    # nên from_iso8601_timestamp trước khi date(). Cần polaris có dữ liệu hôm nay.
+    # Đọc iceberg.hdos_silver (time_* là timestamp → date() thẳng).
     rows = query_or(
         f"SELECT count(*) AS tong_luot_kham "
-        f"FROM {SILVER_DM}.fact_kham_chua_benh "
-        f"WHERE date(from_iso8601_timestamp(time_dang_ky_kham)) = current_date",
+        f"FROM {SILVER}.fact_kham_chua_benh "
+        f"WHERE date(time_dang_ky_kham) = current_date",
         None)
     if rows:
         gia_tri = rows[0]["tong_luot_kham"] or 0
@@ -163,16 +162,15 @@ def kpis():
         card["status"] = _status("tong_luot_kham", gia_tri)
         cards.append(card)
 
-    # ══ 2. Chờ khám TB — mart partner: TỔNG thời gian chờ / TỔNG lượt khám ═════
+    # ══ 2. Chờ khám TB — iceberg: TỔNG thời gian chờ / TỔNG lượt khám ══════════
     # Chờ = time_bat_dau_kham − time_dang_ky_kham (phút). Lượt chưa vào khám thì
     # date_diff = NULL, sum bỏ qua; MẪU SỐ là count(*) = tổng lượt khám. Cùng
-    # nguồn/ngày như card 1: SILVER_DM (polaris) + from_iso8601_timestamp + current_date.
+    # nguồn/ngày như card 1: SILVER (iceberg) + current_date.
     rows = query_or(
-        f"SELECT sum(date_diff('minute', from_iso8601_timestamp(time_dang_ky_kham), "
-        f"           from_iso8601_timestamp(time_bat_dau_kham))) AS tong_cho, "
+        f"SELECT sum(date_diff('minute', time_dang_ky_kham, time_bat_dau_kham)) AS tong_cho, "
         f"       count(*) AS tong_luot "
-        f"FROM {SILVER_DM}.fact_kham_chua_benh "
-        f"WHERE date(from_iso8601_timestamp(time_dang_ky_kham)) = current_date",
+        f"FROM {SILVER}.fact_kham_chua_benh "
+        f"WHERE date(time_dang_ky_kham) = current_date",
         None)
     # Luôn hiện card (0 phút khi hôm nay chưa có lượt nào) — không ẩn.
     if rows:
@@ -187,11 +185,11 @@ def kpis():
         card["unit"] = "phút"
         cards.append(card)
 
-    # ══ 3. Tổng số bệnh nhân — đếm dim_benh_nhan mart partner ═════════════════
-    # count(*) = số bệnh nhân duy nhất. "Toàn hệ thống" nên KHÔNG lọc ngày; đưa về
-    # cùng nguồn SILVER_DM (polaris) như các card kia.
+    # ══ 3. Tổng số bệnh nhân — đếm dim_benh_nhan iceberg ══════════════════════
+    # count(*) = số bệnh nhân duy nhất. "Toàn hệ thống" nên KHÔNG lọc ngày; cùng
+    # nguồn SILVER (iceberg) như các card kia.
     rows = query_or(
-        f"SELECT count(*) AS tong_benh_nhan FROM {SILVER_DM}.dim_benh_nhan", None)
+        f"SELECT count(*) AS tong_benh_nhan FROM {SILVER}.dim_benh_nhan", None)
     if rows and rows[0]["tong_benh_nhan"]:
         gia_tri = rows[0]["tong_benh_nhan"]
         card = {}
@@ -204,13 +202,13 @@ def kpis():
     # ══ 4. Chờ tối đa — người ĐANG CHỜ lâu nhất tại thời điểm này ═════════════
     # KHỚP ĐỊNH NGHĨA với drawer /max-waiting-by-day: chỉ lượt Đang chờ
     # (trang_thai_kham_id = 1), chờ tính tới HIỆN TẠI (chưa vào khám nên
-    # time_bat_dau_kham NULL → COALESCE current_timestamp). Nhờ vậy số trên card
-    # = dòng "hôm nay" của drawer. Cùng nguồn/ngày như card 1: SILVER_DM + current_date.
+    # time_bat_dau_kham NULL → COALESCE current_timestamp). Cùng nguồn/ngày như
+    # card 1: SILVER (iceberg) + current_date.
     rows = query_or(
-        f"SELECT max(date_diff('minute', from_iso8601_timestamp(time_dang_ky_kham), "
-        f"           COALESCE(from_iso8601_timestamp(time_bat_dau_kham), current_timestamp))) AS cho_max "
-        f"FROM {SILVER_DM}.fact_kham_chua_benh "
-        f"WHERE trang_thai_kham_id = 1 AND date(from_iso8601_timestamp(time_dang_ky_kham)) = current_date",
+        f"SELECT max(date_diff('minute', time_dang_ky_kham, "
+        f"           COALESCE(time_bat_dau_kham, current_timestamp))) AS cho_max "
+        f"FROM {SILVER}.fact_kham_chua_benh "
+        f"WHERE trang_thai_kham_id = 1 AND date(time_dang_ky_kham) = current_date",
         None)
     # Luôn hiện card (0 phút khi hôm nay không có ai đang chờ) — không ẩn.
     if rows:
