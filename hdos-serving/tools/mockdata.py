@@ -276,7 +276,9 @@ def _timeline(rng: random.Random, dang_ky, has_cls: bool, has_thuoc: bool,
 
     # Chờ khám — chính là chỉ số "Chờ khám TB" và "Chờ max" của dashboard.
     if cap_cuu:
-        cho = timedelta(minutes=rng.randint(0, 8))         # cấp cứu vào thẳng
+        cho = timedelta(minutes=rng.randint(1, 8))         # cấp cứu vào gần như ngay
+        #   ^ tối thiểu 1' để time_bat_dau_kham != time_dang_ky_kham (chờ 0' làm
+        #     hai mốc trùng nhau → query so_phut_cho > 0 rớt hết, không ra kết quả)
     elif rng.random() < 0.06:
         cho = timedelta(minutes=rng.randint(60, 150))      # đuôi dài → "Chờ max"
     else:
@@ -308,6 +310,75 @@ def _cat_theo_moc(t: dict, moc) -> dict:
     return {c: (v.isoformat(timespec="seconds")
                 if (v := t.get(c)) is not None and v <= moc else None)
             for c in TIME_COLS}
+
+
+def _visit_row(rng: random.Random, dang_ky, bay_gio, pool, phong_kham, ma_cap_cuu,
+               n_staff: int, cap_cuu: bool, has_cls: bool, has_thuoc: bool, stt: int) -> dict:
+    """Dựng ĐỦ 1 dòng fact cho một lượt đăng ký lúc `dang_ky`, cắt theo `bay_gio`.
+
+    Trạng thái (khám/xét nghiệm/thanh toán/thuốc) SUY RA TỪ timeline chứ không bốc
+    random, nên timestamp và trạng thái không bao giờ mâu thuẫn (vd không có dòng
+    "Đã khám" mà time_bat_dau_kham null). Dùng chung cho cả lượt trong ngày lẫn cụm
+    hàng đợi sống hôm nay.
+    """
+    times = _cat_theo_moc(_timeline(rng, dang_ky, has_cls, has_thuoc, cap_cuu), bay_gio)
+    ma_bn, ten_bn = pool[rng.randrange(len(pool))]
+
+    # Chưa gọi vào khám thì có thể chưa phân công bác sĩ.
+    da_kham = times["time_bat_dau_kham"] is not None
+    co_bs = da_kham or rng.random() < 0.7
+    ma_nv = f"NV{rng.randint(1, n_staff):04d}" if co_bs else None
+
+    if times["time_hoan_thanh"]:
+        tt_kham = 3                                       # Đã khám
+    elif da_kham:
+        tt_kham = 2                                       # Đang khám
+    else:
+        tt_kham = 1                                       # Đang chờ
+
+    if not has_cls or not times["time_chi_dinh_cls"]:
+        tt_xn = None                                      # không chỉ định CLS
+    elif times["time_tra_ket_qua_xn"] and times["time_ra_ylenh"]:
+        tt_xn = 5                                         # Đã duyệt KQ
+    elif times["time_tra_ket_qua_xn"]:
+        tt_xn = 4                                         # Đã trả kết quả
+    elif times["time_chay_may_xn"]:
+        tt_xn = 3                                         # Đang xét nghiệm
+    elif times["time_lay_mau"]:
+        tt_xn = 2                                         # Đã lấy mẫu
+    else:
+        tt_xn = 1                                         # Chờ xét nghiệm
+
+    if times["time_thanh_toan"]:
+        tt_tt = 3                                         # Đã thanh toán
+    elif da_kham:
+        tt_tt = 2                                         # Đã tạm ứng
+    else:
+        tt_tt = 1                                         # Chưa tạm ứng
+
+    if not has_thuoc:
+        tt_thuoc = "Không kê thuốc"
+    elif times["time_xuat_thuoc"]:
+        tt_thuoc = "Đã xuất thuốc"
+    elif times["time_ra_ylenh"]:
+        tt_thuoc = "Chờ xuất thuốc"
+    else:
+        tt_thuoc = None
+
+    return {
+        "so_kham_benh_id": f"SK26{stt:08d}",
+        "benh_nhan_ma": ma_bn,
+        "benh_nhan_ten": ten_bn,
+        "ma_nhan_vien": ma_nv,
+        "ma_phong_ban": ma_cap_cuu if cap_cuu else rng.choice(phong_kham),
+        "trang_thai_kham_id": tt_kham,
+        "trang_thai_xn_id": tt_xn,
+        "ma_tt_thanh_toan": tt_tt,
+        "trang_thai_ylenh_thuoc": tt_thuoc,
+        "is_ca_cap_cuu": cap_cuu,
+        "is_phan_cong_KCB": co_bs,
+        **times,
+    }
 
 
 def gen_fact_kham_chua_benh(rng: random.Random, n_patients: int = 1000,
@@ -359,66 +430,26 @@ def gen_fact_kham_chua_benh(rng: random.Random, n_patients: int = 1000,
                 continue
 
             stt += 1
-            times = _cat_theo_moc(_timeline(rng, dang_ky, has_cls, has_thuoc, cap_cuu), bay_gio)
-            ma_bn, ten_bn = pool[rng.randrange(len(pool))]
+            rows.append(_visit_row(rng, dang_ky, bay_gio, pool, phong_kham,
+                                   ma_cap_cuu, n_staff, cap_cuu, has_cls, has_thuoc, stt))
 
-            # Chưa gọi vào khám thì có thể chưa phân công bác sĩ.
-            da_kham = times["time_bat_dau_kham"] is not None
-            co_bs = da_kham or rng.random() < 0.7
-            ma_nv = f"NV{rng.randint(1, n_staff):04d}" if co_bs else None
-
-            # Trạng thái SUY RA từ timeline, không bốc random — nếu bốc random
-            # thì sẽ có dòng "Đã khám" mà time_bat_dau_kham null.
-            if times["time_hoan_thanh"]:
-                tt_kham = 3                                   # Đã khám
-            elif da_kham:
-                tt_kham = 2                                   # Đang khám
-            else:
-                tt_kham = 1                                   # Đang chờ
-
-            if not has_cls or not times["time_chi_dinh_cls"]:
-                tt_xn = None                                  # không chỉ định CLS
-            elif times["time_tra_ket_qua_xn"] and times["time_ra_ylenh"]:
-                tt_xn = 5                                     # Đã duyệt KQ
-            elif times["time_tra_ket_qua_xn"]:
-                tt_xn = 4                                     # Đã trả kết quả
-            elif times["time_chay_may_xn"]:
-                tt_xn = 3                                     # Đang xét nghiệm
-            elif times["time_lay_mau"]:
-                tt_xn = 2                                     # Đã lấy mẫu
-            else:
-                tt_xn = 1                                     # Chờ xét nghiệm
-
-            if times["time_thanh_toan"]:
-                tt_tt = 3                                     # Đã thanh toán
-            elif da_kham:
-                tt_tt = 2                                     # Đã tạm ứng
-            else:
-                tt_tt = 1                                     # Chưa tạm ứng
-
-            if not has_thuoc:
-                tt_thuoc = "Không kê thuốc"
-            elif times["time_xuat_thuoc"]:
-                tt_thuoc = "Đã xuất thuốc"
-            elif times["time_ra_ylenh"]:
-                tt_thuoc = "Chờ xuất thuốc"
-            else:
-                tt_thuoc = None
-
-            rows.append({
-                "so_kham_benh_id": f"SK26{stt:08d}",
-                "benh_nhan_ma": ma_bn,
-                "benh_nhan_ten": ten_bn,
-                "ma_nhan_vien": ma_nv,
-                "ma_phong_ban": ma_cap_cuu if cap_cuu else rng.choice(phong_kham),
-                "trang_thai_kham_id": tt_kham,
-                "trang_thai_xn_id": tt_xn,
-                "ma_tt_thanh_toan": tt_tt,
-                "trang_thai_ylenh_thuoc": tt_thuoc,
-                "is_ca_cap_cuu": cap_cuu,
-                "is_phan_cong_KCB": co_bs,
-                **times,
-            })
+    # ── HÀNG ĐỢI SỐNG cho HÔM NAY ────────────────────────────────────────────
+    # Vòng lặp trên sinh lượt theo GIỜ HÀNH CHÍNH (7-17h) rồi cắt ở bay_gio; nếu
+    # chạy mock ngoài khung đó (tối/sáng sớm) thì hôm nay không còn ai "Đang chờ" /
+    # "Đang khám" → card "Chờ tối đa" = 0 và drawer /waiting-patients rỗng dù card
+    # "Chờ khám TB" vẫn có số. Bơm thêm một cụm lượt ĐĂNG KÝ TRONG ~80' GẦN NHẤT
+    # trước bay_gio để LUÔN có hàng đợi thật tại thời điểm xem: người vừa đăng ký
+    # (Đang chờ), người vừa gọi vào (Đang khám), vài người vừa xong (Đã khám) —
+    # trạng thái vẫn tự SUY RA từ timeline nên không mâu thuẫn. Số nhỏ, không lệch tổng.
+    n_live = max(15, visits_per_day // 30)
+    for _ in range(n_live):
+        cap_cuu = rng.random() < 0.05
+        has_cls = rng.random() < 0.58
+        has_thuoc = rng.random() < 0.72
+        dang_ky = bay_gio - timedelta(minutes=rng.randint(0, 80), seconds=rng.randint(0, 59))
+        stt += 1
+        rows.append(_visit_row(rng, dang_ky, bay_gio, pool, phong_kham,
+                               ma_cap_cuu, n_staff, cap_cuu, has_cls, has_thuoc, stt))
     return rows
 
 

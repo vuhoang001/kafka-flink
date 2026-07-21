@@ -21,6 +21,11 @@ TRINO_USER = os.environ.get("TRINO_USER", "hdos")
 # (iceberg.hdos_bronze.patient_cdc), vì default catalog giờ là polaris.
 CATALOG    = os.environ.get("TRINO_CATALOG", "polaris")
 SCHEMA     = os.environ.get("HDOS_GOLD_SCHEMA", "hdos_dw")
+# Múi giờ session Trino. BẮT BUỘC = giờ VN: các cột time_* của silver là timestamp
+# KHÔNG kèm zone, mang giá trị GIỜ ĐỊA PHƯƠNG (vd 19:36). Nếu session để mặc định UTC
+# thì current_timestamp/current_date lệch −7h → date_diff(dang_ky, now) ra ÂM và
+# `date(dang_ky)=current_date` sai ngày quanh nửa đêm. Đặt +07 để now khớp dữ liệu.
+TRINO_TIMEZONE = os.environ.get("TRINO_TIMEZONE", "Asia/Ho_Chi_Minh")
 
 
 def _jsonify(v):
@@ -36,7 +41,7 @@ def query(sql):
     """Chạy SQL trên Trino, trả list[dict] (mỗi dòng = {cột: giá trị})."""
     conn = trino.dbapi.connect(
         host=TRINO_HOST, port=TRINO_PORT, user=TRINO_USER,
-        catalog=CATALOG, schema=SCHEMA,
+        catalog=CATALOG, schema=SCHEMA, timezone=TRINO_TIMEZONE,
     )
     try:
         cur = conn.cursor()
