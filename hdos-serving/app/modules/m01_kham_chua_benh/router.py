@@ -195,13 +195,16 @@ def kpis():
         card["status"] = _status("tong_benh_nhan", gia_tri)
         cards.append(card)
 
-    # ══ 4. Chờ tối đa — lượt chờ lâu nhất trong hôm nay, tính từ silver ══════
-    # Chờ = time_bat_dau_kham − time_dang_ky_kham (phút); lấy max. Cùng phạm vi
-    # hôm nay như card 1, 2.
+    # ══ 4. Chờ tối đa — người ĐANG CHỜ lâu nhất tại thời điểm này ═════════════
+    # KHỚP ĐỊNH NGHĨA với drawer /max-waiting-by-day: chỉ lượt Đang chờ
+    # (trang_thai_kham_id = 1), chờ tính tới HIỆN TẠI (chưa vào khám nên
+    # time_bat_dau_kham NULL → COALESCE current_timestamp). Nhờ vậy số trên card
+    # = dòng "hôm nay" của drawer. Cùng phạm vi hôm nay như card 1, 2.
     rows = query_or(
-        f"SELECT max(date_diff('minute', time_dang_ky_kham, time_bat_dau_kham)) AS cho_max "
+        f"SELECT max(date_diff('minute', time_dang_ky_kham, "
+        f"           COALESCE(time_bat_dau_kham, current_timestamp))) AS cho_max "
         f"FROM {SILVER}.fact_kham_chua_benh "
-        f"WHERE date(time_dang_ky_kham) = current_date",
+        f"WHERE trang_thai_kham_id = 1 AND date(time_dang_ky_kham) = current_date",
         None)
     if rows and rows[0]["cho_max"] is not None:
         cho_max = rows[0]["cho_max"]
