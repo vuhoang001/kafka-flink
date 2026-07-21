@@ -651,6 +651,8 @@ def max_waiting_by_day(
     Kết quả lấy từ `polaris_silver.hdos_dm` dựa trên `fact_kham_chua_benh` và các dim
     bảng bệnh nhân / trạng thái / phòng ban. Khi không có `from`/`to`, mặc định lọc
     7 ngày gần nhất trong nguồn dữ liệu.
+
+    CHỈ tính lượt ĐANG CHỜ (`trang_thai_kham_id = 1`) — hàng đợi chưa vào khám.
     """
     if from_date:
         from_resolved = gold.safe_date(from_date, "from")
@@ -676,7 +678,7 @@ def max_waiting_by_day(
     total_rows = query_or(
         f"SELECT count(DISTINCT date(from_iso8601_timestamp(time_dang_ky_kham))) AS total "
         f"FROM {SILVER_DM}.fact_kham_chua_benh "
-        f"WHERE trang_thai_kham_id IS NOT NULL{date_where}",
+        f"WHERE trang_thai_kham_id = 1{date_where}",
         None)
     total = int(total_rows[0]["total"]) if total_rows and total_rows[0]["total"] else 0
 
@@ -695,7 +697,7 @@ def max_waiting_by_day(
         f"           ON tt.trang_thai_kham_id = f.trang_thai_kham_id "
         f"    LEFT JOIN {SILVER_DM}.dim_phong_ban pb "
         f"           ON pb.ma_phong_ban = f.ma_phong_ban "
-        f"    WHERE f.trang_thai_kham_id IS NOT NULL{date_where} "
+        f"    WHERE f.trang_thai_kham_id = 1{date_where} "
         f"), "
         f"ranked AS ("
         f"    SELECT *, ROW_NUMBER() OVER (PARTITION BY ngay ORDER BY so_phut_cho DESC) AS rn "
