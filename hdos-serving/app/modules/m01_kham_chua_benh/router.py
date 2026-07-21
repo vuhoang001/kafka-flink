@@ -52,6 +52,20 @@ SILVER = "iceberg.hdos_silver"
 # Nguồn cho endpoint /patients-in-exam. Đổi env này quay về catalog khác mà không sửa code.
 SILVER_DM = os.environ.get("HDOS_SILVER_DM_SCHEMA", "polaris_silver.hdos_dm")
 
+# Cột time_* của SILVER_DM là kiểu gì?
+#   - Mart partner (polaris_silver.hdos_dm): VARCHAR ISO8601 ("2026-07-20T09:17:04")
+#     → date(varchar) lỗi cast, phải from_iso8601_timestamp / substr trước.
+#   - iceberg.hdos_silver (silver luồng ingest): timestamp THẬT → dùng thẳng.
+# Trỏ HDOS_SILVER_DM_SCHEMA sang iceberg.hdos_silver thì đặt HDOS_SILVER_DM_TIME_VARCHAR=0
+# để mọi biểu thức thời gian dưới đây chuyển sang xử lý timestamp. Mặc định "1" (mart).
+_DM_TIME_VARCHAR = os.environ.get("HDOS_SILVER_DM_TIME_VARCHAR", "1") == "1"
+
+
+def _dm_ts(col: str) -> str:
+    """Biểu thức timestamp từ một cột time_* của SILVER_DM (theo kiểu cột)."""
+    return f"from_iso8601_timestamp({col})" if _DM_TIME_VARCHAR else col
+
+
 # 3 trạng thái khám trong dim_trang_thai_kham: 1 Đang chờ · 2 Đang khám · 3 Đã khám.
 _TRANG_THAI_KHAM = {1: "Đang chờ", 2: "Đang khám", 3: "Đã khám"}
 
@@ -61,23 +75,21 @@ _CHO_PHUT = "date_diff('minute', time_dang_ky_kham, time_bat_dau_kham)"
 _NGAY_MOI_SILVER = (
     f"(SELECT max(date(time_dang_ky_kham)) FROM {SILVER}.fact_kham_chua_benh)"
 )
-# Trong namespace hdos_dm (SILVER_DM), time_dang_ky_kham là VARCHAR ISO8601
-# ("2026-07-20T09:17:04") chứ không phải timestamp → date(varchar) sẽ lỗi cast.
-# Lấy 10 ký tự đầu (YYYY-MM-DD) rồi mới ép date. `col` cho phép prefix "f." khi join.
+
+
+# Ngày đăng ký khám (DATE) từ SILVER_DM. VARCHAR → cắt 10 ký tự đầu rồi ép date;
+# timestamp → date() thẳng. `col` cho phép prefix "f." khi join.
 def _ngay_dk_dm(col: str = "time_dang_ky_kham") -> str:
-    return f"date(substr({col}, 1, 10))"
+    return f"date(substr({col}, 1, 10))" if _DM_TIME_VARCHAR else f"date({col})"
 
 
-# Thời gian chờ (phút) trên namespace hdos_dm (SILVER_DM). Khác _CHO_PHUT ở trên
-# (dùng cho silver luồng ingest, time_* đã là timestamp): ở đây time_* là VARCHAR
-# ISO8601 nên phải from_iso8601_timestamp trước khi date_diff. Lượt CHƯA vào khám
-# (time_bat_dau_kham NULL) → chờ tính tới current_timestamp (vẫn đang đợi). `alias`
-# cho phép prefix bảng ("f.") khi join.
+# Thời gian chờ (phút) trên SILVER_DM. Lượt CHƯA vào khám (time_bat_dau_kham NULL)
+# → chờ tính tới current_timestamp (vẫn đang đợi). `alias` cho prefix bảng ("f.").
 def _cho_phut_dm(alias: str = "") -> str:
     p = f"{alias}." if alias else ""
     return (
-        f"date_diff('minute', from_iso8601_timestamp({p}time_dang_ky_kham), "
-        f"COALESCE(from_iso8601_timestamp({p}time_bat_dau_kham), current_timestamp))"
+        f"date_diff('minute', {_dm_ts(f'{p}time_dang_ky_kham')}, "
+        f"COALESCE({_dm_ts(f'{p}time_bat_dau_kham')}, current_timestamp))"
     )
 
 
@@ -668,15 +680,16 @@ def max_waiting_by_day(
 
     # Lọc ngày dùng chung cho cả count và base. Cột time_dang_ky_kham chỉ có ở
     # fact nên không cần tiền tố alias — không nhập nhằng kể cả khi join dim.
+    _ngay_dm = _ngay_dk_dm("time_dang_ky_kham")
     date_filters = []
     if from_resolved:
-        date_filters.append(f"date(from_iso8601_timestamp(time_dang_ky_kham)) >= DATE '{from_resolved}'")
+        date_filters.append(f"{_ngay_dm} >= DATE '{from_resolved}'")
     if to_resolved:
-        date_filters.append(f"date(from_iso8601_timestamp(time_dang_ky_kham)) <= DATE '{to_resolved}'")
+        date_filters.append(f"{_ngay_dm} <= DATE '{to_resolved}'")
     date_where = f" AND {' AND '.join(date_filters)}" if date_filters else ""
 
     total_rows = query_or(
-        f"SELECT count(DISTINCT date(from_iso8601_timestamp(time_dang_ky_kham))) AS total "
+        f"SELECT count(DISTINCT {_ngay_dm}) AS total "
         f"FROM {SILVER_DM}.fact_kham_chua_benh "
         f"WHERE trang_thai_kham_id = 1{date_where}",
         None)
@@ -687,9 +700,8 @@ def max_waiting_by_day(
         f"WITH base AS ("
         f"    SELECT bn.ma_benh_nhan, bn.ten_benh_nhan, pb.ten_phong_ban, "
         f"           tt.trang_thai_kham_desc, "
-        f"           date(from_iso8601_timestamp(f.time_dang_ky_kham)) AS ngay, "
-        f"           date_diff('minute', from_iso8601_timestamp(f.time_dang_ky_kham), "
-        f"                     COALESCE(from_iso8601_timestamp(f.time_bat_dau_kham), current_timestamp)) AS so_phut_cho "
+        f"           {_ngay_dk_dm('f.time_dang_ky_kham')} AS ngay, "
+        f"           {_cho_phut_dm('f')} AS so_phut_cho "
         f"    FROM {SILVER_DM}.dim_benh_nhan bn "
         f"    LEFT JOIN {SILVER_DM}.fact_kham_chua_benh f "
         f"           ON bn.ma_benh_nhan = f.benh_nhan_ma "
