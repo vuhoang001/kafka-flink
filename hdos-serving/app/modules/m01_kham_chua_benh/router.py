@@ -541,16 +541,16 @@ def patients_in_exam(
 def waiting_patients(
     page: int = Query(1, ge=1, description="Trang hiện tại (1-based)"),
     page_size: int = Query(20, ge=1, le=100, description="Số dòng mỗi trang"),
-    trang_thai: int | None = Query(
-        None, ge=1, le=3,
-        description="Lọc trạng thái khám: 1 Đang chờ · 2 Đang khám · 3 Đã khám. "
-                    "Bỏ trống = tất cả lượt có trạng thái."),
+    trang_thai: int = Query(
+        1, ge=1, le=3,
+        description="Trạng thái khám: 1 Đang chờ · 2 Đang khám · 3 Đã khám. "
+                    "Mặc định 1 (Đang chờ) — endpoint này phục vụ hàng đợi CHỜ KHÁM."),
     q: str | None = Query(
         None, description="Tìm theo tên hoặc mã bệnh nhân (khớp một phần, không phân biệt hoa thường)"),
     ngay: str | None = Query(
         None, description="Lọc theo ngày đăng ký khám (YYYY-MM-DD). Bỏ trống = HÔM NAY."),
 ):
-    """Chi tiết thời gian chờ khám — drill-down cho card "Chờ khám TB". CÓ PHÂN TRANG.
+    """Hàng đợi CHỜ KHÁM — drill-down cho card "Chờ khám TB". CÓ PHÂN TRANG.
 
     Nguồn: `polaris_silver.hdos_dm` (dim_benh_nhan × fact_kham_chua_benh ×
     dim_trang_thai_kham × dim_phong_ban) — đúng câu truy vấn dựng card. Mỗi dòng =
@@ -563,8 +563,8 @@ def waiting_patients(
 
     Mặc định lọc theo NGÀY HÔM NAY (current_date) — cùng phạm vi với card "Chờ khám
     TB" ở /kpis (card cũng tính cho current_date). Truyền `ngay=YYYY-MM-DD` để xem
-    ngày khác. Trả mọi lượt có trạng thái (`trang_thai_kham_id IS NOT NULL`);
-    `trang_thai=1` lọc riêng hàng đợi đang chờ.
+    ngày khác. Mặc định chỉ lấy lượt ĐANG CHỜ (`trang_thai=1`); truyền `trang_thai=2/3`
+    để xem đang khám / đã khám.
 
     Trả về shape phân trang chuẩn: {items, page, page_size, total, total_pages, ngay}.
 
@@ -580,12 +580,12 @@ def waiting_patients(
         ngay_resolved = None   # FE tự đặt DatePicker mặc định hôm nay
         ngay_sql = "current_date"
 
+    # trang_thai luôn có giá trị (mặc định 1 = Đang chờ); equality tự loại dòng
+    # dim không khớp lượt nào (f.* NULL) nên không cần thêm IS NOT NULL.
     conds = [
-        "f.trang_thai_kham_id IS NOT NULL",
+        f"f.trang_thai_kham_id = {int(trang_thai)}",
         f"{_ngay_dk_dm('f.time_dang_ky_kham')} = {ngay_sql}",
     ]
-    if trang_thai is not None:
-        conds.append(f"f.trang_thai_kham_id = {int(trang_thai)}")
     if q:
         kw = gold.safe_str(q)
         conds.append(
