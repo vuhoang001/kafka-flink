@@ -144,15 +144,13 @@ def kpis():
     """
     cards = []
 
-    # ══ 1. Tổng lượt khám — đếm lượt ĐĂNG KÝ KHÁM HÔM NAY (time_dang_ky_kham) ══
-    # Lọc theo ngày đăng ký khám = current_date (HÔM NAY, không phải ngày mới nhất).
-    # Đọc iceberg.hdos_silver: đây là nguồn DUY NHẤT có dữ liệu của hôm nay (mart
-    # partner polaris_silver.hdos_dm trễ 1 ngày → current_date trên đó ra 0). Cùng
-    # nguồn với 3 card kia. time_dang_ky_kham ở iceberg là timestamp nên date() thẳng.
+    # ══ 1. Tổng lượt khám — đếm lượt ĐĂNG KÝ KHÁM HÔM NAY (current_date) ═══════
+    # Đúng câu yêu cầu: đếm trên mart partner. SILVER_DM = polaris_silver.hdos_dm;
+    # time_dang_ky_kham là VARCHAR ISO nên from_iso8601_timestamp trước khi date().
     rows = query_or(
         f"SELECT count(*) AS tong_luot_kham "
-        f"FROM {SILVER}.fact_kham_chua_benh "
-        f"WHERE date(time_dang_ky_kham) = current_date",
+        f"FROM {SILVER_DM}.fact_kham_chua_benh "
+        f"WHERE date(from_iso8601_timestamp(time_dang_ky_kham)) = current_date",
         None)
     if rows:
         gia_tri = rows[0]["tong_luot_kham"] or 0
