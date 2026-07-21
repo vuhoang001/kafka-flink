@@ -65,13 +65,14 @@ def _ngay_filter(table: str, ngay: str | None) -> str:
 # ── KPI cards ────────────────────────────────────────────────────────────────
 #
 # 4 card của /kpis lấy từ HAI NGUỒN KHÁC NHAU (nên không gộp 1 query được):
-#   "Tổng lượt khám"                     ← iceberg.hdos_silver (đếm thẳng fact ingest)
-#   Chờ khám TB / Chờ max / Ca cấp cứu   ← polaris.hdos_dm.kpis (mart, lưu DỌC)
-# List dưới là 3 card Polaris, theo đúng thứ tự hiển thị (card đầu dựng riêng).
+#   "Tổng lượt khám"      ← iceberg.hdos_silver.fact_kham_chua_benh (đếm lượt ngày mới)
+#   "Tổng số bệnh nhân"   ← iceberg.hdos_silver.dim_benh_nhan       (đếm bệnh nhân)
+#   "Chờ khám TB" / "Ca cấp cứu" ← polaris.hdos_dm.kpis             (mart, lưu DỌC)
+# List dưới là các card Polaris; 2 card iceberg dựng riêng.
 #
-# Đã bỏ card Triage P1/P2/P3: HIS Việt Nam không phân loại mức độ ưu tiên, thay
-# bằng số ca cấp cứu.
-_CARDS_POLARIS = ["cho_kham_tb", "cho_max", "cap_cuu"]
+# Đã bỏ card Triage P1/P2/P3 (HIS VN không phân loại ưu tiên) và card "Chờ max"
+# (thay bằng "Tổng số bệnh nhân").
+_CARDS_POLARIS = ["cho_kham_tb", "cap_cuu"]
 
 # Ngưỡng (cảnh báo, nguy) tính bằng phút cho các metric thời gian chờ.
 _NGUONG = {"cho_kham_tb": (15, 30), "cho_max": (60, 120)}
@@ -92,34 +93,46 @@ def _status(key: str, value: float) -> str:
 def kpis():
     """4 KPI của ngày mới nhất. MỖI CARD MỘT NGUỒN, không gộp query được:
 
-      • "Tổng lượt khám"  ← iceberg.hdos_silver.fact_kham_chua_benh (ingest mới)
-      • Chờ khám TB / Chờ max / Ca cấp cứu ← polaris.hdos_dm.kpis (mart partner)
+      1. "Tổng lượt khám"    ← iceberg.hdos_silver.fact_kham_chua_benh
+      2. "Chờ khám TB"       ← polaris.hdos_dm.kpis
+      3. "Tổng số bệnh nhân" ← iceberg.hdos_silver.dim_benh_nhan
+      4. "Ca cấp cứu"        ← polaris.hdos_dm.kpis
 
-    Nên dựng TỪNG card, mỗi card lấy từ đúng nguồn của nó rồi ghép lại đúng thứ tự.
+    Dựng TỪNG card từ đúng nguồn của nó, rồi ghép lại theo đúng thứ tự hiển thị.
     """
-    cards = []
-
-    # ══ CARD 1: "Tổng lượt khám" — đếm thẳng từ iceberg.hdos_silver ══════════
-    # Đếm số lượt của ngày mới nhất có trong fact. Đây là dữ liệu VỪA INGEST, không
-    # đi qua mart Polaris.
-    rows_ice = query_or(
+    # ══ Card "Tổng lượt khám" — đếm lượt của ngày mới nhất trong fact silver ══
+    card_luot_kham = None
+    rows_luot = query_or(
         f"SELECT count(*)                       AS tong_luot_kham, "
         f"       max(date(time_dang_ky_kham))   AS ngay "
         f"FROM {SILVER}.fact_kham_chua_benh "
         f"WHERE date(time_dang_ky_kham) = "
         f"      (SELECT max(date(time_dang_ky_kham)) FROM {SILVER}.fact_kham_chua_benh)",
         None)
-    if rows_ice and rows_ice[0]["tong_luot_kham"]:
-        r = rows_ice[0]
-        card = {}
-        card["label"] = "Tổng lượt khám"
-        card["value"] = round(r["tong_luot_kham"])
-        card["trend"] = f"ngày {dmy(r['ngay'])}"
-        card["status"] = _status("tong_luot_kham", r["tong_luot_kham"])
-        cards.append(card)
+    if rows_luot and rows_luot[0]["tong_luot_kham"]:
+        r = rows_luot[0]
+        card_luot_kham = {}
+        card_luot_kham["label"] = "Tổng lượt khám"
+        card_luot_kham["value"] = round(r["tong_luot_kham"])
+        card_luot_kham["trend"] = f"ngày {dmy(r['ngay'])}"
+        card_luot_kham["status"] = _status("tong_luot_kham", r["tong_luot_kham"])
 
-    # ══ CARD 2,3,4: Chờ khám TB / Chờ max / Ca cấp cứu — từ polaris.hdos_dm ══
-    # Mart lưu DỌC (mỗi dòng 1 metric). Lấy 2 ngày gần nhất để tính chênh lệch.
+    # ══ Card "Tổng số bệnh nhân" — đếm bệnh nhân trong dim silver ═════════════
+    # dim_benh_nhan đã upsert theo khoá nên count(*) là số bệnh nhân duy nhất.
+    card_benh_nhan = None
+    rows_bn = query_or(
+        f"SELECT count(*) AS tong_benh_nhan FROM {SILVER}.dim_benh_nhan", None)
+    if rows_bn and rows_bn[0]["tong_benh_nhan"]:
+        so_bn = rows_bn[0]["tong_benh_nhan"]
+        card_benh_nhan = {}
+        card_benh_nhan["label"] = "Tổng số bệnh nhân"
+        card_benh_nhan["value"] = round(so_bn)
+        card_benh_nhan["trend"] = "toàn hệ thống"
+        card_benh_nhan["status"] = _status("tong_benh_nhan", so_bn)
+
+    # ══ Card "Chờ khám TB" + "Ca cấp cứu" — từ mart polaris (lưu DỌC) ═════════
+    # Lấy 2 ngày gần nhất để tính chênh lệch so với hôm trước.
+    card_polaris = {}   # metric_key -> card đã dựng
     rows_dm = query_or(
         f"SELECT ngay, metric_key, label, value, unit FROM {DM}.kpis "
         f"WHERE ngay IN (SELECT ngay FROM (SELECT DISTINCT ngay FROM {DM}.kpis "
@@ -141,7 +154,7 @@ def kpis():
             else:
                 truoc[r["metric_key"]] = r
 
-        # Dựng 3 card Polaris, theo đúng thứ tự _CARDS_POLARIS.
+        # Dựng từng card Polaris.
         for key in _CARDS_POLARIS:
             if key not in nay:
                 continue                  # metric này mart chưa có → bỏ qua
@@ -175,7 +188,19 @@ def kpis():
             # Chỉ card có đơn vị mới gắn khoá 'unit' (giữ đúng shape bản cũ).
             if unit:
                 card["unit"] = unit
-            cards.append(card)
+            card_polaris[key] = card
+
+    # ══ Ghép 4 card theo đúng thứ tự hiển thị (bỏ card nào nguồn trống) ═══════
+    thu_tu = [
+        card_luot_kham,                    # 1. Tổng lượt khám    (iceberg)
+        card_polaris.get("cho_kham_tb"),   # 2. Chờ khám TB       (polaris)
+        card_benh_nhan,                    # 3. Tổng số bệnh nhân (iceberg) — thay "Chờ max"
+        card_polaris.get("cap_cuu"),       # 4. Ca cấp cứu        (polaris)
+    ]
+    cards = []
+    for c in thu_tu:
+        if c is not None:
+            cards.append(c)
 
     # Cả 2 nguồn đều lỗi/trống → mock cũ để demo không chết.
     if not cards:
