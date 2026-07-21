@@ -149,5 +149,8 @@ hdos-gold:
 hdos-all: hdos-bronze hdos-silver hdos-gold
 
 # Mở Trino CLI tương tác (bảng đẹp, có header). Thoát: quit
+# -e LANG/LC_ALL=C.UTF-8: locale trong container mặc định là ASCII → Trino CLI
+# escape mọi byte ≥0x80 thành <XX> (vd chữ "Đ" ra <C4><90>). Ép UTF-8 để render
+# tiếng Việt đúng. (Dữ liệu vẫn luôn đúng UTF-8, đây chỉ là hiển thị của CLI.)
 trino:
-	docker exec -it trino trino
+	docker exec -it -e LANG=C.UTF-8 -e LC_ALL=C.UTF-8 trino trino
