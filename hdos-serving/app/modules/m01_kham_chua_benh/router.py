@@ -65,14 +65,13 @@ def _ngay_filter(table: str, ngay: str | None) -> str:
 # ── KPI cards ────────────────────────────────────────────────────────────────
 #
 # 4 card của /kpis, MỖI CARD MỘT CÂU TRUY VẤN RIÊNG (xem hàm kpis) — không gộp,
-# không loop:
-#   "Tổng lượt khám"      ← iceberg.hdos_silver.fact_kham_chua_benh
-#   "Chờ khám TB"         ← polaris.hdos_dm.kpis (metric_key='cho_kham_tb')
-#   "Tổng số bệnh nhân"   ← iceberg.hdos_silver.dim_benh_nhan
-#   "Ca cấp cứu"          ← polaris.hdos_dm.kpis (metric_key='cap_cuu')
-#
-# Đã bỏ card Triage P1/P2/P3 (HIS VN không phân loại ưu tiên) và card "Chờ max"
-# (thay bằng "Tổng số bệnh nhân").
+# không loop. Cả 4 nay tính thẳng từ iceberg.hdos_silver, phạm vi HÔM NAY
+# (time_dang_ky_kham = current_date):
+#   "Tổng lượt khám"     ← fact: count(*)
+#   "Chờ khám TB"        ← fact: sum(chờ) / count(*)
+#   "Tổng số bệnh nhân"  ← dim_benh_nhan: count(*) (toàn hệ thống, không lọc ngày)
+#   "Chờ tối đa"         ← fact: max(chờ)
+# chờ = time_bat_dau_kham − time_dang_ky_kham (phút).
 
 # Ngưỡng (cảnh báo, nguy) tính bằng phút cho các metric thời gian chờ.
 _NGUONG = {"cho_kham_tb": (15, 30), "cho_max": (60, 120)}
@@ -119,36 +118,26 @@ def kpis():
         card["status"] = _status("tong_luot_kham", gia_tri)
         cards.append(card)
 
-    # ══ 2. Chờ khám TB — lấy riêng metric này từ mart polaris (2 ngày gần nhất) ══
+    # ══ 2. Chờ khám TB — tính từ silver: TỔNG thời gian chờ / TỔNG lượt khám ══
+    # Chờ = time_bat_dau_kham − time_dang_ky_kham (phút). Lượt chưa vào khám thì
+    # date_diff = NULL, sum bỏ qua; nhưng MẪU SỐ là count(*) = tổng lượt khám
+    # (đúng công thức "trên mỗi lượt"). Cùng phạm vi hôm nay như card 1.
     rows = query_or(
-        f"SELECT ngay, label, value, unit FROM {DM}.kpis "
-        f"WHERE metric_key = 'cho_kham_tb' "
-        f"ORDER BY ngay DESC LIMIT 2", None)
-    if rows:
-        nay = rows[0]
-        gia_tri = nay["value"] or 0
-        unit = nay["unit"]
-        # Có dòng thứ 2 (ngày trước) thì tính chênh lệch tuyệt đối so với hôm trước.
-        if len(rows) > 1 and rows[1]["value"] is not None:
-            delta = gia_tri - rows[1]["value"]
-            if delta >= 0:
-                mui_ten = "▲"
-            else:
-                mui_ten = "▼"
-            if unit:
-                don_vi = f" {unit}"
-            else:
-                don_vi = ""
-            trend = f"{mui_ten} {abs(delta):.0f}{don_vi} so với hôm trước · ngày {dmy(nay['ngay'])}"
-        else:
-            trend = f"ngày {dmy(nay['ngay'])}"
+        f"SELECT sum(date_diff('minute', time_dang_ky_kham, time_bat_dau_kham)) AS tong_cho, "
+        f"       count(*) AS tong_luot "
+        f"FROM {SILVER}.fact_kham_chua_benh "
+        f"WHERE date(time_dang_ky_kham) = current_date",
+        None)
+    if rows and rows[0]["tong_luot"]:
+        tong_cho = rows[0]["tong_cho"] or 0
+        tong_luot = rows[0]["tong_luot"]
+        cho_tb = tong_cho / tong_luot
         card = {}
-        card["label"] = nay["label"]
-        card["value"] = round(gia_tri)
-        card["trend"] = trend
-        card["status"] = _status("cho_kham_tb", gia_tri)
-        if unit:
-            card["unit"] = unit
+        card["label"] = "Chờ khám TB"
+        card["value"] = round(cho_tb)
+        card["trend"] = "hôm nay"
+        card["status"] = _status("cho_kham_tb", cho_tb)
+        card["unit"] = "phút"
         cards.append(card)
 
     # ══ 3. Tổng số bệnh nhân — đếm dim_benh_nhan silver ══════════════════════
@@ -164,35 +153,22 @@ def kpis():
         card["status"] = _status("tong_benh_nhan", gia_tri)
         cards.append(card)
 
-    # ══ 4. Ca cấp cứu — lấy riêng metric này từ mart polaris (2 ngày gần nhất) ══
+    # ══ 4. Chờ tối đa — lượt chờ lâu nhất trong hôm nay, tính từ silver ══════
+    # Chờ = time_bat_dau_kham − time_dang_ky_kham (phút); lấy max. Cùng phạm vi
+    # hôm nay như card 1, 2.
     rows = query_or(
-        f"SELECT ngay, label, value, unit FROM {DM}.kpis "
-        f"WHERE metric_key = 'cap_cuu' "
-        f"ORDER BY ngay DESC LIMIT 2", None)
-    if rows:
-        nay = rows[0]
-        gia_tri = nay["value"] or 0
-        unit = nay["unit"]
-        if len(rows) > 1 and rows[1]["value"] is not None:
-            delta = gia_tri - rows[1]["value"]
-            if delta >= 0:
-                mui_ten = "▲"
-            else:
-                mui_ten = "▼"
-            if unit:
-                don_vi = f" {unit}"
-            else:
-                don_vi = ""
-            trend = f"{mui_ten} {abs(delta):.0f}{don_vi} so với hôm trước · ngày {dmy(nay['ngay'])}"
-        else:
-            trend = f"ngày {dmy(nay['ngay'])}"
+        f"SELECT max(date_diff('minute', time_dang_ky_kham, time_bat_dau_kham)) AS cho_max "
+        f"FROM {SILVER}.fact_kham_chua_benh "
+        f"WHERE date(time_dang_ky_kham) = current_date",
+        None)
+    if rows and rows[0]["cho_max"] is not None:
+        cho_max = rows[0]["cho_max"]
         card = {}
-        card["label"] = nay["label"]
-        card["value"] = round(gia_tri)
-        card["trend"] = trend
-        card["status"] = _status("cap_cuu", gia_tri)
-        if unit:
-            card["unit"] = unit
+        card["label"] = "Chờ tối đa"
+        card["value"] = round(cho_max)
+        card["trend"] = "hôm nay"
+        card["status"] = _status("cho_max", cho_max)
+        card["unit"] = "phút"
         cards.append(card)
 
     # Cả 4 nguồn đều lỗi/trống → mock cũ để demo không chết.
