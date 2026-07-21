@@ -174,10 +174,11 @@ def kpis():
         f"FROM {SILVER_DM}.fact_kham_chua_benh "
         f"WHERE date(from_iso8601_timestamp(time_dang_ky_kham)) = current_date",
         None)
-    if rows and rows[0]["tong_luot"]:
+    # Luôn hiện card (0 phút khi hôm nay chưa có lượt nào) — không ẩn.
+    if rows:
+        tong_luot = rows[0]["tong_luot"] or 0
         tong_cho = rows[0]["tong_cho"] or 0
-        tong_luot = rows[0]["tong_luot"]
-        cho_tb = tong_cho / tong_luot
+        cho_tb = tong_cho / tong_luot if tong_luot else 0
         card = {}
         card["label"] = "Chờ khám TB"
         card["value"] = round(cho_tb)
@@ -211,8 +212,9 @@ def kpis():
         f"FROM {SILVER_DM}.fact_kham_chua_benh "
         f"WHERE trang_thai_kham_id = 1 AND date(from_iso8601_timestamp(time_dang_ky_kham)) = current_date",
         None)
-    if rows and rows[0]["cho_max"] is not None:
-        cho_max = rows[0]["cho_max"]
+    # Luôn hiện card (0 phút khi hôm nay không có ai đang chờ) — không ẩn.
+    if rows:
+        cho_max = rows[0]["cho_max"] or 0
         card = {}
         card["label"] = "Chờ tối đa"
         card["value"] = round(cho_max)
