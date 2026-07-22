@@ -19,6 +19,7 @@ from .features.forecast.router import router as forecast
 from .features.kpis.router import router as kpis
 from .features.max_waiting_by_day.router import router as max_waiting_by_day
 from .features.patient_flow.router import router as patient_flow
+from .features.patient_flow_steps.router import router as patient_flow_steps
 from .features.patients_in_exam.router import router as patients_in_exam
 from .features.silver_flow_daily.router import router as silver_flow_daily
 from .features.silver_kpis.router import router as silver_kpis
@@ -30,6 +31,7 @@ router = APIRouter(prefix="/api/v1/m01")
 
 for _sub in (
     kpis, visits_by_department, clinic_rooms, emergency_cases, patient_flow, flow_daily,
+    patient_flow_steps,
     silver_kpis, silver_visits_by_department, silver_flow_daily,
     patients_in_exam, emergency_visits, waiting_patients, max_waiting_by_day, forecast,
 ):
