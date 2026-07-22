@@ -98,6 +98,16 @@ def _ts(v):
         return None
 
 
+def _float(v):
+    # DECIMAL/NUMERIC (so_ngay_dt, so_gio_su_dung) — lưu float64 cho gọn.
+    if v is None or v == "":
+        return None
+    try:
+        return float(v)
+    except (ValueError, TypeError):
+        return None
+
+
 # ── Đặc tả từng bảng: khoá tự nhiên + (cột, kiểu Iceberg, converter) ───────────
 #
 # Chỉ lấy đúng cột cần — raw để extra="allow" nên có thể kèm cột thừa, Silver bỏ
@@ -186,6 +196,85 @@ TABLE_SPECS = {
             ("time_thanh_toan", pa.timestamp("us"), _ts),
             ("time_xuat_thuoc", pa.timestamp("us"), _ts),
             ("time_hoan_thanh", pa.timestamp("us"), _ts),
+        ],
+    },
+    # ── Nội trú & giường bệnh (M02) ───────────────────────────────────────────
+    "dim_giuong_benh": {
+        "key": "ma_giuong_benh",
+        "cols": [
+            ("ma_giuong_benh", pa.string(), _str),
+            ("ma_buong", pa.string(), _str),
+            ("loai_giuong", pa.string(), _str),
+        ],
+    },
+    "dim_date": {
+        "key": "ngay_key",
+        "cols": [
+            ("ngay_key", pa.int32(), _int),          # YYYYMMDD
+            ("ngay_day_du", pa.date32(), _date),
+            ("ngay", pa.int32(), _int),
+            ("thang", pa.int32(), _int),
+            ("quy", pa.int32(), _int),
+            ("nam", pa.int32(), _int),
+            ("thu_trong_tuan", pa.string(), _str),
+            ("is_cuoi_tuan", pa.bool_(), _bool),
+            ("is_ngay_le", pa.bool_(), _bool),
+        ],
+    },
+    "dim_loai_su_kien_giuong": {
+        "key": "loai_su_kien_giuong_id",
+        "cols": [
+            ("loai_su_kien_giuong_id", pa.int32(), _int),
+            ("ten_loai_su_kien_giuong", pa.string(), _str),   # Gán/Đổi/Giải phóng
+        ],
+    },
+    "dim_trang_thai_dt": {
+        "key": "trang_thai_dt_id",
+        "cols": [
+            ("trang_thai_dt_id", pa.int32(), _int),
+            ("ten_trang_thai_dt", pa.string(), _str),
+        ],
+    },
+    "fact_dieu_tri": {
+        "key": "luot_dieu_tri_id",           # GRAIN = 1 lần nằm viện
+        "cols": [
+            ("luot_dieu_tri_id", pa.int64(), _int),
+            ("ma_benh_nhan", pa.string(), _str),
+            ("ma_phong_ban", pa.string(), _str),
+            ("ma_bac_si_dt", pa.string(), _str),
+            ("ma_giuong_benh", pa.string(), _str),
+            ("time_nhap_vien_dt", pa.timestamp("us"), _ts),
+            ("trang_thai", pa.bool_(), _bool),
+            ("time_ra_vien", pa.timestamp("us"), _ts),
+            ("so_ngay_dt", pa.float64(), _float),
+        ],
+    },
+    "fact_giuong_thay_doi": {
+        "key": "thay_doi_giuong_id",         # GRAIN = 1 sự kiện gán/đổi/giải phóng
+        "cols": [
+            ("thay_doi_giuong_id", pa.int64(), _int),
+            ("luot_dieu_tri_id", pa.int64(), _int),
+            ("ma_benh_nhan", pa.string(), _str),
+            ("loai_su_kien_giuong_id", pa.int32(), _int),
+            ("ma_phong_ban", pa.string(), _str),
+            ("ma_giuong_benh", pa.string(), _str),
+            ("time_bat_dau_nam", pa.timestamp("us"), _ts),
+            ("time_ket_thuc_nam", pa.timestamp("us"), _ts),   # NULL nếu đang nằm
+            ("so_ngay_dt", pa.float64(), _float),
+            ("reason", pa.string(), _str),
+        ],
+    },
+    "fact_giuong_hang_ngay_snapshot": {
+        "key": "snapshot_key",               # GRAIN = 1 giường × 1 ngày
+        "cols": [
+            ("snapshot_key", pa.int64(), _int),
+            ("ngay_key", pa.int32(), _int),
+            ("ma_giuong_benh_key", pa.string(), _str),
+            ("ma_phong_ban", pa.string(), _str),
+            ("da_su_dung_flag", pa.bool_(), _bool),
+            ("ma_benh_nhan_key", pa.string(), _str),
+            ("luot_dieu_tri_id", pa.int64(), _int),           # NULL nếu giường trống
+            ("so_gio_su_dung", pa.float64(), _float),
         ],
     },
 }

@@ -96,6 +96,79 @@ class FactKhamChuaBenh(RawDim):
     time_hoan_thanh: str | None
 
 
+# ── Nội trú & giường bệnh (M02) ──────────────────────────────────────────────
+
+
+class DimGiuongBenh(RawDim):
+    ma_giuong_benh: str | int             # Mã giường bệnh (PK), vd G05
+    ma_buong: str                         # Mã buồng, vd P201
+    loai_giuong: str                      # Thường / Dịch vụ / Hồi sức
+
+
+class DimDate(RawDim):
+    ngay_key: int | str                   # Khóa ngày YYYYMMDD (PK), vd 20260721
+    ngay_day_du: str                      # Ngày đầy đủ YYYY-MM-DD
+    ngay: int | str                       # Ngày trong tháng
+    thang: int | str
+    quy: int | str
+    nam: int | str
+    thu_trong_tuan: str                   # vd "Thứ Ba"
+    is_cuoi_tuan: bool | int
+    is_ngay_le: bool | int
+
+
+class DimLoaiSuKienGiuong(RawDim):
+    loai_su_kien_giuong_id: int | str     # PK
+    ten_loai_su_kien_giuong: str          # Gán giường / Đổi giường / Giải phóng
+
+
+class DimTrangThaiDt(RawDim):
+    trang_thai_dt_id: int | str           # PK
+    ten_trang_thai_dt: str                # Mô tả trạng thái điều trị
+
+
+class FactDieuTri(RawDim):
+    """GRAIN = 1 lần nằm viện."""
+
+    luot_dieu_tri_id: int | str           # PK
+    ma_benh_nhan: str | int               # -> dim_benh_nhan
+    ma_phong_ban: str | int               # -> dim_phong_ban
+    ma_bac_si_dt: str | int               # -> dim_nhan_vien (bác sĩ điều trị)
+    ma_giuong_benh: str | int             # -> dim_giuong_benh
+    time_nhap_vien_dt: str                # ISO datetime — nhập viện điều trị
+    trang_thai: bool | int                # -> dim_trang_thai_dt
+    time_ra_vien: str | None              # NULL nếu đang điều trị
+    so_ngay_dt: float | int | str | None  # số ngày điều trị
+
+
+class FactGiuongThayDoi(RawDim):
+    """GRAIN = 1 sự kiện gán/đổi/giải phóng giường."""
+
+    thay_doi_giuong_id: int | str         # PK
+    luot_dieu_tri_id: int | str           # -> fact_dieu_tri
+    ma_benh_nhan: str | int               # -> dim_benh_nhan
+    loai_su_kien_giuong_id: int | str     # -> dim_loai_su_kien_giuong
+    ma_phong_ban: str | int               # -> dim_phong_ban
+    ma_giuong_benh: str | int             # -> dim_giuong_benh
+    time_bat_dau_nam: str                 # bắt đầu nằm giường
+    time_ket_thuc_nam: str | None         # NULL nếu đang nằm
+    so_ngay_dt: float | int | str | None  # số ngày-giường của lượt nằm
+    reason: str | None                    # lý do đổi/giải phóng
+
+
+class FactGiuongHangNgaySnapshot(RawDim):
+    """GRAIN = 1 giường × 1 ngày (ảnh chụp)."""
+
+    snapshot_key: int | str               # PK
+    ngay_key: int | str                   # -> dim_date
+    ma_giuong_benh_key: str | int         # -> dim_giuong_benh
+    ma_phong_ban: str | int               # -> dim_phong_ban
+    da_su_dung_flag: bool | int           # giường có người nằm trong ngày
+    ma_benh_nhan_key: str | int | None    # NULL nếu giường trống
+    luot_dieu_tri_id: int | str | None    # NULL nếu giường trống
+    so_gio_su_dung: float | int | str | None  # số giờ giường bị chiếm trong ngày
+
+
 # Registry: tên bảng raw ⇄ schema. Thêm dimension mới = thêm 1 dòng ở đây.
 DIM_TABLES: dict[str, type[RawDim]] = {
     "dim_phong_ban": DimPhongBan,
@@ -104,10 +177,19 @@ DIM_TABLES: dict[str, type[RawDim]] = {
     "dim_trang_thai_xn": DimTrangThaiXn,
     "dim_tt_thanh_toan": DimTtThanhToan,
     "dim_trang_thai_kham": DimTrangThaiKham,
+    # Nội trú & giường (M02)
+    "dim_giuong_benh": DimGiuongBenh,
+    "dim_date": DimDate,
+    "dim_loai_su_kien_giuong": DimLoaiSuKienGiuong,
+    "dim_trang_thai_dt": DimTrangThaiDt,
 }
 
 FACT_TABLES: dict[str, type[RawDim]] = {
     "fact_kham_chua_benh": FactKhamChuaBenh,
+    # Nội trú & giường (M02)
+    "fact_dieu_tri": FactDieuTri,
+    "fact_giuong_thay_doi": FactGiuongThayDoi,
+    "fact_giuong_hang_ngay_snapshot": FactGiuongHangNgaySnapshot,
 }
 
 # Endpoint ingest phục vụ cả hai nhóm — tách dict ra chỉ để biết bảng nào là
