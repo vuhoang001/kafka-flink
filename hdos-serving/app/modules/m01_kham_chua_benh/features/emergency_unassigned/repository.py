@@ -1,8 +1,11 @@
 """Truy vấn /emergency-unassigned — ca cấp cứu chưa phân công bác sĩ, SILVER.
 
 Điều kiện CỐ ĐỊNH: is_ca_cap_cuu = true AND is_phan_cong_kcb = false. Lọc theo tên/
-mã bệnh nhân (q), phân trang. so_phut_cho = date_diff(đăng ký, bắt đầu) — NULL nếu
-chưa vào khám.
+mã bệnh nhân (q), phân trang.
+
+Ca CHƯA phân công ⇒ chưa vào khám (time_bat_dau_kham NULL, ma_nhan_vien NULL). Nên
+so_phut_cho = số phút CHỜ TỚI HIỆN TẠI = date_diff(đăng ký, COALESCE(bắt đầu,
+current_timestamp)) — vẫn ra số phút đã chờ thay vì NULL.
 """
 
 from ...common.repository import BaseKcbRepository
@@ -20,7 +23,9 @@ class EmergencyUnassignedRepository(BaseKcbRepository):
         frm = f"FROM {src.table('fact_kham_chua_benh')} "
         total = self._count(frm, where)
 
-        so_phut_cho = f"date_diff('minute', {src.ts('time_dang_ky_kham')}, {src.ts('time_bat_dau_kham')})"
+        so_phut_cho = (
+            f"date_diff('minute', {src.ts('time_dang_ky_kham')}, "
+            f"COALESCE({src.ts('time_bat_dau_kham')}, current_timestamp))")
         items = self._q(
             f"SELECT so_kham_benh_id, benh_nhan_ma, benh_nhan_ten, ma_nhan_vien, "
             f"       {so_phut_cho} AS so_phut_cho, time_dang_ky_kham, time_bat_dau_kham "
