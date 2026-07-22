@@ -33,6 +33,8 @@ một folder `features/<ten>/` gồm router/service/repository/schemas, phần d
   đúng khuôn (đọc file này trước khi thêm/sửa endpoint m01).
 - 🧑‍🍳 **[docs/CONG-THUC.md](docs/CONG-THUC.md)** — cookbook thực hành: thêm 1 repository/method,
   **đổi query từ iceberg sang polaris**, thêm nguồn mới, chọn nguồn động, thay engine để test.
+- 📥 **[docs/HUONG-DAN-INGEST.md](docs/HUONG-DAN-INGEST.md)** — ingest dữ liệu vào (raw + silver):
+  endpoint, ingest bằng curl / **Excel** / mock, thêm bảng mới, kiểm chứng, reset.
 
 ## Chạy
 
