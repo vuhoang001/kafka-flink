@@ -152,33 +152,20 @@ def kpis():
 
     # ══ 1. Tổng lượt khám — đếm lượt ĐĂNG KÝ KHÁM HÔM NAY (current_date) ═══════
     # Đọc iceberg.hdos_silver (time_* là timestamp → date() thẳng).
-    # rows = query_or(
-    #     f"SELECT count(*) AS tong_luot_kham "
-    #     f"FROM {SILVER}.fact_kham_chua_benh "
-    #     f"WHERE date(time_dang_ky_kham) = current_date",
-    #     None)
-    # if rows:
-    #     gia_tri = rows[0]["tong_luot_kham"] or 0
-    #     card = {}
-    #     card["label"] = "Tổng lượt khám"
-    #     card["value"] = round(gia_tri)
-    #     card["trend"] = "hôm nay"
-    #     card["status"] = _status("tong_luot_kham", gia_tri)
-    #     cards.append(card)
-
     rows = query_or(
         f"SELECT count(*) AS tong_luot_kham "
         f"FROM {SILVER}.fact_kham_chua_benh "
-        f"WHERE date(time_dang_ky_kham) = current_date and is_ca_cap_cuu = true",
+        f"WHERE date(time_dang_ky_kham) = current_date",
         None)
     if rows:
         gia_tri = rows[0]["tong_luot_kham"] or 0
         card = {}
-        card["label"] = "Tổng số ca cấp cứu trong ngày"
+        card["label"] = "Tổng lượt khám"
         card["value"] = round(gia_tri)
         card["trend"] = "hôm nay"
         card["status"] = _status("tong_luot_kham", gia_tri)
         cards.append(card)
+
 
 
     # ══ 2. Chờ khám TB — iceberg: TỔNG thời gian chờ / TỔNG lượt khám ══════════
@@ -207,15 +194,29 @@ def kpis():
     # ══ 3. Tổng số bệnh nhân — đếm dim_benh_nhan iceberg ══════════════════════
     # count(*) = số bệnh nhân duy nhất. "Toàn hệ thống" nên KHÔNG lọc ngày; cùng
     # nguồn SILVER (iceberg) như các card kia.
+    # rows = query_or(
+    #     f"SELECT count(*) AS tong_benh_nhan FROM {SILVER}.dim_benh_nhan", None)
+    # if rows and rows[0]["tong_benh_nhan"]:
+    #     gia_tri = rows[0]["tong_benh_nhan"]
+    #     card = {}
+    #     card["label"] = "Tổng số bệnh nhân"
+    #     card["value"] = round(gia_tri)
+    #     card["trend"] = "toàn hệ thống"
+    #     card["status"] = _status("tong_benh_nhan", gia_tri)
+    #     cards.append(card)
+
     rows = query_or(
-        f"SELECT count(*) AS tong_benh_nhan FROM {SILVER}.dim_benh_nhan", None)
-    if rows and rows[0]["tong_benh_nhan"]:
-        gia_tri = rows[0]["tong_benh_nhan"]
+        f"SELECT count(*) AS tong_luot_kham "
+        f"FROM {SILVER}.fact_kham_chua_benh "
+        f"WHERE date(time_dang_ky_kham) = current_date and is_ca_cap_cuu = true",
+        None)
+    if rows:
+        gia_tri = rows[0]["tong_luot_kham"] or 0
         card = {}
-        card["label"] = "Tổng số bệnh nhân"
+        card["label"] = "Tổng số ca cấp cứu trong ngày"
         card["value"] = round(gia_tri)
-        card["trend"] = "toàn hệ thống"
-        card["status"] = _status("tong_benh_nhan", gia_tri)
+        card["trend"] = "hôm nay"
+        card["status"] = _status("tong_luot_kham", gia_tri)
         cards.append(card)
 
     # ══ 4. Chờ tối đa — người ĐANG CHỜ lâu nhất tại thời điểm này ═════════════
