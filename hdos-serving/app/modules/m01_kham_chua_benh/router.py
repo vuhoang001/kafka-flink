@@ -573,6 +573,87 @@ def patients_in_exam(
     }
 
 
+@router.get("/emergency-visits")
+def emergency_visits(
+    page: int = Query(1, ge=1, description="Trang hiện tại (1-based)"),
+    page_size: int = Query(20, ge=1, le=100, description="Số dòng mỗi trang"),
+    trang_thai: int | None = Query(
+        None, ge=1, le=3,
+        description="Lọc trạng thái khám: 1 Đang chờ · 2 Đang khám · 3 Đã khám. "
+                    "Bỏ trống = tất cả trạng thái."),
+    ngay: str | None = Query(
+        None, description="Lọc theo ngày đăng ký khám (YYYY-MM-DD). Bỏ trống = hôm nay."),
+):
+    """Danh sách CA CẤP CỨU trong ngày (is_ca_cap_cuu = true) — CÓ PHÂN TRANG.
+
+    Drill-down cho card "Tổng số ca cấp cứu trong ngày" ở trang /clinical: bấm mũi
+    tên → xem từng ca cấp cứu, lọc theo ngày đăng ký khám và theo trạng thái khám.
+
+    Nguồn: `iceberg.hdos_silver` (fact_kham_chua_benh × dim_phong_ban ×
+    dim_trang_thai_kham). Tên/mã bệnh nhân lấy THẲNG trên fact (benh_nhan_ten,
+    benh_nhan_ma) nên KHÔNG cần join dim_benh_nhan. `so_phut_cho` = số phút từ đăng
+    ký tới khi bắt đầu khám (NULL nếu chưa vào khám) — khớp câu SQL gốc
+    `date_diff('minute', time_dang_ky_kham, time_bat_dau_kham)`.
+
+    `is_ca_cap_cuu = true` là điều kiện CỐ ĐỊNH của card này. Mặc định lọc HÔM NAY
+    (current_date) để khớp đúng con số trên KPI; truyền ngay=YYYY-MM-DD để xem ngày
+    khác. Chỉ lấy lượt có trạng thái (`trang_thai_kham_id IS NOT NULL`).
+
+    ORDER BY time_dang_ky_kham DESC, so_kham_benh_id — khoá ổn định cho OFFSET/LIMIT.
+    """
+    if ngay:
+        ngay_resolved = gold.safe_date(ngay, "ngay")
+        ngay_sql = f"DATE '{ngay_resolved}'"
+    else:
+        ngay_resolved = None   # FE tự đặt DatePicker mặc định hôm nay
+        ngay_sql = "current_date"
+    conds = [
+        "f.is_ca_cap_cuu = true",
+        "f.trang_thai_kham_id IS NOT NULL",
+        f"{_ngay_dk_dm('f.time_dang_ky_kham')} = {ngay_sql}",
+    ]
+    if trang_thai is not None:
+        conds.append(f"f.trang_thai_kham_id = {int(trang_thai)}")
+    where = "WHERE " + " AND ".join(conds)
+
+    frm = (
+        f"FROM {SILVER_DM}.fact_kham_chua_benh f "
+        f"LEFT JOIN {SILVER_DM}.dim_trang_thai_kham tt "
+        f"       ON tt.trang_thai_kham_id = f.trang_thai_kham_id "
+        f"LEFT JOIN {SILVER_DM}.dim_phong_ban pb "
+        f"       ON pb.ma_phong_ban = f.ma_phong_ban ")
+
+    # Tổng số dòng khớp filter (cho phân trang). Trino lỗi/trống → 0, không crash.
+    total_rows = query_or(f"SELECT count(*) AS total {frm}{where}", None)
+    total = int(total_rows[0]["total"]) if total_rows and total_rows[0]["total"] else 0
+
+    # Số phút chờ = time_bat_dau_kham − time_dang_ky_kham; NULL nếu chưa vào khám.
+    so_phut_cho = (
+        f"date_diff('minute', {_dm_ts('f.time_dang_ky_kham')}, "
+        f"{_dm_ts('f.time_bat_dau_kham')})")
+
+    offset = (page - 1) * page_size
+    items = query_or(
+        f"SELECT f.so_kham_benh_id, "
+        f"       f.benh_nhan_ma, f.benh_nhan_ten, "
+        f"       f.trang_thai_kham_id, tt.trang_thai_kham_desc, "
+        f"       pb.ten_phong_ban, f.time_dang_ky_kham, f.time_bat_dau_kham, "
+        f"       {so_phut_cho} AS so_phut_cho "
+        f"{frm}{where} "
+        f"ORDER BY f.time_dang_ky_kham DESC, f.so_kham_benh_id "
+        f"OFFSET {offset} LIMIT {page_size}", [])
+
+    return {
+        "items": items,
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+        "total_pages": (total + page_size - 1) // page_size if total else 0,
+        # Ngày thực sự đang lọc (đã resolve) để FE hiển thị đúng trên DatePicker.
+        "ngay": ngay_resolved,
+    }
+
+
 @router.get("/waiting-patients")
 def waiting_patients(
     page: int = Query(1, ge=1, description="Trang hiện tại (1-based)"),
