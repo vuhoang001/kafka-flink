@@ -4,18 +4,26 @@
 CASE xét từ mốc CUỐI ngược lên đầu → dừng ở cột non-null đầu tiên = bước xa nhất.
 `is not null` chạy được cả cột timestamp lẫn varchar nên không cần bọc ts() cho
 các mốc; chỉ WHERE lọc ngày mới cần (dùng silver.ts()).
+
+Group thêm theo `trang_thai_kham_id` (mỗi dòng = 1 cặp trạng thái × bước) và nhận
+bộ lọc `trang_thai` để chỉ tính một trạng thái khám.
 """
 
 from ...common.repository import BaseKcbRepository
 
 
 class PatientFlowStepsRepository(BaseKcbRepository):
-    def patient_flow_steps(self, ngay: str | None):
+    def patient_flow_steps(self, ngay: str | None, trang_thai: int | None = None):
         src = self.silver
-        where = f"WHERE date({src.ts('time_dang_ky_kham')}) = DATE '{ngay}' " if ngay else ""
+        conds = []
+        if ngay:
+            conds.append(f"date({src.ts('time_dang_ky_kham')}) = DATE '{ngay}'")
+        if trang_thai is not None:
+            conds.append(f"trang_thai_kham_id = {int(trang_thai)}")
+        where = ("WHERE " + " AND ".join(conds)) if conds else ""
         return self._q(
             f"WITH buoc AS ("
-            f"    SELECT CASE "
+            f"    SELECT trang_thai_kham_id, CASE "
             f"        WHEN time_hoan_thanh     IS NOT NULL THEN '10. Hoàn thành' "
             f"        WHEN time_xuat_thuoc     IS NOT NULL THEN '9. Xuất thuốc' "
             f"        WHEN time_thanh_toan     IS NOT NULL THEN '8. Thanh toán' "
@@ -29,7 +37,7 @@ class PatientFlowStepsRepository(BaseKcbRepository):
             f"        ELSE '0. Chưa xác định' END AS buoc "
             f"    FROM {src.table('fact_kham_chua_benh')} {where}"
             f") "
-            f"SELECT buoc, count(*) AS so_luot, "
+            f"SELECT trang_thai_kham_id, buoc, count(*) AS so_luot, "
             f"       round(100.0 * count(*) / sum(count(*)) over (), 1) AS ty_le_pct "
-            f"FROM buoc GROUP BY buoc "
-            f"ORDER BY cast(split_part(buoc, '.', 1) AS integer)", [])
+            f"FROM buoc GROUP BY trang_thai_kham_id, buoc "
+            f"ORDER BY trang_thai_kham_id, cast(split_part(buoc, '.', 1) AS integer)", [])

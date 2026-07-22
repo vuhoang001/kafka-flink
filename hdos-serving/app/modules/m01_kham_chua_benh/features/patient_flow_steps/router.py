@@ -15,8 +15,11 @@ get_service = service_provider(PatientFlowStepsRepository, PatientFlowStepsServi
 def patient_flow_steps(
     ngay: str | None = Query(
         None, description="Lọc theo ngày đăng ký khám (YYYY-MM-DD). Bỏ trống = toàn bộ."),
+    trang_thai: int | None = Query(
+        None, ge=1, le=3,
+        description="Lọc trạng thái khám: 1 Đang chờ · 2 Đang khám · 3 Đã khám. Bỏ trống = tất cả."),
     svc: PatientFlowStepsService = Depends(get_service),
 ):
-    """Phân bố lượt khám theo BƯỚC hiện tại của quy trình (mốc time_* xa nhất đã đạt).
-    Trả [{buoc, so_luot, ty_le_pct}] — dùng vẽ pie/donut dòng chảy bệnh nhân."""
-    return svc.patient_flow_steps(ngay)
+    """Phân bố lượt khám theo BƯỚC hiện tại của quy trình (mốc time_* xa nhất đã đạt),
+    nhóm thêm theo trạng thái khám. Trả [{trang_thai_kham_id, buoc, so_luot, ty_le_pct}]."""
+    return svc.patient_flow_steps(ngay, trang_thai)
