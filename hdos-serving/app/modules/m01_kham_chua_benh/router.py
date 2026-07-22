@@ -275,42 +275,51 @@ def visits_by_department(
         f"ORDER BY luot_kham DESC LIMIT {gold.safe_limit(limit, 50)}", [])
 
 
+# Mart SILVER của partner trên Polaris. Cột time_* là VARCHAR ISO-8601 → phải
+# from_iso8601_timestamp trước khi date_diff (KHÁC SILVER_DM đang trỏ
+# iceberg.hdos_silver dùng timestamp thật). Card /clinic-rooms đọc CỐ ĐỊNH nguồn
+# này theo yêu cầu; đổi schema qua env mà không sửa code.
+POLARIS_SILVER = os.environ.get("HDOS_POLARIS_SILVER_SCHEMA", "polaris_silver.hdos_dm")
+
+
 @router.get("/clinic-rooms")
 def clinic_rooms(ngay: str | None = Query(
         None, description="Ngày đăng ký khám YYYY-MM-DD; bỏ trống = toàn bộ")):
-    """Tải theo phòng khám — GOM THEO PHÒNG BAN từ fact_kham_chua_benh.
+    """Tải theo phòng khám — GOM THEO PHÒNG BAN từ polaris_silver.hdos_dm.
 
     Shape giữ nguyên bản cũ (room / wait_minutes / waiting_patients / status) nên
     frontend không phải sửa. Mỗi dòng = MỘT phòng ban (GROUP BY → không còn lặp
-    như bản join sang mart). Số đo tính thẳng từ fact:
+    như bản join sang mart clinic_rooms × visits_by_department). Số đo tính thẳng
+    từ fact:
 
       - wait_minutes     = chờ khám TB (phút) = sum(bắt đầu − đăng ký) / tổng lượt.
                            NULL khi cả phòng chưa có lượt nào vào khám (FE hiện "—").
       - waiting_patients = số bệnh nhân của phòng = count(distinct benh_nhan_ma).
 
-    Nguồn: SILVER_DM (mặc định iceberg.hdos_silver — nơi ingest/simulator ghi vào).
-    `_dm_ts` bọc cột thời gian nên hợp cả timestamp (iceberg) lẫn varchar ISO (mart
-    partner). Bỏ trống `ngay` = tính trên TOÀN BỘ dữ liệu; truyền ngay=YYYY-MM-DD
-    để lọc theo ngày đăng ký khám.
+    Nguồn: POLARIS_SILVER (polaris_silver.hdos_dm — mart partner). Cột time_* là
+    VARCHAR ISO nên bọc from_iso8601_timestamp(nullif(col,'')) trước date_diff
+    (nullif để chuỗi rỗng không làm hàm parse ném lỗi cả câu). Bỏ trống `ngay` =
+    tính trên TOÀN BỘ dữ liệu; truyền ngay=YYYY-MM-DD để lọc theo ngày đăng ký khám.
 
     INNER JOIN dim_phong_ban: lượt có ma_phong_ban không khớp danh mục thì không
     quy được về phòng nào nên bỏ (và giữ `room` luôn khác null cho FE).
     """
+    ts_dk = "from_iso8601_timestamp(nullif(f.time_dang_ky_kham, ''))"
+    ts_bd = "from_iso8601_timestamp(nullif(f.time_bat_dau_kham, ''))"
+
     where = ""
     if ngay:
         d = gold.safe_date(ngay, "ngay")
-        where = f"WHERE {_ngay_dk_dm('f.time_dang_ky_kham')} = DATE '{d}' "
+        where = f"WHERE date({ts_dk}) = DATE '{d}' "
 
-    cho_phut = (
-        f"date_diff('minute', {_dm_ts('f.time_dang_ky_kham')}, "
-        f"{_dm_ts('f.time_bat_dau_kham')})")
+    cho_phut = f"date_diff('minute', {ts_dk}, {ts_bd})"
 
     rows = query_or(
         f"SELECT pb.ten_phong_ban AS room, "
         f"       CAST(round(1.0 * sum({cho_phut}) / count(*)) AS integer) AS wait_minutes, "
         f"       count(DISTINCT f.benh_nhan_ma) AS waiting_patients "
-        f"FROM {SILVER_DM}.fact_kham_chua_benh f "
-        f"JOIN {SILVER_DM}.dim_phong_ban pb ON pb.ma_phong_ban = f.ma_phong_ban "
+        f"FROM {POLARIS_SILVER}.fact_kham_chua_benh f "
+        f"JOIN {POLARIS_SILVER}.dim_phong_ban pb ON pb.ma_phong_ban = f.ma_phong_ban "
         f"{where}"
         f"GROUP BY pb.ma_phong_ban, pb.ten_phong_ban "
         f"ORDER BY count(*) DESC", None)
