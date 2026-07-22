@@ -35,6 +35,8 @@ một folder `features/<ten>/` gồm router/service/repository/schemas, phần d
   **đổi query từ iceberg sang polaris**, thêm nguồn mới, chọn nguồn động, thay engine để test.
 - 📥 **[docs/HUONG-DAN-INGEST.md](docs/HUONG-DAN-INGEST.md)** — ingest dữ liệu vào (raw + silver):
   endpoint, ingest bằng curl / **Excel** / mock, thêm bảng mới, kiểm chứng, reset.
+- 📗 **[docs/BANG-DU-LIEU-INGEST.md](docs/BANG-DU-LIEU-INGEST.md)** — **từ điển dữ liệu**: mỗi
+  dim/fact có trường gì (kiểu, bắt buộc/nullable, ý nghĩa) + payload JSON mẫu để ingest.
 
 ## Chạy
 
