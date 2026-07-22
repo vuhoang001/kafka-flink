@@ -21,6 +21,19 @@ hdos-serving/
         └── m21_multi_hospital/
 ```
 
+## Kiến trúc & tài liệu
+
+Module **m01** đã tách theo **kiến trúc phân lớp (vertical slice)** — mỗi nghiệp vụ
+một folder `features/<ten>/` gồm router/service/repository/schemas, phần dùng chung
+ở `common/`, nguồn dữ liệu ở `app/core/`. Đây là khuôn mẫu để nhân bản cho các module khác.
+
+- 📘 **[docs/HUONG-DAN-NGUOI.md](docs/HUONG-DAN-NGUOI.md)** — cho lập trình viên: kiến trúc,
+  cách chạy, thêm nghiệp vụ end-to-end, đổi nguồn dữ liệu.
+- 🤖 **[docs/HUONG-DAN-AI.md](docs/HUONG-DAN-AI.md)** — spec + template để AI tự sinh nghiệp vụ
+  đúng khuôn (đọc file này trước khi thêm/sửa endpoint m01).
+- 🧑‍🍳 **[docs/CONG-THUC.md](docs/CONG-THUC.md)** — cookbook thực hành: thêm 1 repository/method,
+  **đổi query từ iceberg sang polaris**, thêm nguồn mới, chọn nguồn động, thay engine để test.
+
 ## Chạy
 
 ```bash
