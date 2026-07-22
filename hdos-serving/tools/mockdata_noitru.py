@@ -195,8 +195,11 @@ def gen_fact_giuong_thay_doi(adms: list[dict]) -> list[dict]:
     return rows
 
 
-def gen_snapshot(adms: list[dict], n_beds: int, days: int) -> list[dict]:
-    """Ảnh chụp 1 giường × 1 ngày, SUY RA từ các chặng nằm (công suất nhất quán)."""
+def gen_snapshot(adms: list[dict], n_beds: int, days: int, bed_ward: dict) -> list[dict]:
+    """Ảnh chụp 1 giường × 1 ngày, SUY RA từ các chặng nằm (công suất nhất quán).
+
+    ma_phong_ban = khoa vật lý của GIƯỜNG (bed_ward), luôn có kể cả giường trống.
+    """
     now = datetime.now()
     today = now.date()
     day_list = [today - timedelta(days=lui) for lui in range(days - 1, -1, -1)]
@@ -231,7 +234,7 @@ def gen_snapshot(adms: list[dict], n_beds: int, days: int) -> list[dict]:
                 "snapshot_key": sk,
                 "ngay_key": int(d.strftime("%Y%m%d")),
                 "ma_giuong_benh_key": bed,
-                "ma_phong_ban": None,  # snapshot theo giường; phòng ban lấy từ fact_dieu_tri khi cần
+                "ma_phong_ban": bed_ward.get(bed),   # khoa vật lý của giường
                 "da_su_dung_flag": 1 if hit else 0,
                 "ma_benh_nhan_key": hit[0] if hit else None,
                 "luot_dieu_tri_id": hit[1] if hit else None,
@@ -279,6 +282,8 @@ def main() -> int:
 
     rng = random.Random(args.seed)
     wards = [f"PB{n:03d}" for n in range(1, 14)]   # 13 khoa lâm sàng có giường
+    # Mỗi giường thuộc 1 khoa vật lý (round-robin, xác định) — dùng cho snapshot.
+    bed_ward = {f"G{i:03d}": wards[(i - 1) % len(wards)] for i in range(1, args.beds + 1)}
 
     adms = _plan_admissions(rng, args.admissions, args.beds, args.patients, wards, args.staff)
 
@@ -290,7 +295,7 @@ def main() -> int:
         ("dim_date", gen_dim_date(args.days)),
         ("fact_dieu_tri", gen_fact_dieu_tri(adms)),
         ("fact_giuong_thay_doi", gen_fact_giuong_thay_doi(adms)),
-        ("fact_giuong_hang_ngay_snapshot", gen_snapshot(adms, args.beds, args.days)),
+        ("fact_giuong_hang_ngay_snapshot", gen_snapshot(adms, args.beds, args.days, bed_ward)),
     ]
 
     failed = False
