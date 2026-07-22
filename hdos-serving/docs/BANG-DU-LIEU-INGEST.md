@@ -1,16 +1,23 @@
-# Từ điển dữ liệu ingest — trường của từng bảng & payload mẫu
+# Từ điển dữ liệu ingest — trường của từng bảng, payload & lệnh curl
 
-Mô tả **mỗi dim/fact có trường gì** (kiểu, bắt buộc/nullable, ý nghĩa) và **payload
-JSON mẫu** để `POST /api/v1/ingest/<table>`. Cách ingest chung (endpoint, quy tắc,
-Excel, thêm bảng…) xem [`HUONG-DAN-INGEST.md`](./HUONG-DAN-INGEST.md).
+Mô tả **mỗi dim/fact có trường gì** (kiểu, bắt buộc/nullable, ý nghĩa) và **lệnh
+curl mẫu** để `POST /api/v1/ingest/<table>` vào server `192.168.100.60:8000`.
+Cách ingest chung (endpoint, quy tắc, Excel, thêm bảng…) xem
+[`HUONG-DAN-INGEST.md`](./HUONG-DAN-INGEST.md).
 
 **Ký hiệu:**
 - **Bắt buộc** = phải có key, KHÔNG null (thiếu ⇒ 422).
-- **Tùy chọn / nullable** = gửi `null` được; nếu bỏ hẳn key thì vẫn nên gửi `null`
-  cho rõ (silver lưu NULL). Trường "tùy chọn (silver)" là cột silver có lưu nhưng
-  pydantic không bắt buộc — gửi thì lưu, không gửi thì NULL.
+- **Tùy chọn / nullable** = gửi `null` được (nên gửi key với `null` cho rõ). "Tùy
+  chọn (silver)" = cột silver lưu nếu gửi, không gửi thì NULL.
 - Thời gian: chuỗi **ISO-8601** `"YYYY-MM-DDTHH:MM:SS"`. Boolean: `true/false`
   (chấp cả `1/0`, `"Yes"/"No"`).
+
+**Chung cho mọi lệnh:** server `http://192.168.100.60:8000`, header
+`-H 'Content-Type: application/json'`. Nếu server bật khoá ghi, thêm
+`-H 'X-API-Key: <key>'`. Gán biến cho gọn:
+```bash
+BASE=http://192.168.100.60:8000
+```
 
 ---
 
@@ -26,8 +33,10 @@ Excel, thêm bảng…) xem [`HUONG-DAN-INGEST.md`](./HUONG-DAN-INGEST.md).
 | `loai_phong_ban` | chuỗi | tùy chọn | lam_sang / can_lam_sang / hau_can… |
 | `so_giuong` | int | tùy chọn | Số giường của khoa |
 
-```json
-{"rows":[{"ma_phong_ban":"PB01","ten_phong_ban":"Khoa Nội tổng hợp","loai_phong_ban":"lam_sang","so_giuong":30}]}
+```bash
+curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_phong_ban \
+  -H 'Content-Type: application/json' \
+  -d '{"rows":[{"ma_phong_ban":"PB01","ten_phong_ban":"Khoa Nội tổng hợp","loai_phong_ban":"lam_sang","so_giuong":30}]}'
 ```
 
 ## A2. `dim_benh_nhan` — Bệnh nhân
@@ -43,8 +52,10 @@ Excel, thêm bảng…) xem [`HUONG-DAN-INGEST.md`](./HUONG-DAN-INGEST.md).
 | `so_dien_thoai` | chuỗi | tùy chọn | SĐT |
 | `so_bhyt` | chuỗi | tùy chọn | Số thẻ BHYT (có thể null) |
 
-```json
-{"rows":[{"ma_benh_nhan":"BN001","ten_benh_nhan":"Nguyễn Văn An","gioi_tinh":"Nam","ngay_sinh":"1990-05-12","so_bhyt":"DN4790112345678"}]}
+```bash
+curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_benh_nhan \
+  -H 'Content-Type: application/json' \
+  -d '{"rows":[{"ma_benh_nhan":"BN001","ten_benh_nhan":"Nguyễn Văn An","gioi_tinh":"Nam","ngay_sinh":"1990-05-12","dia_chi":"Hà Nội","so_dien_thoai":"0912345678","so_bhyt":"DN4790112345678"}]}'
 ```
 
 ## A3. `dim_nhan_vien` — Nhân viên / bác sĩ
@@ -58,8 +69,10 @@ Excel, thêm bảng…) xem [`HUONG-DAN-INGEST.md`](./HUONG-DAN-INGEST.md).
 | `khoa` | chuỗi | tùy chọn | Khoa công tác |
 | `gioi_tinh` | chuỗi | tùy chọn | Nam / Nữ |
 
-```json
-{"rows":[{"ma_nhan_vien":"NV001","ten_nhan_vien":"Nguyễn Thành Long","vai_tro":"Bác sĩ","khoa":"Khoa Nội"}]}
+```bash
+curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_nhan_vien \
+  -H 'Content-Type: application/json' \
+  -d '{"rows":[{"ma_nhan_vien":"NV001","ten_nhan_vien":"Nguyễn Thành Long","vai_tro":"Bác sĩ","khoa":"Khoa Nội","gioi_tinh":"Nam"}]}'
 ```
 
 ## A4. `dim_trang_thai_xn` — Trạng thái xét nghiệm (danh mục đóng)
@@ -70,8 +83,16 @@ Excel, thêm bảng…) xem [`HUONG-DAN-INGEST.md`](./HUONG-DAN-INGEST.md).
 | `trang_thai_xn_id` | int | ✅ | Id trạng thái (PK) |
 | `trang_thai_xn_desc` | chuỗi | ✅ | Chờ XN / Đã lấy mẫu / Đang XN / Đã trả KQ / Đã duyệt KQ |
 
-```json
-{"rows":[{"trang_thai_xn_id":1,"trang_thai_xn_desc":"Chờ xét nghiệm"}]}
+```bash
+curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_trang_thai_xn \
+  -H 'Content-Type: application/json' \
+  -d '{"rows":[
+    {"trang_thai_xn_id":1,"trang_thai_xn_desc":"Chờ xét nghiệm"},
+    {"trang_thai_xn_id":2,"trang_thai_xn_desc":"Đã lấy mẫu"},
+    {"trang_thai_xn_id":3,"trang_thai_xn_desc":"Đang xét nghiệm"},
+    {"trang_thai_xn_id":4,"trang_thai_xn_desc":"Đã trả kết quả"},
+    {"trang_thai_xn_id":5,"trang_thai_xn_desc":"Đã duyệt KQ"}
+  ]}'
 ```
 
 ## A5. `dim_tt_thanh_toan` — Trạng thái thanh toán (danh mục đóng)
@@ -82,8 +103,14 @@ Excel, thêm bảng…) xem [`HUONG-DAN-INGEST.md`](./HUONG-DAN-INGEST.md).
 | `ma_tt_thanh_toan` | int | ✅ | Mã trạng thái (PK) |
 | `ma_thanh_toan_decs` | chuỗi | ✅ | Chưa tạm ứng / Đã tạm ứng / Đã thanh toán (tên cột giữ theo spec) |
 
-```json
-{"rows":[{"ma_tt_thanh_toan":1,"ma_thanh_toan_decs":"Chưa tạm ứng"}]}
+```bash
+curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_tt_thanh_toan \
+  -H 'Content-Type: application/json' \
+  -d '{"rows":[
+    {"ma_tt_thanh_toan":1,"ma_thanh_toan_decs":"Chưa tạm ứng"},
+    {"ma_tt_thanh_toan":2,"ma_thanh_toan_decs":"Đã tạm ứng"},
+    {"ma_tt_thanh_toan":3,"ma_thanh_toan_decs":"Đã thanh toán"}
+  ]}'
 ```
 
 ## A6. `dim_trang_thai_kham` — Trạng thái khám (danh mục đóng)
@@ -94,8 +121,14 @@ Excel, thêm bảng…) xem [`HUONG-DAN-INGEST.md`](./HUONG-DAN-INGEST.md).
 | `trang_thai_kham_id` | int | ✅ | Id trạng thái (PK) |
 | `trang_thai_kham_desc` | chuỗi | ✅ | 1 Đang chờ · 2 Đang khám · 3 Đã khám |
 
-```json
-{"rows":[{"trang_thai_kham_id":1,"trang_thai_kham_desc":"Đang chờ"}]}
+```bash
+curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_trang_thai_kham \
+  -H 'Content-Type: application/json' \
+  -d '{"rows":[
+    {"trang_thai_kham_id":1,"trang_thai_kham_desc":"Đang chờ"},
+    {"trang_thai_kham_id":2,"trang_thai_kham_desc":"Đang khám"},
+    {"trang_thai_kham_id":3,"trang_thai_kham_desc":"Đã khám"}
+  ]}'
 ```
 
 ## A7. `fact_kham_chua_benh` — Lượt khám (GRAIN = 1 sổ khám)
@@ -128,17 +161,19 @@ Excel, thêm bảng…) xem [`HUONG-DAN-INGEST.md`](./HUONG-DAN-INGEST.md).
 > 10 cột `time_*` **phải có mặt key** (được phép null): mọi KPI M01 = HIỆU giữa
 > hai mốc, ví dụ `chờ khám = time_bat_dau_kham − time_dang_ky_kham`.
 
-```json
-{"rows":[{
-  "so_kham_benh_id":"SKB0001","benh_nhan_ma":"BN005","benh_nhan_ten":"Hoàng Minh Đức",
-  "ma_nhan_vien":"NV001","ma_phong_ban":"PB06","trang_thai_kham_id":1,
-  "trang_thai_xn_id":null,"ma_tt_thanh_toan":2,"trang_thai_ylenh_thuoc":null,
-  "is_ca_cap_cuu":false,"is_phan_cong_KCB":false,
-  "time_dang_ky_kham":"2026-07-16T10:36:03","time_bat_dau_kham":null,
-  "time_chi_dinh_cls":null,"time_lay_mau":null,"time_chay_may_xn":null,
-  "time_tra_ket_qua_xn":null,"time_ra_ylenh":null,"time_thanh_toan":null,
-  "time_xuat_thuoc":null,"time_hoan_thanh":null
-}]}
+```bash
+curl -X POST http://192.168.100.60:8000/api/v1/ingest/fact_kham_chua_benh \
+  -H 'Content-Type: application/json' \
+  -d '{"rows":[{
+    "so_kham_benh_id":"SKB0001","benh_nhan_ma":"BN005","benh_nhan_ten":"Hoàng Minh Đức",
+    "ma_nhan_vien":"NV001","ma_phong_ban":"PB06","trang_thai_kham_id":1,
+    "trang_thai_xn_id":null,"ma_tt_thanh_toan":2,"trang_thai_ylenh_thuoc":null,
+    "is_ca_cap_cuu":false,"is_phan_cong_KCB":false,
+    "time_dang_ky_kham":"2026-07-16T10:36:03","time_bat_dau_kham":null,
+    "time_chi_dinh_cls":null,"time_lay_mau":null,"time_chay_may_xn":null,
+    "time_tra_ket_qua_xn":null,"time_ra_ylenh":null,"time_thanh_toan":null,
+    "time_xuat_thuoc":null,"time_hoan_thanh":null
+  }]}'
 ```
 
 ---
@@ -154,8 +189,10 @@ Excel, thêm bảng…) xem [`HUONG-DAN-INGEST.md`](./HUONG-DAN-INGEST.md).
 | `ma_buong` | chuỗi | ✅ | Mã buồng, vd P201 |
 | `loai_giuong` | chuỗi | ✅ | Thường / Dịch vụ / Hồi sức |
 
-```json
-{"rows":[{"ma_giuong_benh":"G05","ma_buong":"P201","loai_giuong":"Hồi sức"}]}
+```bash
+curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_giuong_benh \
+  -H 'Content-Type: application/json' \
+  -d '{"rows":[{"ma_giuong_benh":"G05","ma_buong":"P201","loai_giuong":"Hồi sức"}]}'
 ```
 
 ## B2. `dim_date` — Chiều ngày
@@ -170,8 +207,10 @@ Excel, thêm bảng…) xem [`HUONG-DAN-INGEST.md`](./HUONG-DAN-INGEST.md).
 | `is_cuoi_tuan` | bool | ✅ | Cờ cuối tuần |
 | `is_ngay_le` | bool | ✅ | Cờ ngày lễ |
 
-```json
-{"rows":[{"ngay_key":20260721,"ngay_day_du":"2026-07-21","ngay":21,"thang":7,"quy":3,"nam":2026,"thu_trong_tuan":"Thứ Ba","is_cuoi_tuan":false,"is_ngay_le":false}]}
+```bash
+curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_date \
+  -H 'Content-Type: application/json' \
+  -d '{"rows":[{"ngay_key":20260721,"ngay_day_du":"2026-07-21","ngay":21,"thang":7,"quy":3,"nam":2026,"thu_trong_tuan":"Thứ Ba","is_cuoi_tuan":false,"is_ngay_le":false}]}'
 ```
 
 ## B3. `dim_loai_su_kien_giuong` — Loại sự kiện giường
@@ -182,8 +221,14 @@ Excel, thêm bảng…) xem [`HUONG-DAN-INGEST.md`](./HUONG-DAN-INGEST.md).
 | `loai_su_kien_giuong_id` | int | ✅ | Id (PK) |
 | `ten_loai_su_kien_giuong` | chuỗi | ✅ | Gán giường / Đổi giường / Giải phóng |
 
-```json
-{"rows":[{"loai_su_kien_giuong_id":1,"ten_loai_su_kien_giuong":"Gán giường"}]}
+```bash
+curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_loai_su_kien_giuong \
+  -H 'Content-Type: application/json' \
+  -d '{"rows":[
+    {"loai_su_kien_giuong_id":1,"ten_loai_su_kien_giuong":"Gán giường"},
+    {"loai_su_kien_giuong_id":2,"ten_loai_su_kien_giuong":"Đổi giường"},
+    {"loai_su_kien_giuong_id":3,"ten_loai_su_kien_giuong":"Giải phóng"}
+  ]}'
 ```
 
 ## B4. `dim_trang_thai_dt` — Trạng thái điều trị
@@ -194,8 +239,13 @@ Excel, thêm bảng…) xem [`HUONG-DAN-INGEST.md`](./HUONG-DAN-INGEST.md).
 | `trang_thai_dt_id` | int | ✅ | Id (PK), vd 1 Đang điều trị · 0 Đã ra viện |
 | `ten_trang_thai_dt` | chuỗi | ✅ | Mô tả trạng thái |
 
-```json
-{"rows":[{"trang_thai_dt_id":1,"ten_trang_thai_dt":"Đang điều trị"}]}
+```bash
+curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_trang_thai_dt \
+  -H 'Content-Type: application/json' \
+  -d '{"rows":[
+    {"trang_thai_dt_id":1,"ten_trang_thai_dt":"Đang điều trị"},
+    {"trang_thai_dt_id":0,"ten_trang_thai_dt":"Đã ra viện"}
+  ]}'
 ```
 
 ## B5. `fact_dieu_tri` — Lượt điều trị (GRAIN = 1 lần nằm viện)
@@ -213,8 +263,10 @@ Excel, thêm bảng…) xem [`HUONG-DAN-INGEST.md`](./HUONG-DAN-INGEST.md).
 | `time_ra_vien` | datetime | nullable | Null nếu đang điều trị |
 | `so_ngay_dt` | số thực | nullable | Số ngày điều trị |
 
-```json
-{"rows":[{"luot_dieu_tri_id":900001,"ma_benh_nhan":"BN005","ma_phong_ban":"PB02","ma_bac_si_dt":"NV001","ma_giuong_benh":"G05","time_nhap_vien_dt":"2026-07-15T09:30:00","trang_thai":true,"time_ra_vien":null,"so_ngay_dt":null}]}
+```bash
+curl -X POST http://192.168.100.60:8000/api/v1/ingest/fact_dieu_tri \
+  -H 'Content-Type: application/json' \
+  -d '{"rows":[{"luot_dieu_tri_id":900001,"ma_benh_nhan":"BN005","ma_phong_ban":"PB02","ma_bac_si_dt":"NV001","ma_giuong_benh":"G05","time_nhap_vien_dt":"2026-07-15T09:30:00","trang_thai":true,"time_ra_vien":null,"so_ngay_dt":null}]}'
 ```
 
 ## B6. `fact_giuong_thay_doi` — Sự kiện giường (GRAIN = 1 gán/đổi/giải phóng)
@@ -233,8 +285,10 @@ Excel, thêm bảng…) xem [`HUONG-DAN-INGEST.md`](./HUONG-DAN-INGEST.md).
 | `so_ngay_dt` | số thực | nullable | Số ngày-giường của lượt nằm |
 | `reason` | chuỗi | nullable | Lý do đổi/giải phóng |
 
-```json
-{"rows":[{"thay_doi_giuong_id":770001,"luot_dieu_tri_id":900001,"ma_benh_nhan":"BN005","loai_su_kien_giuong_id":2,"ma_phong_ban":"PB02","ma_giuong_benh":"G05","time_bat_dau_nam":"2026-07-15T09:30:00","time_ket_thuc_nam":"2026-07-18T08:00:00","so_ngay_dt":2.94,"reason":"Chuyển khoa Hồi sức"}]}
+```bash
+curl -X POST http://192.168.100.60:8000/api/v1/ingest/fact_giuong_thay_doi \
+  -H 'Content-Type: application/json' \
+  -d '{"rows":[{"thay_doi_giuong_id":770001,"luot_dieu_tri_id":900001,"ma_benh_nhan":"BN005","loai_su_kien_giuong_id":2,"ma_phong_ban":"PB02","ma_giuong_benh":"G05","time_bat_dau_nam":"2026-07-15T09:30:00","time_ket_thuc_nam":"2026-07-18T08:00:00","so_ngay_dt":2.94,"reason":"Chuyển khoa Hồi sức"}]}'
 ```
 
 ## B7. `fact_giuong_hang_ngay_snapshot` — Ảnh chụp giường/ngày (GRAIN = 1 giường × 1 ngày)
@@ -251,18 +305,24 @@ Excel, thêm bảng…) xem [`HUONG-DAN-INGEST.md`](./HUONG-DAN-INGEST.md).
 | `luot_dieu_tri_id` | bigint | nullable | Null nếu giường trống |
 | `so_gio_su_dung` | số thực | ✅ | Số giờ giường bị chiếm trong ngày (0–24) |
 
-```json
-{"rows":[{"snapshot_key":5500123,"ngay_key":20260716,"ma_giuong_benh_key":"G05","ma_phong_ban":"PB02","da_su_dung_flag":true,"ma_benh_nhan_key":"BN005","luot_dieu_tri_id":900001,"so_gio_su_dung":24.0}]}
+```bash
+curl -X POST http://192.168.100.60:8000/api/v1/ingest/fact_giuong_hang_ngay_snapshot \
+  -H 'Content-Type: application/json' \
+  -d '{"rows":[{"snapshot_key":5500123,"ngay_key":20260716,"ma_giuong_benh_key":"G05","ma_phong_ban":"PB02","da_su_dung_flag":true,"ma_benh_nhan_key":"BN005","luot_dieu_tri_id":900001,"so_gio_su_dung":24.0}]}'
 ```
 
 ---
 
 # Ingest cả bộ
 
-- **Thứ tự:** gửi **dim trước, fact sau** (khoá ngoại). Ví dụ khám chữa bệnh:
-  6 dim → `fact_kham_chua_benh`; nội trú: 4 dim → `fact_dieu_tri` →
-  `fact_giuong_thay_doi` → `fact_giuong_hang_ngay_snapshot`.
+- **Thứ tự:** gửi **dim trước, fact sau** (khoá ngoại). Khám chữa bệnh: 6 dim →
+  `fact_kham_chua_benh`; nội trú: 4 dim → `fact_dieu_tri` → `fact_giuong_thay_doi`
+  → `fact_giuong_hang_ngay_snapshot`.
 - **Nhiều dòng:** để nhiều object trong mảng `rows` (tối đa 50.000/lô).
+- **Xem danh mục + trường bắt buộc realtime:**
+  ```bash
+  curl -s http://192.168.100.60:8000/api/v1/ingest/tables | jq .
+  ```
 - **Ingest cả file Excel** (mỗi sheet = 1 bảng, tự sắp thứ tự): xem
   [`HUONG-DAN-INGEST.md` §5](./HUONG-DAN-INGEST.md).
 - **Kiểm chứng:** `SELECT count(*) FROM iceberg.hdos_silver.<table>` trên Trino.
