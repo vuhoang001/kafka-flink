@@ -11,7 +11,9 @@ router = APIRouter()
 get_service = service_provider(SilverKpisRepository, SilverKpisService)
 
 
-@router.get("/silver/kpis", response_model=list[schemas.KpiCard])
+# exclude_none: bỏ key `unit` khi null để khớp shape cũ (FE unit optional-string,
+# không nhận null). Xem chú thích ở features/kpis/router.py.
+@router.get("/silver/kpis", response_model=list[schemas.KpiCard], response_model_exclude_none=True)
 def silver_kpis(
     ngay: str | None = Query(None, description="Ngày YYYY-MM-DD; bỏ trống = ngày mới nhất"),
     svc: SilverKpisService = Depends(get_service),
