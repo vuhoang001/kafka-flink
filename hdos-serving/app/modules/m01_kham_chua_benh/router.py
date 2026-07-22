@@ -276,28 +276,44 @@ def visits_by_department(
 
 
 @router.get("/clinic-rooms")
-def clinic_rooms(ngay: str | None = Query(None, description="Ngày YYYY-MM-DD; bỏ trống = ngày mới nhất")):
-    """Tải theo phòng khám — shape cũ: room / wait_minutes / waiting_patients / status.
+def clinic_rooms(ngay: str | None = Query(
+        None, description="Ngày đăng ký khám YYYY-MM-DD; bỏ trống = toàn bộ")):
+    """Tải theo phòng khám — GOM THEO PHÒNG BAN từ fact_kham_chua_benh.
 
-    `clinic_rooms` chỉ là danh mục (27 phòng, không có số đo) nên phải LEFT JOIN
-    sang `visits_by_department` mới ra tải thực tế. LEFT JOIN để phòng không phát
-    sinh lượt khám nào vẫn hiện với 0 thay vì biến mất — phòng vắng cũng là tin.
+    Shape giữ nguyên bản cũ (room / wait_minutes / waiting_patients / status) nên
+    frontend không phải sửa. Mỗi dòng = MỘT phòng ban (GROUP BY → không còn lặp
+    như bản join sang mart). Số đo tính thẳng từ fact:
 
-    `waiting_patients` bản cũ là số BN ĐANG ĐỢI tại thời điểm xem; mart chốt theo
-    ngày nên ở đây là TỔNG LƯỢT KHÁM cả ngày của phòng đó.
+      - wait_minutes     = chờ khám TB (phút) = sum(bắt đầu − đăng ký) / tổng lượt.
+                           NULL khi cả phòng chưa có lượt nào vào khám (FE hiện "—").
+      - waiting_patients = số bệnh nhân của phòng = count(distinct benh_nhan_ma).
+
+    Nguồn: SILVER_DM (mặc định iceberg.hdos_silver — nơi ingest/simulator ghi vào).
+    `_dm_ts` bọc cột thời gian nên hợp cả timestamp (iceberg) lẫn varchar ISO (mart
+    partner). Bỏ trống `ngay` = tính trên TOÀN BỘ dữ liệu; truyền ngay=YYYY-MM-DD
+    để lọc theo ngày đăng ký khám.
+
+    INNER JOIN dim_phong_ban: lượt có ma_phong_ban không khớp danh mục thì không
+    quy được về phòng nào nên bỏ (và giữ `room` luôn khác null cho FE).
     """
-    ngay_sql = (f"DATE '{gold.safe_date(ngay, 'ngay')}'" if ngay
-                else _ngay_moi_nhat("visits_by_department"))
+    where = ""
+    if ngay:
+        d = gold.safe_date(ngay, "ngay")
+        where = f"WHERE {_ngay_dk_dm('f.time_dang_ky_kham')} = DATE '{d}' "
+
+    cho_phut = (
+        f"date_diff('minute', {_dm_ts('f.time_dang_ky_kham')}, "
+        f"{_dm_ts('f.time_bat_dau_kham')})")
+
     rows = query_or(
-        f"SELECT r.ten_phong_ban AS room, "
-        f"       CAST(v.cho_tb_phut AS integer) AS wait_minutes, "
-        f"       coalesce(v.luot_kham, 0)       AS waiting_patients, "
-        f"       r.ma_phong_ban, r.loai_phong_ban, r.so_giuong, "
-        f"       coalesce(v.cap_cuu, 0)         AS cap_cuu "
-        f"FROM {DM}.clinic_rooms r "
-        f"LEFT JOIN {DM}.visits_by_department v "
-        f"       ON v.ma_phong_ban = r.ma_phong_ban AND v.ngay = {ngay_sql} "
-        f"ORDER BY coalesce(v.luot_kham, 0) DESC", None)
+        f"SELECT pb.ten_phong_ban AS room, "
+        f"       CAST(round(1.0 * sum({cho_phut}) / count(*)) AS integer) AS wait_minutes, "
+        f"       count(DISTINCT f.benh_nhan_ma) AS waiting_patients "
+        f"FROM {SILVER_DM}.fact_kham_chua_benh f "
+        f"JOIN {SILVER_DM}.dim_phong_ban pb ON pb.ma_phong_ban = f.ma_phong_ban "
+        f"{where}"
+        f"GROUP BY pb.ma_phong_ban, pb.ten_phong_ban "
+        f"ORDER BY count(*) DESC", None)
     if rows is None:
         return data.CLINIC_ROOMS
 
