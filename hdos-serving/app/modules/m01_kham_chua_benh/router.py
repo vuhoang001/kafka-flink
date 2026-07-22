@@ -633,9 +633,11 @@ def emergency_visits(
         f"{_dm_ts('f.time_bat_dau_kham')})")
 
     offset = (page - 1) * page_size
+    # Alias benh_nhan_ma/ten -> ma_benh_nhan/ten_benh_nhan để KHỚP contract chung
+    # với /patients-in-exam (FE dùng chung patientInExamResponseSchema).
     items = query_or(
         f"SELECT f.so_kham_benh_id, "
-        f"       f.benh_nhan_ma, f.benh_nhan_ten, "
+        f"       f.benh_nhan_ma AS ma_benh_nhan, f.benh_nhan_ten AS ten_benh_nhan, "
         f"       f.trang_thai_kham_id, tt.trang_thai_kham_desc, "
         f"       pb.ten_phong_ban, f.time_dang_ky_kham, f.time_bat_dau_kham, "
         f"       {so_phut_cho} AS so_phut_cho "
