@@ -1,0 +1,74 @@
+"""Khai báo các NGUỒN DỮ LIỆU (data source) dưới dạng object đổi được.
+
+Trước đây tên schema (`iceberg.hdos_silver`, `polaris_silver.hdos_dm`, …) và cách
+xử lý cột thời gian nằm rải rác trong router. Gom về đây thành `Source` để:
+  - đọc phát hiểu nguồn nào là gì,
+  - đổi nguồn qua ENV mà không sửa SQL,
+  - repository nhận Source qua tham số → thay nguồn/không cần Trino khi test.
+
+Một `Source` = tên schema đủ (catalog.namespace) + kiểu cột thời gian:
+  time_is_varchar=True  → cột time_* là VARCHAR ISO-8601 ("2026-07-20T09:17:04"),
+                          phải from_iso8601_timestamp trước date()/date_diff().
+  time_is_varchar=False → timestamp thật (iceberg) → dùng thẳng.
+"""
+
+import os
+from dataclasses import dataclass
+
+from app.shared import gold
+
+
+@dataclass(frozen=True)
+class Source:
+    schema: str
+    time_is_varchar: bool = False
+
+    def table(self, name: str) -> str:
+        """Tên bảng đủ: '<schema>.<name>'."""
+        return f"{self.schema}.{name}"
+
+    def ts(self, col: str) -> str:
+        """Biểu thức timestamp từ một cột time_*.
+
+        Nguồn varchar → from_iso8601_timestamp(nullif(col, '')): nullif để chuỗi
+        rỗng thành NULL thay vì làm hàm parse ném lỗi cả câu. Nguồn timestamp →
+        trả nguyên cột.
+        """
+        return f"from_iso8601_timestamp(nullif({col}, ''))" if self.time_is_varchar else col
+
+
+@dataclass(frozen=True)
+class KcbSources:
+    """Bộ nguồn cho module Khám chữa bệnh (m01). Đổi từng nguồn độc lập."""
+
+    silver: Source          # silver luồng ingest (iceberg) — timestamp thật
+    silver_dm: Source       # nguồn cho các drawer phân trang (đổi qua ENV)
+    polaris_silver: Source  # mart SILVER partner — cột thời gian varchar
+    dm: Source              # data mart đã tổng hợp (polaris.hdos_dm)
+
+
+def _flag(name: str) -> bool:
+    return os.environ.get(name, "0") == "1"
+
+
+def default_kcb_sources() -> KcbSources:
+    """Dựng bộ nguồn m01 từ ENV (mặc định giữ đúng cấu hình cũ của router)."""
+    silver = Source("iceberg.hdos_silver", time_is_varchar=False)
+    return KcbSources(
+        silver=silver,
+        # Mặc định cắm vào iceberg.hdos_silver (dữ liệu ingest mới nhất). Muốn quay
+        # về mart partner: HDOS_SILVER_DM_SCHEMA=polaris_silver.hdos_dm +
+        # HDOS_SILVER_DM_TIME_VARCHAR=1.
+        silver_dm=Source(
+            os.environ.get("HDOS_SILVER_DM_SCHEMA", silver.schema),
+            time_is_varchar=_flag("HDOS_SILVER_DM_TIME_VARCHAR"),
+        ),
+        # /clinic-rooms đọc cố định mart partner (cột thời gian varchar).
+        polaris_silver=Source(
+            os.environ.get("HDOS_POLARIS_SILVER_SCHEMA", "polaris_silver.hdos_dm"),
+            time_is_varchar=True,
+        ),
+        # Mart đã tổng hợp: ngay là DATE, cho_tb_phut precomputed — các endpoint DM
+        # tự viết from_iso8601_timestamp cho cột time_* nên cờ ở đây không dùng tới.
+        dm=Source(gold.DM, time_is_varchar=True),
+    )
