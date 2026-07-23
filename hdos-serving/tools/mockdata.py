@@ -52,11 +52,12 @@ TRANG_THAI_XN = [
     "Đang xét nghiệm",
     "Đã trả kết quả",
     "Đã duyệt KQ",
+    "Đã đăng ký khám",
 ]
 
 TT_THANH_TOAN = ["Chưa tạm ứng", "Đã tạm ứng", "Đã thanh toán"]
 
-TRANG_THAI_KHAM = ["Đang chờ", "Đang khám", "Đã khám"]
+TRANG_THAI_KHAM = ["Đang chờ", "Đang khám", "Đã khám xong"]
 
 # ── Nguyên liệu sinh dữ liệu thực thể ────────────────────────────────────────
 
@@ -337,7 +338,7 @@ def _visit_row(rng: random.Random, dang_ky, bay_gio, pool, phong_kham, ma_cap_cu
         tt_kham = 1                                       # Đang chờ
 
     if not has_cls or not times["time_chi_dinh_cls"]:
-        tt_xn = None                                      # không chỉ định CLS
+        tt_xn = 6                                         # Đã đăng ký khám, chưa chỉ định CLS
     elif times["time_tra_ket_qua_xn"] and times["time_ra_ylenh"]:
         tt_xn = 5                                         # Đã duyệt KQ
     elif times["time_tra_ket_qua_xn"]:
