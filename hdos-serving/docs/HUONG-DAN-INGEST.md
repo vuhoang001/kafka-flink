@@ -216,6 +216,25 @@ Xong 2 bước là **KHÔNG cần sửa gì thêm** — endpoint `/api/v1/ingest
 tự có, `/api/v1/ingest/tables` tự liệt kê. **Rebuild container** (`make hdos-up`)
 để server nạp bảng mới.
 
+### B3 (chỉ khi THÊM CỘT vào bảng ĐÃ CÓ dữ liệu)
+
+Không cần làm gì thêm: `_evolve_schema` (`ingest/silver.py`) so `TABLE_SPECS` với
+schema thật của bảng Iceberg ở mỗi lần ingest, thiếu cột nào thì `ALTER` bổ sung
+trong lần POST đầu tiên sau khi rebuild. Iceberg thêm cột là thao tác metadata —
+không viết lại file cũ, dòng cũ đọc ra `NULL`.
+
+> Trước khi có bước này, cột mới khai trong `TABLE_SPECS` mà bảng chưa có sẽ bị
+> **bỏ qua lặng lẽ** (`_build_arrow` lặp theo schema thật của bảng): ingest vẫn
+> báo `silver: ok`, Trino vẫn không thấy cột. Nếu tự tiến hoá thất bại, response
+> `silver.status = "error"` kèm sẵn câu `ALTER TABLE ... ADD COLUMN ...` để chạy
+> tay trên Trino.
+
+Chỉ THÊM cột là tự động. **Đổi kiểu** hay **xoá cột** phải làm tay và cân nhắc —
+cả hai đều có thể làm hỏng query đang chạy.
+
+Cột thêm sau nên khai **tuỳ chọn** (`| None = None`) trong pydantic model, nếu
+không mọi bên gửi chưa cập nhật sẽ 422 ngay lần bắn kế tiếp.
+
 ---
 
 ## 8. Kiểm chứng dữ liệu

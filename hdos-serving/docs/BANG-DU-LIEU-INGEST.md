@@ -147,6 +147,7 @@ curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_trang_thai_kham \
 | `trang_thai_ylenh_thuoc` | chuỗi | nullable | Trạng thái y lệnh thuốc (số thì ép sang chuỗi) |
 | `is_ca_cap_cuu` | bool | ✅ | Ca cấp cứu? |
 | `is_phan_cong_KCB` | bool | ✅ | Đã phân công KCB? (giữ hoa `KCB` theo spec) |
+| `trang_thai_nhap_vien` | bool | tuỳ chọn | Lượt khám có dẫn tới nhập viện nội trú? (Yes/No) |
 | `time_dang_ky_kham` | datetime | ✅ | Mốc đăng ký (luôn có) |
 | `time_bat_dau_kham` | datetime | nullable | Bắt đầu khám |
 | `time_chi_dinh_cls` | datetime | nullable | Chỉ định CLS |
@@ -160,6 +161,12 @@ curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_trang_thai_kham \
 
 > 10 cột `time_*` **phải có mặt key** (được phép null): mọi KPI M01 = HIỆU giữa
 > hai mốc, ví dụ `chờ khám = time_bat_dau_kham − time_dang_ky_kham`.
+>
+> `trang_thai_nhap_vien` là cột **thêm sau**, nên đang để tuỳ chọn (thiếu key ⇒
+> NULL, không reject) để payload cũ không gãy. Khi bên gửi đã bắn ổn định thì
+> siết lại thành bắt buộc-có-key trong `ingest/schemas.py`. Các dòng ingest TRƯỚC
+> khi có cột này sẽ mang NULL vĩnh viễn — raw của chúng cũng không chứa trường đó
+> nên replay lại cũng không dựng ra được giá trị.
 
 ```bash
 curl -X POST http://192.168.100.60:8000/api/v1/ingest/fact_kham_chua_benh \

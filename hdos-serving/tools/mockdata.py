@@ -377,6 +377,11 @@ def _visit_row(rng: random.Random, dang_ky, bay_gio, pool, phong_kham, ma_cap_cu
         "trang_thai_ylenh_thuoc": tt_thuoc,
         "is_ca_cap_cuu": cap_cuu,
         "is_phan_cong_KCB": co_bs,
+        # Suy từ timeline như các trạng thái khác: chỉ lượt đã HOÀN THÀNH mới kết
+        # luận được có nhập viện hay không — đang chờ khám thì chưa ai quyết định.
+        # Ca cấp cứu nhập viện nhiều hơn hẳn khám thường.
+        "trang_thai_nhap_vien": bool(times["time_hoan_thanh"])
+                                and rng.random() < (0.35 if cap_cuu else 0.06),
         **times,
     }
 

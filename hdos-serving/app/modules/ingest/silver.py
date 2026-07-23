@@ -186,6 +186,7 @@ TABLE_SPECS = {
             ("trang_thai_ylenh_thuoc", pa.string(), _str),
             ("is_ca_cap_cuu", pa.bool_(), _bool),
             ("is_phan_cong_KCB", pa.bool_(), _bool),
+            ("trang_thai_nhap_vien", pa.bool_(), _bool),   # có dẫn tới nhập viện?
             ("time_dang_ky_kham", pa.timestamp("us"), _ts),
             ("time_bat_dau_kham", pa.timestamp("us"), _ts),
             ("time_chi_dinh_cls", pa.timestamp("us"), _ts),
@@ -280,8 +281,59 @@ TABLE_SPECS = {
 }
 
 
+# pyarrow → tên kiểu Trino, chỉ dùng để in câu ALTER gợi ý khi tự tiến hoá thất bại.
+_TRINO_TYPE = {
+    "string": "varchar", "bool": "boolean", "int32": "integer", "int64": "bigint",
+    "double": "double", "date32[day]": "date", "timestamp[us]": "timestamp(6)",
+}
+
+
+def _target_schema(spec) -> "pa.Schema":
+    """Schema MÀ TA MUỐN bảng có, dựng từ TABLE_SPECS + cột _meta."""
+    return pa.schema([pa.field(n, t, nullable=True) for n, t, _ in spec["cols"] + _META])
+
+
+def _evolve_schema(catalog, ident, tbl, spec):
+    """Thêm vào bảng Iceberg những cột đã khai trong TABLE_SPECS mà bảng chưa có.
+
+    BẮT BUỘC PHẢI CÓ, không phải tiện ích: `_build_arrow` lặp theo schema THẬT của
+    bảng, nên một cột mới thêm vào TABLE_SPECS mà bảng chưa có sẽ bị BỎ QUA LẶNG
+    LẼ — ingest vẫn trả `silver: ok`, Trino vẫn không thấy cột, và không có lỗi
+    nào để lần ra. `_ensure_table` chỉ tạo bảng lúc chưa tồn tại nên nó không cứu
+    được trường hợp này.
+
+    Iceberg thêm cột là thao tác METADATA: không viết lại file dữ liệu cũ, các
+    dòng cũ đọc ra NULL cho cột mới. Chỉ THÊM — không đổi kiểu, không xoá cột,
+    những việc đó phải làm tay và có cân nhắc.
+    """
+    have = {f.name for f in tbl.schema().fields}
+    missing = [(n, t) for n, t, _ in spec["cols"] + _META if n not in have]
+    if not missing:
+        return tbl
+
+    print(f"[ingest] {ident[1]}: thêm cột {[n for n, _ in missing]} vào schema Iceberg")
+    try:
+        with tbl.update_schema() as update:
+            # union_by_name: chỉ bổ sung cột thiếu, không đụng cột đang có.
+            update.union_by_name(_target_schema(spec))
+    except Exception as e:
+        ddl = ", ".join(
+            f"ADD COLUMN {n} {_TRINO_TYPE.get(str(t), str(t))}" for n, t in missing
+        )
+        raise RuntimeError(
+            f"Không tự thêm được cột {[n for n, _ in missing]} vào "
+            f"iceberg.{NAMESPACE}.{ident[1]} ({e}). Chạy tay trên Trino rồi ingest lại: "
+            f"ALTER TABLE iceberg.{NAMESPACE}.{ident[1]} {ddl};"
+        ) from e
+
+    # Load lại để chắc chắn cầm metadata sau commit, không dựa vào việc
+    # update_schema() có sửa `tbl` tại chỗ hay không.
+    return catalog.load_table(ident)
+
+
 def _ensure_table(catalog, table, spec):
-    """Load bảng, chưa có thì tạo tại LOCATION bucket HDOS. Trả về Table."""
+    """Load bảng (tiến hoá schema nếu TABLE_SPECS có cột mới), chưa có thì tạo tại
+    LOCATION bucket HDOS. Trả về Table."""
     from pyiceberg.exceptions import NamespaceAlreadyExistsError, NoSuchTableError
 
     try:
@@ -291,14 +343,12 @@ def _ensure_table(catalog, table, spec):
 
     ident = (NAMESPACE, table)
     try:
-        return catalog.load_table(ident)
+        tbl = catalog.load_table(ident)
     except NoSuchTableError:
-        schema = pa.schema(
-            [pa.field(n, t, nullable=True) for n, t, _ in spec["cols"] + _META]
-        )
         return catalog.create_table(
-            ident, schema=schema, location=f"s3://{BUCKET}/{NAMESPACE}/{table}"
+            ident, schema=_target_schema(spec), location=f"s3://{BUCKET}/{NAMESPACE}/{table}"
         )
+    return _evolve_schema(catalog, ident, tbl, spec)
 
 
 def _build_arrow(tbl, spec, rows, meta):

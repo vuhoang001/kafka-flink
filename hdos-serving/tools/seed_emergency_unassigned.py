@@ -77,6 +77,7 @@ def gen_rows(count: int, seed: int, prefix: str) -> list[dict]:
             "trang_thai_kham_id": 1,       # Đang chờ (chưa vào khám)
             "is_ca_cap_cuu": True,
             "is_phan_cong_KCB": False,
+            "trang_thai_nhap_vien": False,  # chưa khám thì chưa thể có chỉ định nhập viện
             "time_dang_ky_kham": _iso(dang_ky),
         })
         rows.append(row)

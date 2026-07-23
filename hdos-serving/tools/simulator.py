@@ -181,6 +181,7 @@ def _register() -> None:
         "trang_thai_kham_id": 1,
         "is_ca_cap_cuu": random.random() < EMERGENCY_PROB,
         "is_phan_cong_KCB": True,
+        "trang_thai_nhap_vien": False,   # mới đăng ký, chưa khám xong → chưa quyết
         "time_dang_ky_kham": _now_iso(random.randint(1, MAX_BACKDATE_MIN)),
     })
     if _post("fact_kham_chua_benh", [v]):
@@ -199,6 +200,8 @@ def _advance() -> None:
     else:
         v["trang_thai_kham_id"] = 3
         v["time_hoan_thanh"] = _now_iso()
+        # Khám xong mới chốt được có nhập viện hay không; ca cấp cứu vào nhiều hơn.
+        v["trang_thai_nhap_vien"] = random.random() < (0.35 if v["is_ca_cap_cuu"] else 0.06)
         _active.remove(v)
         label = "Đã khám (xong, rời hàng đợi)"
     if _post("fact_kham_chua_benh", [v]):

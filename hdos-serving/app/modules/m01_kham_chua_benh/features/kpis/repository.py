@@ -16,7 +16,7 @@ class KpisRepository(BaseKcbRepository):
         return self._q(
             f"SELECT sum(date_diff('minute', time_dang_ky_kham, time_bat_dau_kham)) AS tong_cho, "
             f"       count(*) AS tong_luot "
-            f"FROM {self._fact()} WHERE date(time_dang_ky_kham) = current_date", None)
+            f"FROM {self._fact()} WHERE date(time_dang_ky_kham) = current_date and trang_thai_kham_id = 1", None)
 
     def count_emergency_today(self):
         return self._q(

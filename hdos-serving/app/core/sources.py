@@ -72,3 +72,25 @@ def default_kcb_sources() -> KcbSources:
         # tự viết from_iso8601_timestamp cho cột time_* nên cờ ở đây không dùng tới.
         dm=Source(gold.DM, time_is_varchar=True),
     )
+
+
+@dataclass(frozen=True)
+class NoiTruSources:
+    """Bộ nguồn cho module Giường bệnh & Nội trú (m02).
+
+    Khác m01 ở CHỖ ĐỌC: m01 sống trên luồng ingest của ta (silver/hdos_dm), còn
+    m02 sống trên WAREHOUSE HIS của partner (`hdos_dw`: fact_bed_stay,
+    dim_department, mart_inpatient_los) — đó mới là nơi có giường và đợt điều trị.
+    """
+
+    gold: Source  # warehouse HIS partner — ngayvao/ngayra là timestamp thật
+    dm: Source    # data mart luồng ingest (dự phòng cho các nghiệp vụ lai)
+
+
+def default_noi_tru_sources() -> NoiTruSources:
+    """Dựng bộ nguồn m02 từ ENV. Cùng 2 biến env với `app.shared.gold` nên đổi
+    catalog/schema một chỗ là cả dashboard lẫn m02 đi theo."""
+    return NoiTruSources(
+        gold=Source(gold.GOLD, time_is_varchar=False),
+        dm=Source(gold.DM, time_is_varchar=True),
+    )

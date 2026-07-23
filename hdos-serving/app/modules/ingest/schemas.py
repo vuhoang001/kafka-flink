@@ -82,6 +82,15 @@ class FactKhamChuaBenh(RawDim):
     is_ca_cap_cuu: bool | int
     is_phan_cong_KCB: bool | int          # giữ nguyên cách viết hoa theo spec partner
 
+    # Lượt khám này có dẫn tới nhập viện nội trú không (Yes/No). Cầu nối M01 → M02.
+    #
+    # KHAI OPTIONAL (`= None`) CÓ CHỦ Ý, khác 2 cờ ở trên: đây là cột THÊM SAU khi
+    # bên gửi đã tích hợp xong. Bỏ default đi là mọi payload cũ — partner chưa kịp
+    # cập nhật, `tools/mockdata.py`, file Excel seed cũ — lập tức 422 và ingest
+    # đứng hẳn. Khi bên gửi đã bắn ổn định trường này, siết lại thành
+    # `bool | int | None` (bỏ `= None`) để bắt lỗi thiếu key như các cột khác.
+    trang_thai_nhap_vien: bool | int | None = None
+
     # Mốc thời gian ISO-8601. Chỉ time_dang_ky_kham là luôn có — đã vào sổ khám
     # thì chắc chắn đã đăng ký; các mốc sau null khi lượt khám chưa đi tới đó.
     time_dang_ky_kham: str
