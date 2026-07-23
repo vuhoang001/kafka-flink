@@ -31,9 +31,6 @@ class VisitByDepartment(ApiModel):
     phan_bhyt: float | None = None
     ma_phong_ban: str | None = None
     cho_tb_phut: int | None = None
-    # Chỉ nhánh SILVER trả 2 cột dưới (mart DM không có) → endpoint DM để null.
-    dang_cho: int | None = None       # số lượt chưa được gọi vào khám
-    cho_max_phut: int | None = None   # chờ lâu nhất trong khoa
     cap_cuu: int | None = None
     ngay: str | None = None
 

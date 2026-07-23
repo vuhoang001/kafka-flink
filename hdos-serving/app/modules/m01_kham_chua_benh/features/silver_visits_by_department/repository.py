@@ -19,17 +19,15 @@ class SilverVisitsByDepartmentRepository(BaseKcbRepository):
         cho = ("date_diff('minute', f.time_dang_ky_kham, "
                "COALESCE(f.time_bat_dau_kham, current_timestamp))")
         return self._q(
-            f"SELECT p.ten_phong_ban              AS departmentname, "
-            f"       count(*)                     AS so_chi_dinh, "
-            f"       f.ma_phong_ban, "
+            f"SELECT f.ma_phong_ban, "
+            f"       p.ten_phong_ban, "
+            f"       count(*)                              AS so_luot, "
             f"       count_if(f.time_bat_dau_kham IS NULL) AS dang_cho, "
             f"       CAST(round(avg({cho})) AS integer)    AS cho_tb_phut, "
-            f"       CAST(max({cho}) AS integer)           AS cho_max_phut, "
-            f"       count_if(f.is_ca_cap_cuu)    AS cap_cuu, "
-            f"       date(f.time_dang_ky_kham)    AS ngay "
+            f"       CAST(max({cho}) AS integer)           AS cho_max_phut "
             f"FROM {self.silver.table('fact_kham_chua_benh')} f "
             f"LEFT JOIN {self.silver.table('dim_phong_ban')} p "
             f"       ON p.ma_phong_ban = f.ma_phong_ban "
             f"WHERE date(f.time_dang_ky_kham) = {ngay_sql} "
-            f"GROUP BY f.ma_phong_ban, p.ten_phong_ban, date(f.time_dang_ky_kham) "
+            f"GROUP BY f.ma_phong_ban, p.ten_phong_ban "
             f"ORDER BY cho_tb_phut DESC LIMIT {limit}", [])
