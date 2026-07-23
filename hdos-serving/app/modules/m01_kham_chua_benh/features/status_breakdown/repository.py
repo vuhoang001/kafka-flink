@@ -3,8 +3,11 @@ rồi UNION ALL thành một danh sách phẳng (mỗi dòng = 1 cột của bar
 
 Ba nhóm:
   * "Trạng thái khám"  — join dim_trang_thai_kham (Đang chờ / Đang khám / Đã khám xong)
-  * "Xét nghiệm"       — join dim_trang_thai_xn (6 trạng thái, kể cả Đã đăng ký khám)
-  * "Cột mốc"          — 2 chỉ số đơn: Nhập viện, Đã thanh toán
+  * "Xét nghiệm"       — join dim_trang_thai_xn (5 trạng thái)
+  * "Cột mốc"          — 3 chỉ số đơn: Đã đăng ký khám, Nhập viện, Thanh toán
+
+"Đã đăng ký khám" = TỔNG lượt khám của ngày (mọi lượt đều đã qua bước đăng ký),
+nên nó không phải một trạng thái trong dim mà là một cột mốc tính thẳng từ fact.
 
 Hai điểm khác cách viết thẳng từ fact:
   * DIM đứng bên TRÁI (`dim LEFT JOIN fact`) nên trạng thái KHÔNG có lượt nào vẫn
@@ -46,23 +49,30 @@ class StatusBreakdownRepository(BaseKcbRepository):
             f"           ON f.trang_thai_xn_id = d.trang_thai_xn_id AND {cung_ngay} "
             f"    GROUP BY d.trang_thai_xn_id, d.trang_thai_xn_desc"
             f"), "
+            f"dang_ky_kham AS ("
+            f"    SELECT 'Cột mốc' AS nhom, 'Đã đăng ký khám' AS status, "
+            f"           count(f.so_kham_benh_id) AS total, 1 AS thu_tu "
+            f"    FROM {fact} f "
+            f"    WHERE {cung_ngay}"
+            f"), "
             f"nhap_vien AS ("
             f"    SELECT 'Cột mốc' AS nhom, 'Nhập viện' AS status, "
-            f"           count(f.so_kham_benh_id) AS total, 1 AS thu_tu "
+            f"           count(f.so_kham_benh_id) AS total, 2 AS thu_tu "
             f"    FROM {fact} f "
             f"    JOIN {dim_kham} d ON d.trang_thai_kham_id = f.trang_thai_kham_id "
             f"    WHERE {cung_ngay} AND f.trang_thai_nhap_vien = true "
             f"      AND d.trang_thai_kham_desc = 'Đã khám xong'"
             f"), "
             f"thanh_toan AS ("
-            f"    SELECT 'Cột mốc' AS nhom, 'Đã thanh toán' AS status, "
-            f"           count(f.so_kham_benh_id) AS total, 2 AS thu_tu "
+            f"    SELECT 'Cột mốc' AS nhom, 'Thanh toán' AS status, "
+            f"           count(f.so_kham_benh_id) AS total, 3 AS thu_tu "
             f"    FROM {fact} f "
-            f"    JOIN {dim_tt} d ON d.ma_tt_thanh_toan = f.ma_tt_thanh_toan "
-            f"    WHERE {cung_ngay} AND d.ma_thanh_toan_decs = 'Đã thanh toán'"
+            f"    LEFT JOIN {dim_tt} d ON d.ma_tt_thanh_toan = f.ma_tt_thanh_toan "
+            f"    WHERE {cung_ngay}"
             f") "
             f"SELECT * FROM trang_thai_kham "
             f"UNION ALL SELECT * FROM trang_thai_xet_nghiem "
+            f"UNION ALL SELECT * FROM dang_ky_kham "
             f"UNION ALL SELECT * FROM nhap_vien "
             f"UNION ALL SELECT * FROM thanh_toan "
             f"ORDER BY nhom, thu_tu", [])
