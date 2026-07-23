@@ -22,10 +22,11 @@ class EmergencyVisitsRepository(BaseKcbRepository):
             f"LEFT JOIN {src.table('dim_phong_ban')} pb "
             f"       ON pb.ma_phong_ban = f.ma_phong_ban ")
         total = self._count(frm, where)
-        # so_phut_cho = time_bat_dau_kham − time_dang_ky_kham; NULL nếu chưa vào khám.
+        # so_phut_cho = time_bat_dau_kham − time_dang_ky_kham; chưa vào khám
+        # (time_bat_dau_kham NULL) → đếm tới current_timestamp = số phút đang chờ.
         so_phut_cho = (
             f"date_diff('minute', {src.ts('f.time_dang_ky_kham')}, "
-            f"{src.ts('f.time_bat_dau_kham')})")
+            f"COALESCE({src.ts('f.time_bat_dau_kham')}, current_timestamp))")
         items = self._q(
             f"SELECT f.so_kham_benh_id, "
             f"       f.benh_nhan_ma AS ma_benh_nhan, f.benh_nhan_ten AS ten_benh_nhan, "
