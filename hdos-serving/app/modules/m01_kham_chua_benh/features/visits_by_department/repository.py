@@ -17,3 +17,21 @@ class VisitsByDepartmentRepository(BaseKcbRepository):
             f"       CAST(cho_tb_phut AS integer) AS cho_tb_phut, cap_cuu "
             f"FROM {self.dm.table('visits_by_department')} {where} "
             f"ORDER BY luot_kham DESC LIMIT {limit}", [])
+
+#  SELECT
+#  kham_chua_benh.ma_phong_ban,
+#       phong_ban.ten_phong_ban,
+#       count(*)                                            AS so_luot,
+#       count_if(kham_chua_benh.time_bat_dau_kham IS NULL)  AS dang_cho,
+#       CAST(round(avg(date_diff('minute',
+#           kham_chua_benh.time_dang_ky_kham,
+#           COALESCE(kham_chua_benh.time_bat_dau_kham, current_timestamp)))) AS integer) AS cho_tb_phut,
+#       max(date_diff('minute',
+#           kham_chua_benh.time_dang_ky_kham,
+#           COALESCE(kham_chua_benh.time_bat_dau_kham, current_timestamp)))  AS cho_max_phut
+#   FROM iceberg.hdos_silver.fact_kham_chua_benh kham_chua_benh
+#   LEFT JOIN iceberg.hdos_silver.dim_phong_ban phong_ban
+#          ON phong_ban.ma_phong_ban = kham_chua_benh.ma_phong_ban
+#   WHERE date(kham_chua_benh.time_dang_ky_kham) = current_date
+#   GROUP BY kham_chua_benh.ma_phong_ban, phong_ban.ten_phong_ban
+#   ORDER BY cho_tb_phut DESC
