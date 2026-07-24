@@ -1,9 +1,11 @@
-"""Business logic /departments — heatmap giường theo khoa.
+"""Business logic /departments — heatmap giường theo khoa (nguồn: silver ingest).
+
+Số giường & số đang dùng là THẬT (tính từ `fact_giuong_thay_doi` + `dim_giuong_benh`,
+xem repository). `gold.with_bor` chỉ tái dùng để gắn `bor_pct` + `type` (thuần công
+thức, không đụng nguồn). Silver chưa trả lời thì rơi về cụm mock `shared.DEPTS`.
 
 LƯU Ý: `bed_map` là DỰNG LẠI (n giường đầu = occupied, phần còn lại = free),
-KHÔNG phải sơ đồ giường thật. HIS có `bedid` nhưng gold chưa map số hiệu giường →
-không biết giường số mấy đang có người. Dùng để vẽ heatmap tỉ lệ, đừng dùng để
-tìm giường trống cụ thể.
+KHÔNG phải sơ đồ giường thật — dùng vẽ heatmap tỉ lệ, đừng dùng tìm giường trống cụ thể.
 """
 
 from app.shared import data as shared
@@ -17,7 +19,7 @@ class DepartmentsService:
         self.repo = repo
 
     def departments(self, name: str | None) -> list[dict]:
-        depts = gold.with_bor(self.repo.bed_occupancy()) or gold.with_bor(shared.DEPTS)
+        depts = gold.with_bor(self.repo.bed_occupancy_silver()) or gold.with_bor(shared.DEPTS)
         if name:
             # Khớp MỘT PHẦN: tên khoa thật là "Khoa Sản đẻ", so khớp chính xác với
             # "Sản" sẽ ra rỗng → filter vô dụng trên dữ liệu thật.
