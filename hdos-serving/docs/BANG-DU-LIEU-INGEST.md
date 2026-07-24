@@ -253,7 +253,7 @@ curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_loai_su_kien_giuong \
 
 | Trường | Kiểu | Bắt buộc | Ý nghĩa |
 |---|---|---|---|
-| `trang_thai_dt_id` | int | ✅ | Id (PK): `0` Xuất viện · `1` Đang điều trị · `2` Nguy kịch |
+| `trang_thai_dt_id` | int | ✅ | Id (PK): `0` Xuất viện · `1` Đang điều trị |
 | `ten_trang_thai_dt` | chuỗi | ✅ | Mô tả trạng thái |
 
 ```bash
@@ -261,14 +261,13 @@ curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_trang_thai_dt \
   -H 'Content-Type: application/json' \
   -d '{"rows":[
     {"trang_thai_dt_id":0,"ten_trang_thai_dt":"Xuất viện"},
-    {"trang_thai_dt_id":1,"ten_trang_thai_dt":"Đang điều trị"},
-    {"trang_thai_dt_id":2,"ten_trang_thai_dt":"Nguy kịch"}
+    {"trang_thai_dt_id":1,"ten_trang_thai_dt":"Đang điều trị"}
   ]}'
 ```
 
-> **Ràng buộc:** ca đã ra viện (`fact_dieu_tri.time_ra_vien` khác NULL) chỉ có thể
-> là **Xuất viện (0)**; ca còn nằm (`time_ra_vien` NULL) là **Đang điều trị (1)**
-> hoặc **Nguy kịch (2)**.
+> **Nguy kịch KHÔNG phải trạng thái điều trị** mà là cờ riêng `fact_dieu_tri.is_nguy_kich`
+> (bool). Ca đã ra viện (`time_ra_vien` khác NULL) → Xuất viện (0), `is_nguy_kich=false`;
+> ca còn nằm (`time_ra_vien` NULL) → Đang điều trị (1), `is_nguy_kich` true/false.
 
 ## B5. `fact_dieu_tri` — Lượt điều trị (GRAIN = 1 lần nằm viện)
 **PK:** `luot_dieu_tri_id`
@@ -281,14 +280,15 @@ curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_trang_thai_dt \
 | `ma_bac_si_dt` | chuỗi | ✅ | → `dim_nhan_vien` (bác sĩ điều trị) |
 | `ma_giuong_benh` | chuỗi | ✅ | → `dim_giuong_benh` (giường hiện tại) |
 | `time_nhap_vien_dt` | datetime | ✅ | Nhập viện điều trị |
-| `trang_thai` | int | ✅ | → `dim_trang_thai_dt.trang_thai_dt_id` (0 Xuất viện · 1 Đang ĐT · 2 Nguy kịch) |
+| `trang_thai` | int | ✅ | → `dim_trang_thai_dt.trang_thai_dt_id` (0 Xuất viện · 1 Đang ĐT) |
 | `time_ra_vien` | datetime | nullable | Null nếu đang điều trị |
 | `so_ngay_dt` | số thực | nullable | Số ngày điều trị |
+| `is_nguy_kich` | bool | tuỳ chọn | Cờ ca nguy kịch (chỉ khi còn nằm; đã ra viện = false) |
 
 ```bash
 curl -X POST http://192.168.100.60:8000/api/v1/ingest/fact_dieu_tri \
   -H 'Content-Type: application/json' \
-  -d '{"rows":[{"luot_dieu_tri_id":900001,"ma_benh_nhan":"BN005","ma_phong_ban":"PB02","ma_bac_si_dt":"NV001","ma_giuong_benh":"G05","time_nhap_vien_dt":"2026-07-15T09:30:00","trang_thai":1,"time_ra_vien":null,"so_ngay_dt":null}]}'
+  -d '{"rows":[{"luot_dieu_tri_id":900001,"ma_benh_nhan":"BN005","ma_phong_ban":"PB02","ma_bac_si_dt":"NV001","ma_giuong_benh":"G05","time_nhap_vien_dt":"2026-07-15T09:30:00","trang_thai":1,"time_ra_vien":null,"so_ngay_dt":null,"is_nguy_kich":true}]}'
 ```
 
 ## B6. `fact_giuong_thay_doi` — Sự kiện giường (GRAIN = 1 gán/đổi/giải phóng)

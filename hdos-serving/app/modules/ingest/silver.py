@@ -246,9 +246,10 @@ TABLE_SPECS = {
             ("ma_bac_si_dt", pa.string(), _str),
             ("ma_giuong_benh", pa.string(), _str),
             ("time_nhap_vien_dt", pa.timestamp("us"), _ts),
-            ("trang_thai", pa.int32(), _int),   # FK -> dim_trang_thai_dt (1 đang ĐT · 0 ra viện)
+            ("trang_thai", pa.int32(), _int),   # FK -> dim_trang_thai_dt (0 xuất viện · 1 đang ĐT)
             ("time_ra_vien", pa.timestamp("us"), _ts),
             ("so_ngay_dt", pa.float64(), _float),
+            ("is_nguy_kich", pa.bool_(), _bool),   # cờ ca nguy kịch (chỉ khi còn nằm)
         ],
     },
     "fact_giuong_thay_doi": {

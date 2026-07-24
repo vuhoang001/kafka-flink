@@ -164,6 +164,11 @@ class FactDieuTri(RawDim):
     time_ra_vien: str | None              # NULL nếu đang điều trị
     so_ngay_dt: float | int | str | None  # số ngày điều trị
 
+    # Cờ ca nguy kịch — TÁCH khỏi trang_thai (trang_thai chỉ còn Xuất viện/Đang ĐT).
+    # Chỉ ca CÒN NẰM mới có thể nguy kịch. Optional (`= None`) theo tiền lệ cột thêm
+    # sau (is_su_dung, trang_thai_nhap_vien): payload cũ thiếu key ⇒ NULL, không 422.
+    is_nguy_kich: bool | int | None = None
+
 
 class FactGiuongThayDoi(RawDim):
     """GRAIN = 1 sự kiện gán/đổi/giải phóng giường."""
