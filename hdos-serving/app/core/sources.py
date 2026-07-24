@@ -83,8 +83,9 @@ class NoiTruSources:
     dim_department, mart_inpatient_los) — đó mới là nơi có giường và đợt điều trị.
     """
 
-    gold: Source  # warehouse HIS partner — ngayvao/ngayra là timestamp thật
-    dm: Source    # data mart luồng ingest (dự phòng cho các nghiệp vụ lai)
+    gold: Source    # warehouse HIS partner — ngayvao/ngayra là timestamp thật
+    dm: Source      # data mart luồng ingest (dự phòng cho các nghiệp vụ lai)
+    silver: Source  # silver luồng ingest (iceberg.hdos_silver) — giường M02 ta seed
 
 
 def default_noi_tru_sources() -> NoiTruSources:
@@ -93,4 +94,6 @@ def default_noi_tru_sources() -> NoiTruSources:
     return NoiTruSources(
         gold=Source(gold.GOLD, time_is_varchar=False),
         dm=Source(gold.DM, time_is_varchar=True),
+        # Luồng ingest của ta (fact_giuong_thay_doi, dim_giuong_benh…) — timestamp thật.
+        silver=Source("iceberg.hdos_silver", time_is_varchar=False),
     )

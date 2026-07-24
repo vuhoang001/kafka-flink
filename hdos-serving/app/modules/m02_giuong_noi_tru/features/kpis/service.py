@@ -1,13 +1,14 @@
-"""Business logic /kpis — BOR + giường đang dùng + LOS là số thật; Sepsis giữ
-mock (HIS không chấm NEWS2 và cũng chưa có model dự báo xuất viện).
+"""Business logic /kpis.
+
+Card[0] "BOR toàn viện" + card[1] "Giường đang dùng" tính THẲNG từ silver luồng
+ingest (giường M02 ta seed) — xem KpisRepository.hospital_bor(). Card[3] "Dự báo
+xuất viện" vẫn rơi về LOS thật của gold khi có; card[2] Sepsis giữ mock (HIS không
+chấm NEWS2). Hai card sau CHƯA có nguồn silver nên để nguyên như trước.
 
 Thứ tự card là HỢP ĐỒNG: FE khớp drill-down theo NHÃN card, nên đổi nhãn ở đây
 thì phải đổi `*_KPI_KEY` trong `inpatient.constants.ts` — nếu không mũi tên trên
 tile sẽ im lặng ngừng mở drawer.
 """
-
-from app.shared import gold
-from app.shared.trino_client import dmy
 
 from ...common.status import bor_status, los_status
 from ... import data
@@ -21,22 +22,21 @@ class KpisService:
     def kpis(self) -> list[dict]:
         cards = [dict(c) for c in data.KPIS]
 
-        depts = gold.with_bor(self.repo.bed_occupancy())
-        if depts:
-            bor = gold.bor_toan_vien(depts)
-            tong_giuong = sum(d["beds"] for d in depts)
-            dang_dung = sum(d["occupied"] for d in depts)
-            asof = self.repo.census_date()
-            # Luôn gắn mốc census: dữ liệu HIS dừng ở ~2026-06, ghi "hôm nay" là sai.
-            moc = f" · census {dmy(asof)}" if asof else ""
-            if bor is not None:
-                cards[0] = {**cards[0], "value": bor, "status": bor_status(bor)}
-            cards[1] = {**cards[1], "value": f"{dang_dung}/{tong_giuong}",
-                        "trend": f"{tong_giuong - dang_dung} trống{moc}"}
+        # BOR toàn viện + Giường đang dùng ← silver ingest.
+        bor = self.repo.hospital_bor()
+        if bor and bor.get("tong_so_giuong"):
+            # bor_pct về từ Trino là DECIMAL → chuỗi '65.6'; ép float để so ngưỡng
+            # (bor_status dùng phép so sánh số) và để card hiện số, không phải chuỗi.
+            pct = float(bor["bor_pct"]) if bor.get("bor_pct") is not None else None
+            if pct is not None:
+                cards[0] = {**cards[0], "value": pct, "status": bor_status(pct)}
+            cards[1] = {**cards[1],
+                        "value": f"{bor['giuong_dang_su_dung']}/{bor['tong_so_giuong']}",
+                        "trend": f"{bor['so_giuong_kha_dung']} trống"}
 
+        # Card 'Dự báo xuất viện' → LOS thật của gold khi có (giữ nguyên hành vi cũ).
         los = self.repo.los_noi_tru()
         if los is not None:
-            # Thay card 'Dự báo xuất viện' (AI mock, không có nguồn) bằng LOS thật.
             cards[3] = {"label": "LOS trung bình", "value": los, "unit": "ngày",
                         "trend": "khoa nội trú · gold mart", "status": los_status(los)}
 

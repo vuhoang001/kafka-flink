@@ -40,6 +40,7 @@ class BaseNoiTruRepository:
         self.db = db
         self.gold = sources.gold
         self.dm = sources.dm
+        self.silver = sources.silver
 
     def _q(self, sql: str, fallback: Any):
         return self.db.query_or(sql, fallback)
