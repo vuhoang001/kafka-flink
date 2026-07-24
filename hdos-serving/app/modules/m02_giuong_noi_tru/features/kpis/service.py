@@ -34,10 +34,13 @@ class KpisService:
                         "value": f"{bor['giuong_dang_su_dung']}/{bor['tong_so_giuong']}",
                         "trend": f"{bor['so_giuong_kha_dung']} trống"}
 
-        # Card 'Dự báo xuất viện' → LOS thật của gold khi có (giữ nguyên hành vi cũ).
-        los = self.repo.los_noi_tru()
-        if los is not None:
-            cards[3] = {"label": "LOS trung bình", "value": los, "unit": "ngày",
-                        "trend": "khoa nội trú · gold mart", "status": los_status(los)}
+        # ── ĐÃ ẨN card[2] "Sepsis Alert NEWS2≥5" (mock) và card[3] "LOS trung bình"
+        # (gold) theo yêu cầu. Bỏ comment khối dưới + đổi return thành `cards` để
+        # hiện lại.
+        # los = self.repo.los_noi_tru()
+        # if los is not None:
+        #     cards[3] = {"label": "LOS trung bình", "value": los, "unit": "ngày",
+        #                 "trend": "khoa nội trú · gold mart", "status": los_status(los)}
 
-        return cards
+        # Chỉ trả 2 card đầu: BOR toàn viện · Giường đang dùng.
+        return cards[:2]
