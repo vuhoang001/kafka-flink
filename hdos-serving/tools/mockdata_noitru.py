@@ -68,15 +68,22 @@ def gen_dim_trang_thai_dt() -> list[dict]:
     ]
 
 
-def gen_dim_giuong_benh(rng: random.Random, n_beds: int) -> list[dict]:
-    """n_beds giường, gom 4 giường / buồng, loại giường ngẫu nhiên."""
+def gen_dim_giuong_benh(rng: random.Random, n_beds: int, dang_nam: set[str]) -> list[dict]:
+    """n_beds giường, gom 4 giường / buồng, loại giường ngẫu nhiên.
+
+    `dang_nam` = tập giường đang có người nằm (suy từ `adms`), để `is_su_dung`
+    KHỚP với fact chứ không random độc lập — nếu không, dim bảo giường trống mà
+    fact_dieu_tri lại còn một lượt chưa ra viện nằm ở đó.
+    """
     rows = []
     for i in range(1, n_beds + 1):
+        ma = f"G{i:03d}"
         buong = (i - 1) // 4 + 201        # P201, P202, ...
         rows.append({
-            "ma_giuong_benh": f"G{i:03d}",
+            "ma_giuong_benh": ma,
             "ma_buong": f"P{buong}",
             "loai_giuong": rng.choices(LOAI_GIUONG, weights=[70, 20, 10])[0],
+            "is_su_dung": 1 if ma in dang_nam else 0,
         })
     return rows
 
@@ -286,12 +293,14 @@ def main() -> int:
     bed_ward = {f"G{i:03d}": wards[(i - 1) % len(wards)] for i in range(1, args.beds + 1)}
 
     adms = _plan_admissions(rng, args.admissions, args.beds, args.patients, wards, args.staff)
+    # Giường của chặng cuối những lượt chưa ra viện = giường đang bị chiếm.
+    giuong_dang_nam = {a["segs"][-1]["bed"] for a in adms if a["dang_nam"]}
 
     # Thứ tự QUAN TRỌNG: dim trước, fact sau (FK).
     tables = [
         ("dim_loai_su_kien_giuong", gen_dim_loai_su_kien_giuong()),
         ("dim_trang_thai_dt", gen_dim_trang_thai_dt()),
-        ("dim_giuong_benh", gen_dim_giuong_benh(rng, args.beds)),
+        ("dim_giuong_benh", gen_dim_giuong_benh(rng, args.beds, giuong_dang_nam)),
         ("dim_date", gen_dim_date(args.days)),
         ("fact_dieu_tri", gen_fact_dieu_tri(adms)),
         ("fact_giuong_thay_doi", gen_fact_giuong_thay_doi(adms)),

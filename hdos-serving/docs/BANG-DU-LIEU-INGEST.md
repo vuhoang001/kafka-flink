@@ -195,12 +195,22 @@ curl -X POST http://192.168.100.60:8000/api/v1/ingest/fact_kham_chua_benh \
 | `ma_giuong_benh` | chuỗi | ✅ | Mã giường (PK), vd G05 |
 | `ma_buong` | chuỗi | ✅ | Mã buồng, vd P201 |
 | `loai_giuong` | chuỗi | ✅ | Thường / Dịch vụ / Hồi sức |
+| `is_su_dung` | bool | tuỳ chọn | Giường đang có người nằm? (`1` Yes · `0` No) |
 
 ```bash
 curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_giuong_benh \
   -H 'Content-Type: application/json' \
-  -d '{"rows":[{"ma_giuong_benh":"G05","ma_buong":"P201","loai_giuong":"Hồi sức"}]}'
+  -d '{"rows":[{"ma_giuong_benh":"G05","ma_buong":"P201","loai_giuong":"Hồi sức","is_su_dung":1}]}'
 ```
+
+> `is_su_dung` là cột **thêm sau**, đang để tuỳ chọn (thiếu key ⇒ NULL, không
+> reject) để payload cũ không gãy — giống `trang_thai_nhap_vien` của
+> `fact_kham_chua_benh`. Khi bên gửi bắn ổn định thì siết lại thành bắt-buộc-có-key
+> trong `ingest/schemas.py`.
+>
+> Đây là trạng thái **tức thời** của danh mục giường. Muốn biết giường bị chiếm
+> **ngày nào** thì dùng `fact_giuong_hang_ngay_snapshot.da_su_dung_flag` (B7),
+> đừng suy từ cột này.
 
 ## B2. `dim_date` — Chiều ngày
 **PK:** `ngay_key`

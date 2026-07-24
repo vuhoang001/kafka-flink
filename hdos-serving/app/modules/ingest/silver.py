@@ -206,6 +206,7 @@ TABLE_SPECS = {
             ("ma_giuong_benh", pa.string(), _str),
             ("ma_buong", pa.string(), _str),
             ("loai_giuong", pa.string(), _str),
+            ("is_su_dung", pa.bool_(), _bool),   # giường đang có người nằm?
         ],
     },
     "dim_date": {

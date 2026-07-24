@@ -113,6 +113,18 @@ class DimGiuongBenh(RawDim):
     ma_buong: str                         # Mã buồng, vd P201
     loai_giuong: str                      # Thường / Dịch vụ / Hồi sức
 
+    # Giường đang có người nằm hay không (bit 1/0 bên spec partner).
+    #
+    # KHAI OPTIONAL (`= None`) CÓ CHỦ Ý, giống `trang_thai_nhap_vien` của
+    # fact_kham_chua_benh: cột THÊM SAU khi bên gửi đã tích hợp xong 3 cột trên.
+    # Bỏ default đi là mọi payload cũ — partner chưa cập nhật, `tools/mockdata_noitru.py`,
+    # Excel seed cũ — lập tức 422 và ingest nội trú đứng hẳn. Khi bên gửi đã bắn
+    # ổn định thì siết lại thành `bool | int | None` (bỏ `= None`).
+    #
+    # Đây là trạng thái TỨC THỜI của danh mục giường, không phải lịch sử: muốn biết
+    # giường bị chiếm ngày nào thì dùng `fact_giuong_hang_ngay_snapshot.da_su_dung_flag`.
+    is_su_dung: bool | int | None = None
+
 
 class DimDate(RawDim):
     ngay_key: int | str                   # Khóa ngày YYYYMMDD (PK), vd 20260721
