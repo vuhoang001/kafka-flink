@@ -26,7 +26,8 @@ class KpisRepository(BaseKcbRepository):
             f"       sum(date_diff('minute', f.time_dang_ky_kham, n.ts)) AS tong_cho "
             f"FROM {self._fact()} f "
             f"CROSS JOIN now_vn n "
-            f"WHERE f.trang_thai_kham_id = 1", None)
+            f"WHERE f.trang_thai_kham_id = 1 "
+            f"  AND date(f.time_dang_ky_kham) = current_date", None)
 
     def count_emergency_today(self):
         return self._q(
