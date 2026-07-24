@@ -53,7 +53,10 @@ def _flag(name: str) -> bool:
 
 def default_kcb_sources() -> KcbSources:
     """Dựng bộ nguồn m01 từ ENV (mặc định giữ đúng cấu hình cũ của router)."""
-    silver = Source("iceberg.hdos_silver", time_is_varchar=False)
+    silver = Source(
+        os.environ.get("HDOS_SILVER_SCHEMA", "iceberg.hdos_silver"),
+        time_is_varchar=_flag("HDOS_SILVER_TIME_VARCHAR"),
+    )
     return KcbSources(
         silver=silver,
         # Mặc định cắm vào iceberg.hdos_silver (dữ liệu ingest mới nhất). Muốn quay
