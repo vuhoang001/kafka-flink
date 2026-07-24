@@ -17,6 +17,8 @@ class InpatientsService:
         khoa: str | None = None,
         trang_thai: str | None = None,
         nguy_kich: bool | None = None,
+        tu_ngay: str | None = None,
+        den_ngay: str | None = None,
     ) -> list[dict]:
         rows = self.repo.inpatients_silver()
 
@@ -32,5 +34,15 @@ class InpatientsService:
 
         if nguy_kich is not None:
             rows = [r for r in rows if bool(r["is_nguy_kich"]) == nguy_kich]
+
+        # Khoảng NGÀY NHẬP VIỆN. `time_nhap_vien_dt` là ISO-8601, cắt 10 ký tự đầu
+        # ra 'YYYY-MM-DD' — so sánh chuỗi ISO đúng bằng so sánh ngày. den_ngay tính
+        # CẢ ngày đó (>= tu_ngay và <= den_ngay).
+        if tu_ngay:
+            lo = tu_ngay.strip()[:10]
+            rows = [r for r in rows if (r["time_nhap_vien_dt"] or "")[:10] >= lo]
+        if den_ngay:
+            hi = den_ngay.strip()[:10]
+            rows = [r for r in rows if (r["time_nhap_vien_dt"] or "")[:10] <= hi]
 
         return rows
