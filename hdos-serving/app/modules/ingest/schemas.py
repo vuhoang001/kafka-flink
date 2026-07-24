@@ -157,7 +157,10 @@ class FactDieuTri(RawDim):
     ma_bac_si_dt: str | int               # -> dim_nhan_vien (bác sĩ điều trị)
     ma_giuong_benh: str | int             # -> dim_giuong_benh
     time_nhap_vien_dt: str                # ISO datetime — nhập viện điều trị
-    trang_thai: bool | int                # -> dim_trang_thai_dt
+    # FK -> dim_trang_thai_dt.trang_thai_dt_id: 1 = đang điều trị, 0 = đã ra viện.
+    # Silver ép về int (xem silver.py). Vẫn nhận bool để tương thích payload cũ gửi
+    # true/false — _int(True)=1, _int(False)=0 nên giá trị vào kho vẫn đúng.
+    trang_thai: int | bool
     time_ra_vien: str | None              # NULL nếu đang điều trị
     so_ngay_dt: float | int | str | None  # số ngày điều trị
 

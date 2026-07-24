@@ -276,14 +276,14 @@ curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_trang_thai_dt \
 | `ma_bac_si_dt` | chuỗi | ✅ | → `dim_nhan_vien` (bác sĩ điều trị) |
 | `ma_giuong_benh` | chuỗi | ✅ | → `dim_giuong_benh` (giường hiện tại) |
 | `time_nhap_vien_dt` | datetime | ✅ | Nhập viện điều trị |
-| `trang_thai` | bool | ✅ | → `dim_trang_thai_dt` (1 đang ĐT · 0 ra viện) |
+| `trang_thai` | int | ✅ | → `dim_trang_thai_dt.trang_thai_dt_id` (1 đang ĐT · 0 ra viện) |
 | `time_ra_vien` | datetime | nullable | Null nếu đang điều trị |
 | `so_ngay_dt` | số thực | nullable | Số ngày điều trị |
 
 ```bash
 curl -X POST http://192.168.100.60:8000/api/v1/ingest/fact_dieu_tri \
   -H 'Content-Type: application/json' \
-  -d '{"rows":[{"luot_dieu_tri_id":900001,"ma_benh_nhan":"BN005","ma_phong_ban":"PB02","ma_bac_si_dt":"NV001","ma_giuong_benh":"G05","time_nhap_vien_dt":"2026-07-15T09:30:00","trang_thai":true,"time_ra_vien":null,"so_ngay_dt":null}]}'
+  -d '{"rows":[{"luot_dieu_tri_id":900001,"ma_benh_nhan":"BN005","ma_phong_ban":"PB02","ma_bac_si_dt":"NV001","ma_giuong_benh":"G05","time_nhap_vien_dt":"2026-07-15T09:30:00","trang_thai":1,"time_ra_vien":null,"so_ngay_dt":null}]}'
 ```
 
 ## B6. `fact_giuong_thay_doi` — Sự kiện giường (GRAIN = 1 gán/đổi/giải phóng)

@@ -61,7 +61,7 @@ def gen_dim_loai_su_kien_giuong() -> list[dict]:
 
 
 def gen_dim_trang_thai_dt() -> list[dict]:
-    # trang_thai ở fact là BIT: 1 = đang điều trị, 0 = đã ra viện.
+    # trang_thai ở fact là FK int sang dim này: 1 = đang điều trị, 0 = đã ra viện.
     return [
         {"trang_thai_dt_id": 1, "ten_trang_thai_dt": "Đang điều trị"},
         {"trang_thai_dt_id": 0, "ten_trang_thai_dt": "Đã ra viện"},

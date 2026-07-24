@@ -246,7 +246,7 @@ TABLE_SPECS = {
             ("ma_bac_si_dt", pa.string(), _str),
             ("ma_giuong_benh", pa.string(), _str),
             ("time_nhap_vien_dt", pa.timestamp("us"), _ts),
-            ("trang_thai", pa.bool_(), _bool),
+            ("trang_thai", pa.int32(), _int),   # FK -> dim_trang_thai_dt (1 đang ĐT · 0 ra viện)
             ("time_ra_vien", pa.timestamp("us"), _ts),
             ("so_ngay_dt", pa.float64(), _float),
         ],
