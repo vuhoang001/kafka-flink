@@ -81,11 +81,15 @@ WARD_BEDS: list[tuple[str, int]] = [
 WARDS = [w for w, _ in WARD_BEDS]
 
 # Danh mục trạng thái điều trị. `fact_dieu_tri.trang_thai` là FK int sang bảng này
-# (silver khai int32): 1 = đang điều trị, 0 = đã ra viện. Id phải khớp đúng 1/0
-# chứ không phải 1/2 — sai chỗ này là join rỗng.
+# (silver khai int32). Id phải khớp đúng — sai chỗ này là join rỗng.
+#
+# Ràng buộc nghiệp vụ: đã ra viện thì CHỈ có thể là Xuất viện; còn nằm mới chia
+# Đang điều trị / Nguy kịch. `gen_facts` áp đúng ràng buộc này.
+TT_XUAT_VIEN, TT_DANG_DT, TT_NGUY_KICH = 0, 1, 2
 TRANG_THAI_DT: list[tuple[int, str]] = [
-    (1, "Đang điều trị"),
-    (0, "Đã ra viện"),
+    (TT_XUAT_VIEN, "Xuất viện"),
+    (TT_DANG_DT, "Đang điều trị"),
+    (TT_NGUY_KICH, "Nguy kịch"),
 ]
 
 LOAI_SU_KIEN_GIUONG: list[tuple[int, str]] = [
@@ -282,7 +286,14 @@ def gen_facts(stays: list[dict], now: datetime) -> tuple[list[dict], list[dict]]
             "ma_bac_si_dt": s["ma_bs"],
             "ma_giuong_benh": cuoi["bed"]["ma"],       # giường HIỆN TẠI = chặng cuối
             "time_nhap_vien_dt": _iso(s["start"]),
-            "trang_thai": 1 if s["end"] is None else 0,
+            # Đã ra viện -> Xuất viện. Còn nằm: ~1/3 (id % 3 == 0) là Nguy kịch,
+            # còn lại Đang điều trị. Quy tắc theo id để khớp với dữ liệu đã seed
+            # trên kho (UPDATE ... WHERE luot_dieu_tri_id % 3 = 0).
+            "trang_thai": (
+                TT_XUAT_VIEN if s["end"] is not None
+                else TT_NGUY_KICH if (LUOT_BASE + k) % 3 == 0
+                else TT_DANG_DT
+            ),
             "time_ra_vien": None if s["end"] is None else _iso(s["end"]),
             "so_ngay_dt": _days(s["start"], het),
         })
@@ -397,10 +408,14 @@ def summary(beds, stays, dieu_tri, su_kien, now, days) -> str:
     alos = sum(_days(s["start"], s["end"]) for s in ra_vien) / max(1, len(ra_vien))
     ngay_giuong = sum(_days(seg["start"], seg["end"] or now) for s in stays for seg in s["segs"])
     doi = sum(1 for e in su_kien if e["loai_su_kien_giuong_id"] == SK_DOI)
+    tt = {i: 0 for i, _ in TRANG_THAI_DT}
+    for r in dieu_tri:
+        tt[r["trang_thai"]] += 1
 
     lines = [
         f"── Nội trú {days} ngày gần nhất · {len(beds)} giường / {len(WARD_BEDS)} khoa",
-        f"     Lượt điều trị            {len(dieu_tri):>4}   (đang điều trị {len(dang)}, đã ra viện {len(ra_vien)})",
+        f"     Lượt điều trị            {len(dieu_tri):>4}   "
+        f"(Xuất viện {tt[TT_XUAT_VIEN]}, Đang điều trị {tt[TT_DANG_DT]}, Nguy kịch {tt[TT_NGUY_KICH]})",
         f"     Sự kiện giường           {len(su_kien):>4}   (đổi giường {doi})",
         f"     Công suất giường HIỆN TẠI {len(giuong_ban):>3}/{len(beds)} = {len(giuong_ban) / len(beds):.0%}",
         f"     ALOS (ca đã ra viện)      {alos:>6.2f} ngày",

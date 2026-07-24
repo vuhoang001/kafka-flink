@@ -253,17 +253,22 @@ curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_loai_su_kien_giuong \
 
 | Trường | Kiểu | Bắt buộc | Ý nghĩa |
 |---|---|---|---|
-| `trang_thai_dt_id` | int | ✅ | Id (PK), vd 1 Đang điều trị · 0 Đã ra viện |
+| `trang_thai_dt_id` | int | ✅ | Id (PK): `0` Xuất viện · `1` Đang điều trị · `2` Nguy kịch |
 | `ten_trang_thai_dt` | chuỗi | ✅ | Mô tả trạng thái |
 
 ```bash
 curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_trang_thai_dt \
   -H 'Content-Type: application/json' \
   -d '{"rows":[
+    {"trang_thai_dt_id":0,"ten_trang_thai_dt":"Xuất viện"},
     {"trang_thai_dt_id":1,"ten_trang_thai_dt":"Đang điều trị"},
-    {"trang_thai_dt_id":0,"ten_trang_thai_dt":"Đã ra viện"}
+    {"trang_thai_dt_id":2,"ten_trang_thai_dt":"Nguy kịch"}
   ]}'
 ```
+
+> **Ràng buộc:** ca đã ra viện (`fact_dieu_tri.time_ra_vien` khác NULL) chỉ có thể
+> là **Xuất viện (0)**; ca còn nằm (`time_ra_vien` NULL) là **Đang điều trị (1)**
+> hoặc **Nguy kịch (2)**.
 
 ## B5. `fact_dieu_tri` — Lượt điều trị (GRAIN = 1 lần nằm viện)
 **PK:** `luot_dieu_tri_id`
@@ -276,7 +281,7 @@ curl -X POST http://192.168.100.60:8000/api/v1/ingest/dim_trang_thai_dt \
 | `ma_bac_si_dt` | chuỗi | ✅ | → `dim_nhan_vien` (bác sĩ điều trị) |
 | `ma_giuong_benh` | chuỗi | ✅ | → `dim_giuong_benh` (giường hiện tại) |
 | `time_nhap_vien_dt` | datetime | ✅ | Nhập viện điều trị |
-| `trang_thai` | int | ✅ | → `dim_trang_thai_dt.trang_thai_dt_id` (1 đang ĐT · 0 ra viện) |
+| `trang_thai` | int | ✅ | → `dim_trang_thai_dt.trang_thai_dt_id` (0 Xuất viện · 1 Đang ĐT · 2 Nguy kịch) |
 | `time_ra_vien` | datetime | nullable | Null nếu đang điều trị |
 | `so_ngay_dt` | số thực | nullable | Số ngày điều trị |
 

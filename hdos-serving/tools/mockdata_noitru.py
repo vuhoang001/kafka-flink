@@ -61,10 +61,12 @@ def gen_dim_loai_su_kien_giuong() -> list[dict]:
 
 
 def gen_dim_trang_thai_dt() -> list[dict]:
-    # trang_thai ở fact là FK int sang dim này: 1 = đang điều trị, 0 = đã ra viện.
+    # trang_thai ở fact là FK int sang dim này: 0 = Xuất viện, 1 = Đang điều trị,
+    # 2 = Nguy kịch. Đã ra viện chỉ có thể là Xuất viện; còn nằm mới chia 1/2.
     return [
+        {"trang_thai_dt_id": 0, "ten_trang_thai_dt": "Xuất viện"},
         {"trang_thai_dt_id": 1, "ten_trang_thai_dt": "Đang điều trị"},
-        {"trang_thai_dt_id": 0, "ten_trang_thai_dt": "Đã ra viện"},
+        {"trang_thai_dt_id": 2, "ten_trang_thai_dt": "Nguy kịch"},
     ]
 
 
@@ -157,7 +159,9 @@ def gen_fact_dieu_tri(adms: list[dict]) -> list[dict]:
             "ma_bac_si_dt": a["ma_bs"],
             "ma_giuong_benh": a["segs"][-1]["bed"],
             "time_nhap_vien_dt": _iso(a["admit"]),
-            "trang_thai": 1 if a["dang_nam"] else 0,
+            # Đã ra viện -> Xuất viện (0). Còn nằm: ~1/3 (id % 3 == 0) Nguy kịch (2),
+            # còn lại Đang điều trị (1).
+            "trang_thai": 0 if not a["dang_nam"] else (2 if a["luot_id"] % 3 == 0 else 1),
             "time_ra_vien": None if a["ra_vien"] is None else _iso(a["ra_vien"]),
             "so_ngay_dt": a["los_days"],
         })
