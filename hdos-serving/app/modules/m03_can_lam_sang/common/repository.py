@@ -5,11 +5,13 @@ của từng nghiệp vụ kế thừa class này rồi chỉ thêm câu query r
 
 HAI NGUỒN, ĐỪNG LẪN:
   * `silver` — luồng ingest của ta (`fact_ket_qua_xn`, `fact_cdha`,
-    `fact_pacs_storage` + các dim CLS). Đây là nguồn của gần như toàn bộ M03 theo
-    spec: mọi widget LIS/PACS đọc từ đây.
+    `fact_pacs_storage` + các dim CLS). Giờ là nguồn của TOÀN BỘ M03: mọi widget
+    LIS/PACS đọc từ đây.
   * `gold` — mart tổng hợp theo NGÀY của partner (`mart_lab_kpi`,
-    `mart_radiology_kpi`). Chỉ còn 2 endpoint `*/kpi-daily` dùng, để vẽ đường xu
-    hướng nhiều ngày — thứ mà fact chi tiết tính được nhưng tốn hơn nhiều.
+    `mart_radiology_kpi`). HIỆN KHÔNG NGHIỆP VỤ NÀO DÙNG: hai endpoint
+    `*/kpi-daily` đã chuyển sang silver ngày 27/07/2026 vì mart partner đóng băng
+    ở 2026-06-03. Giữ lại `self.gold` cùng 2 fragment `_latest`/`_daily` bên dưới
+    để nối lại nhanh khi partner đổ tiếp — cả hai đang KHÔNG có caller.
 
 DỊCH SQL SERVER → TRINO. Spec viết bằng T-SQL, chạy thẳng lên Trino là lỗi cú pháp:
     DATEDIFF(MI, a, b)   → date_diff('minute', a, b)
@@ -160,7 +162,7 @@ class BaseClsRepository:
             f"GROUP BY n.ten_nhom_xn "
             f"ORDER BY n.ten_nhom_xn", None)
 
-    # ── Fragment cho GOLD (2 endpoint kpi-daily) ─────────────────────────────
+    # ── Fragment cho GOLD (hiện KHÔNG có caller — xem đầu file) ──────────────
     def _latest(self, table: str, cols: str) -> dict | None:
         """Dòng mart của ngày mới nhất. None khi chưa đọc được."""
         rows = self._q(

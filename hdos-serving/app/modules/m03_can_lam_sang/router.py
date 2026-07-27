@@ -12,13 +12,20 @@ KHÔNG CÒN `data.py` — module này ĐÃ BỎ SẠCH MOCK. Endpoint nào chưa
 trả RỖNG kèm nhãn nói rõ, không bao giờ trả số bịa: trên giao diện số bịa trông y
 hệt số thật, và một dashboard vận hành lẫn hai thứ đó thì mọi con số đều mất giá trị.
 
-TÌNH TRẠNG NGUỒN (cập nhật theo spec M03) — 8/10 endpoint đọc SỐ THẬT:
+TÌNH TRẠNG NGUỒN (cập nhật theo spec M03) — 7/9 endpoint đọc SỐ THẬT, TẤT CẢ từ
+SILVER luồng ingest (fact_ket_qua_xn · fact_cdha · fact_pacs_storage + dim CLS):
 
-  Từ SILVER luồng ingest (fact_ket_qua_xn · fact_cdha · fact_pacs_storage + dim CLS):
     /lab/kpis · /lab/tat · /lab/critical-values · /lab/sample-pipeline
-    /radiology/kpis · /radiology/orders
-  Từ GOLD mart partner (mart_lab_kpi · mart_radiology_kpi), chuỗi ngày để vẽ xu hướng:
-    /lab/kpi-daily · /radiology/kpi-daily
+    /radiology/kpis · /radiology/orders · /radiology/kpi-daily
+
+  Không còn endpoint nào đọc GOLD: hai `*/kpi-daily` đã chuyển sang silver ngày
+  27/07/2026 vì mart partner đóng băng ở 2026-06-03 (lý do đầy đủ trong
+  `radiology_kpi_daily/repository.py`).
+
+  ĐÃ BỎ `/lab/kpi-daily` (27/07/2026): front-end bỏ biểu đồ "Xu hướng xét nghiệm
+  theo ngày" nên endpoint mất consumer duy nhất. Cần dựng lại thì lấy từ git —
+  câu SQL vẫn dùng được, chỉ đổi tên nhóm cần loại khỏi TAT.
+
   KHÔNG CÓ NGUỒN — trả RỖNG (không mock):
     /ai/kpis · /ai/flags   (chỉ số mô hình là kết quả đánh giá mô hình, không nằm
                             trong lakehouse; `fact_cdha` chưa có cột cờ AI để đếm)
@@ -36,7 +43,6 @@ from fastapi import APIRouter
 from .features.ai_flags.router import router as ai_flags
 from .features.ai_kpis.router import router as ai_kpis
 from .features.lab_critical_values.router import router as lab_critical_values
-from .features.lab_kpi_daily.router import router as lab_kpi_daily
 from .features.lab_kpis.router import router as lab_kpis
 from .features.lab_sample_pipeline.router import router as lab_sample_pipeline
 from .features.lab_tat.router import router as lab_tat
@@ -48,7 +54,7 @@ router = APIRouter(prefix="/api/v1/m03")
 
 for _sub in (
     # Xét nghiệm
-    lab_kpis, lab_kpi_daily, lab_critical_values, lab_tat, lab_sample_pipeline,
+    lab_kpis, lab_critical_values, lab_tat, lab_sample_pipeline,
     # Chẩn đoán hình ảnh
     radiology_kpis, radiology_kpi_daily, radiology_orders,
     # AI đọc phim

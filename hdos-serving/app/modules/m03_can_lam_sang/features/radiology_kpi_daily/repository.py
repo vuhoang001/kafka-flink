@@ -1,8 +1,14 @@
 """Truy vấn /radiology/kpi-daily — chuỗi ngày để FE vẽ biểu đồ xu hướng CĐHA.
 
-ĐỌC SILVER, KHÔNG đọc `mart_radiology_kpi` của partner nữa (đổi 27/07/2026) —
-cùng lý do đã ghi ở `lab_kpi_daily/repository.py`: mart partner đóng băng ở
-2026-06-03 nên biểu đồ đứng im, trong khi phần còn lại của màn hình đọc silver.
+ĐỌC SILVER, KHÔNG đọc `mart_radiology_kpi` của partner nữa (đổi 27/07/2026):
+mart partner đóng băng ở 2026-06-03 và không ai đổ tiếp, nên biểu đồ đứng im bất
+kể luồng ingest của ta chạy thế nào — reset dữ liệu bao nhiêu lần cũng không nhúc
+nhích, vì seed chỉ ghi vào silver. Trong khi đó phần còn lại của màn hình đã đọc
+silver, tức một màn hình hiển thị hai mốc thời gian cách nhau gần 2 tháng mà
+không có dấu hiệu nào báo.
+
+Đây là endpoint `*/kpi-daily` DUY NHẤT còn lại; `/lab/kpi-daily` đã bỏ ngày
+27/07/2026 khi front-end bỏ biểu đồ xu hướng xét nghiệm.
 
 GIỮ NGUYÊN TÊN CỘT (`date_key`, `so_ca_cdha`, `phut_tra_kq_tb`) — hợp đồng API
 không đổi.
