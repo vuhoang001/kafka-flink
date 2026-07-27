@@ -35,6 +35,6 @@ class CriticalValuesRepository(BaseClsRepository):
             f"LEFT JOIN {self.t('dim_nhan_vien')} nv ON nv.ma_nhan_vien = f.ma_bs_dieu_tri "
             f"WHERE f.is_critical "
             f"  AND date({self.ts('f.t_tra_kq')}) = "
-            f"      {self._ngay_moi_nhat('fact_ket_qua_xn', 't_tra_kq')} "
+            f"      {self._ngay_neo('fact_ket_qua_xn')} "
             f"ORDER BY {self.ts('f.t_tra_kq')} DESC "
             f"LIMIT {limit}", None)

@@ -39,6 +39,6 @@ class ImagingOrdersRepository(BaseClsRepository):
             f"WHERE (ts.ten_trang_thai IS NULL "
             f"       OR ts.ten_trang_thai <> '{TRANG_THAI_TRA_KQ}') "
             f"  AND date({self.ts('f.t_chi_dinh')}) = "
-            f"      {self._ngay_moi_nhat('fact_cdha', 't_chi_dinh')} "
+            f"      {self._ngay_neo('fact_cdha')} "
             f"ORDER BY {self.ts('f.t_chi_dinh')} DESC "
             f"LIMIT {limit}", None)

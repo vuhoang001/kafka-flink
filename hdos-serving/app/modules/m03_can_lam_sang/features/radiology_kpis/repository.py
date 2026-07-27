@@ -23,7 +23,7 @@ class RadiologyKpisRepository(BaseClsRepository):
             f"LEFT JOIN {self.t('dim_nhom_dv_cdha')} m "
             f"       ON m.ma_nhom_dv_cdha = f.ma_modality "
             f"WHERE date({self.ts('f.t_chi_dinh')}) = "
-            f"      {self._ngay_moi_nhat('fact_cdha', 't_chi_dinh')} "
+            f"      {self._ngay_neo('fact_cdha')} "
             f"GROUP BY coalesce(m.ten_nhom_dv_cdha, 'Khác') "
             f"ORDER BY count(*) DESC", None)
 
@@ -48,7 +48,7 @@ class RadiologyKpisRepository(BaseClsRepository):
             f"WHERE m.ten_nhom_dv_cdha = '{MODALITY_CT}' "
             f"  AND f.t_tra_kq IS NOT NULL AND f.t_chi_dinh IS NOT NULL "
             f"  AND date({self.ts('f.t_tra_kq')}) = "
-            f"      {self._ngay_moi_nhat('fact_cdha', 't_tra_kq')}", None)
+            f"      {self._ngay_neo('fact_cdha')}", None)
         return rows[0] if rows else None
 
     def hang_cho_ct(self) -> int | None:

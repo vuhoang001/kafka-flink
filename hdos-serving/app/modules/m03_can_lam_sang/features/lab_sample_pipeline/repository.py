@@ -24,7 +24,7 @@ class SamplePipelineRepository(BaseClsRepository):
             f"       CAST(count_if(f.t_tra_kq IS NOT NULL) AS integer) AS tra_ket_qua "
             f"FROM {self.t('fact_ket_qua_xn')} f "
             f"WHERE date({self.ts('f.t_chi_dinh')}) = "
-            f"      {self._ngay_moi_nhat('fact_ket_qua_xn', 't_chi_dinh')}")
+            f"      {self._ngay_neo('fact_ket_qua_xn')}")
 
     def _q_one(self, sql: str) -> dict | None:
         rows = self._q(sql, None)

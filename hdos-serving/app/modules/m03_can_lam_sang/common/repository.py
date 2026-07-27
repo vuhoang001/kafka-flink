@@ -99,13 +99,30 @@ class BaseClsRepository:
         return self.silver.ts(col)
 
     # ── Ngày báo cáo ─────────────────────────────────────────────────────────
-    def _ngay_moi_nhat(self, table: str, col: str) -> str:
-        """SQL CON: ngày mới nhất có dữ liệu ở cột thời gian `col`. Xem docstring đầu file."""
-        return f"(SELECT max(date({self.ts(col)})) FROM {self.t(table)})"
+    #
+    # NEO THEO `t_chi_dinh`, KHÔNG theo `t_tra_kq` — đây là chỗ đã vấp một lần,
+    # đừng đổi lại:
+    #
+    # Neo bằng `max(date(t_tra_kq))` nghe hợp lý ("ngày mới nhất có kết quả") nhưng
+    # SAI trên dữ liệu thật. Nuôi cấy vi sinh mất 24–72h nên kết quả của nó rơi sang
+    # ngày HÔM SAU mọi loại khác. Ngày lớn nhất theo mốc trả kết quả vì thế là cái
+    # ĐUÔI THƯA chỉ còn vài ca chậm: TAT Huyết học/Sinh hóa biến mất khỏi card lẫn
+    # biểu đồ, bảng Critical Values rỗng — mà tất cả đều trả HTTP 200 nên không có
+    # dấu hiệu gì là đang sai. (Đã tái hiện đúng như vậy trên .60 ngày 27/07/2026.)
+    #
+    # `t_chi_dinh` là ngày VẬN HÀNH: mọi ca đều có mốc này và nó dày đều, nên nó
+    # định nghĩa "hôm nay" cho cả module. Các widget vẫn lọc theo đúng cột ngữ nghĩa
+    # của mình (TAT và Critical Values lọc `date(t_tra_kq) = <ngày neo>` như spec),
+    # chỉ có GIÁ TRỊ ngày là chung — nhờ vậy mọi widget nói về cùng một ngày.
 
-    def ngay_bao_cao(self, table: str, col: str) -> str | None:
+    def _ngay_neo(self, table: str) -> str:
+        """SQL CON: ngày báo cáo của một bảng fact = ngày chỉ định mới nhất."""
+        return f"(SELECT max(date({self.ts('t_chi_dinh')})) FROM {self.t(table)})"
+
+    def ngay_bao_cao(self, table: str) -> str | None:
         """Ngày báo cáo dạng ISO ('2026-07-27'). None nếu chưa đọc được / bảng rỗng."""
-        rows = self._q(f"SELECT max(date({self.ts(col)})) AS d FROM {self.t(table)}", None)
+        rows = self._q(
+            f"SELECT max(date({self.ts('t_chi_dinh')})) AS d FROM {self.t(table)}", None)
         return str(rows[0]["d"]) if rows and rows[0]["d"] else None
 
     # ── Truy vấn nền (nhiều nghiệp vụ dùng) ──────────────────────────────────
@@ -137,8 +154,9 @@ class BaseClsRepository:
             f"JOIN {self.t('dim_xet_nghiem')} x ON x.ma_dv_xn = f.ma_xn "
             f"JOIN {self.t('dim_nhom_xn')} n ON n.ma_nhom_xn = x.ma_nhom_xn "
             f"WHERE f.t_tra_kq IS NOT NULL AND f.t_lay_mau IS NOT NULL "
-            f"  AND date({self.ts('f.t_tra_kq')}) = "
-            f"      {self._ngay_moi_nhat('fact_ket_qua_xn', 't_tra_kq')} "
+            # Kết quả TRẢ trong ngày báo cáo (đúng ngữ nghĩa spec), nhưng ngày báo
+            # cáo neo theo t_chi_dinh — xem cảnh báo ở `_ngay_neo`.
+            f"  AND date({self.ts('f.t_tra_kq')}) = {self._ngay_neo('fact_ket_qua_xn')} "
             f"GROUP BY n.ten_nhom_xn "
             f"ORDER BY n.ten_nhom_xn", None)
 

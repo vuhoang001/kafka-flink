@@ -33,7 +33,7 @@ class SamplePipelineService:
 
     def sample_pipeline(self) -> dict:
         row = self.repo.funnel()
-        ngay = self.repo.ngay_bao_cao("fact_ket_qua_xn", "t_chi_dinh")
+        ngay = self.repo.ngay_bao_cao("fact_ket_qua_xn")
         if row is None:
             return {"stages": [], "ngay": ngay, "ngay_label": None}
         return {

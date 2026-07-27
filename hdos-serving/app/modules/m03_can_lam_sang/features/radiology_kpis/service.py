@@ -33,7 +33,7 @@ class RadiologyKpisService:
         self.repo = repo
 
     def kpis(self) -> list[dict]:
-        ngay = self.repo.ngay_bao_cao("fact_cdha", "t_chi_dinh")
+        ngay = self.repo.ngay_bao_cao("fact_cdha")
         moc = f"ngày {dmy(ngay)}" if ngay else None
         return [
             self._card_chi_dinh(moc),
@@ -57,7 +57,7 @@ class RadiologyKpisService:
 
     def _card_tat_ct(self) -> dict:
         row = self.repo.tat_ct()
-        ngay = self.repo.ngay_bao_cao("fact_cdha", "t_tra_kq")
+        ngay = self.repo.ngay_bao_cao("fact_cdha")
         moc = f"ngày {dmy(ngay)}" if ngay else None
         card = {"label": "TAT CT thường", "value": 0, "unit": "phút", "status": "info"}
         if row is None:

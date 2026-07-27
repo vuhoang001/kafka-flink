@@ -56,7 +56,7 @@ class LabKpisService:
     def _cards_tat(self) -> list[dict]:
         """2 card TAT, lấy từ CÙNG câu query với biểu đồ /lab/tat để không lệch nhau."""
         rows = self.repo.tat_theo_nhom_xn()
-        ngay = self.repo.ngay_bao_cao("fact_ket_qua_xn", "t_tra_kq")
+        ngay = self.repo.ngay_bao_cao("fact_ket_qua_xn")
         moc = f"ngày {dmy(ngay)}" if ngay else None
 
         theo_nhom = {r["nhom"]: r for r in rows} if rows else {}
