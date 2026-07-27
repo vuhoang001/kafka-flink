@@ -1,7 +1,9 @@
 """Truy vấn /emergency-unassigned — ca cấp cứu chưa phân công bác sĩ, SILVER.
 
-Điều kiện CỐ ĐỊNH: is_ca_cap_cuu = true AND is_phan_cong_kcb = false. Lọc theo tên/
-mã bệnh nhân (q), phân trang.
+Điều kiện CỐ ĐỊNH: is_ca_cap_cuu = true AND is_phan_cong_kcb = false, và chỉ lấy
+lượt đăng ký TRONG NGÀY HÔM NAY (date(time_dang_ky_kham) = current_date) — đây là
+màn hình điều phối trực, ca chưa phân công của hôm qua không còn ý nghĩa xử lý.
+Lọc theo tên/mã bệnh nhân (q), phân trang.
 
 Ca CHƯA phân công ⇒ chưa vào khám (time_bat_dau_kham NULL, ma_nhan_vien NULL). Nên
 so_phut_cho = số phút CHỜ TỚI HIỆN TẠI = date_diff(đăng ký, COALESCE(bắt đầu,
@@ -14,7 +16,11 @@ from ...common.repository import BaseKcbRepository
 class EmergencyUnassignedRepository(BaseKcbRepository):
     def emergency_unassigned(self, page_size, offset, q_esc) -> tuple[list[dict], int]:
         src = self.silver
-        conds = ["is_ca_cap_cuu = true", "is_phan_cong_kcb = false"]
+        conds = [
+            "is_ca_cap_cuu = true",
+            "is_phan_cong_kcb = false",
+            f"date({src.ts('time_dang_ky_kham')}) = current_date",
+        ]
         if q_esc:
             conds.append(
                 f"(lower(benh_nhan_ten) LIKE lower('%{q_esc}%') "
