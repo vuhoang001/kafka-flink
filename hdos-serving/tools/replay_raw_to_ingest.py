@@ -11,8 +11,12 @@ Chuyện này đã xảy ra thật: bộ sinh mock M04 của bên .66 ghi NDJSON
 không bảng silver nào được tạo. Script này gỡ đúng chỗ kẹt đó — và nói chung là
 đường replay raw → silver mỗi khi silver hỏng mà raw vẫn còn.
 
-LƯU Ý: `make seed-reset` nay XOÁ CẢ RAW, nên đường replay chỉ còn dùng được cho dữ
-liệu KHÔNG do seed sinh ra (bên thứ ba bắn thật, hoặc lô nạp ngoài quy trình seed).
+LƯU Ý: `make seed-reset` xoá raw của prefix SEED (`hdos-raw-seed/`), KHÔNG đụng
+`hdos-raw/` mà script này đọc — xem `purge_raw` trong tools/seed_reset.py. (Câu cũ
+ở đây ghi "seed-reset nay XOÁ CẢ RAW" là sai kể từ khi hai prefix được tách; sửa
+27/07/2026, vì tin theo nó thì sẽ đi tìm dữ liệu ở nhầm chỗ đúng lúc cần cứu hộ.)
+Từ 27/07/2026 `simulator` và `excel-seed` cũng ghi vào prefix seed, nên thứ còn lại
+ở `hdos-raw/` chỉ là dữ liệu bên thứ ba bắn thật hoặc lô nạp ngoài quy trình.
 
 AN TOÀN KHI CHẠY LẠI: silver upsert theo khoá tự nhiên (`overwrite` + `In(key, …)`),
 bắn lại cùng khoá là CẬP NHẬT chứ không nhân đôi. Nhưng RAW thì append-only — mỗi

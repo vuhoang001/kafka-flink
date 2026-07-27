@@ -43,7 +43,22 @@ RAW_SEED_PREFIX = os.environ.get("HDOS_RAW_SEED_PREFIX", "hdos-raw-seed")
 # prefix seed. Tập ĐÓNG và khai ngay tại đây, cố ý: nếu để "hễ source chứa chữ
 # seed" thì một bên gửi thật đặt tên `hospital_seeding` sẽ lọt vào vùng bị xoá
 # định kỳ. Thêm công cụ seed mới thì thêm tên vào đây.
-SEED_SOURCES = frozenset({"seed_reset", "seed_build"})
+#
+# `simulator` + `excel-seed` THÊM 27/07/2026 — cả hai đều là công cụ mock của
+# CHÍNH TA nhưng trước đó rơi vào nhánh "không phải seed" nên ghi thẳng vào
+# `hdos-raw/`. Hai hậu quả đã xảy ra thật, không phải giả định:
+#   * Mock nằm trong vùng mang tên "dữ liệu thật" ⇒ cả bên mình lẫn bên dựng DAG
+#     đều tin `hdos-raw/` là dữ liệu partner. Lúc dọn sự cố kiểu ngày 27/07, cả
+#     hai bên đều tưởng đang bàn chuyện xoá dữ liệu thật của đối tác.
+#   * `purge_raw` chỉ quét prefix seed nên KHÔNG BAO GIỜ dọn được chúng. 62 object
+#     seed sót lại từ trước khi tách prefix đã kẹt vĩnh viễn ở `hdos-raw/` đúng vì
+#     vậy, và mỗi chu kỳ lại bị đọc lại rồi loại lại ở phía lake.
+#
+# ĐÁNH ĐỔI PHẢI BIẾT: từ đây `make seed-reset` sẽ XOÁ luôn dữ liệu simulator, vì
+# nó xoá sạch prefix seed. Đó là lựa chọn có chủ ý — simulator vốn là dữ liệu sinh
+# ra được lại bất cứ lúc nào, còn cái giá của việc để nó lẫn vào vùng không dọn
+# được thì vừa phải trả bằng một sự cố mất ~10.500 dòng/chu kỳ.
+SEED_SOURCES = frozenset({"seed_reset", "seed_build", "simulator", "excel-seed"})
 
 
 def prefix_for(source: str | None) -> str:
