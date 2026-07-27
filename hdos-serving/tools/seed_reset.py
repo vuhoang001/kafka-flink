@@ -13,10 +13,12 @@ Làm gì, theo thứ tự:
      tồn tại thì bỏ qua (ingest sẽ tự tạo lúc nạp). KHÔNG đụng raw zone: NDJSON
      ở `hdos-raw/` là nhật ký append-only để audit/replay — muốn xoá luôn thì
      thêm `--purge-raw`.
-  2. TỊNH TIẾN NGÀY — CSV neo ở `seed_build.ANCHOR`; mặc định dịch toàn bộ mốc
-     thời gian sao cho ANCHOR = HÔM NAY. Không có bước này thì hôm sau mọi màn
-     hình lọc `current_date` (KPI chờ khám, /emergency-unassigned, phòng mổ đang
-     chạy…) sẽ trống trơn. Tắt bằng `--no-shift` nếu muốn đúng ngày trong CSV.
+  2. TỊNH TIẾN THỜI GIAN — CSV neo ở `seed_build.ANCHOR_NOW` (2026-07-27 12:00);
+     mặc định dịch sao cho mốc neo = LÚC CHẠY, tính theo GIỜ VN (xem
+     `bay_gio_dia_phuong`). Timestamp dịch cả ngày lẫn giờ, cột ngày/khoá ngày
+     chỉ dịch theo ngày. Không có bước này thì hôm sau mọi màn hình lọc
+     `current_date` (KPI chờ khám, /emergency-unassigned, phòng mổ đang chạy…)
+     trống trơn, và số phút chờ ra âm. Tắt bằng `--no-shift`.
   3. NẠP  — POST từng bảng lên `/api/v1/ingest/<bảng>`, dim trước fact. Đây là
      ĐÚNG đường dữ liệu thật vẫn đi (validate pydantic → raw NDJSON → upsert
      silver), nên seed không cần đặc quyền gì riêng và không thêm nhánh code nào
@@ -37,7 +39,7 @@ import csv
 import os
 import re
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -102,6 +104,26 @@ def shift_value(col: str, val: str, days: int, delta: timedelta) -> object:
             return d.strftime("%Y%m%d")
         return _EMBEDDED.sub(_fix, val)
     return val
+
+
+def bay_gio_dia_phuong() -> datetime:
+    """"Bây giờ" theo GIỜ VN, không phải giờ của máy đang chạy.
+
+    Cột time_* trong silver là timestamp KHÔNG kèm zone, mang giờ địa phương VN,
+    và session Trino cũng đặt Asia/Ho_Chi_Minh (xem TRINO_TIMEZONE trong
+    app/shared/trino_client.py — có nguyên đoạn chú thích về đúng cái bẫy này).
+    Container chạy UTC, nên `datetime.now()` trong đó sớm hơn dữ liệu 7 tiếng:
+    nạp xong thì mọi ca "đang chờ" hoá ra chờ hơn 400 phút. Vì thế phải quy về
+    cùng một múi giờ với dữ liệu, bất kể tool chạy ở đâu.
+    """
+    tz_name = os.environ.get("TRINO_TIMEZONE", "Asia/Ho_Chi_Minh")
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo(tz_name)
+    except Exception:
+        # image slim có thể thiếu tzdata — lùi về offset cố định của giờ VN.
+        tz = timezone(timedelta(hours=7))
+    return datetime.now(tz).replace(tzinfo=None, second=0, microsecond=0)
 
 
 def fix_dim_date(row: dict) -> dict:
@@ -280,7 +302,7 @@ def main() -> int:
             raise SystemExit(f"Bảng không có trong bộ seed: {sorted(la - set(LOAD_ORDER))}")
         tables = [t for t in LOAD_ORDER if t in la]
 
-    bay_gio = datetime.now().replace(second=0, microsecond=0)
+    bay_gio = bay_gio_dia_phuong()
     if args.no_shift:
         days, delta = 0, timedelta(0)
     else:
