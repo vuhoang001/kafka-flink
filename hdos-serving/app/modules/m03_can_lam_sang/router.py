@@ -1,93 +1,53 @@
+"""M03 Cận lâm sàng (XN + CĐHA) — ROUTER TỔNG (aggregator).
+
+Không còn chứa endpoint nào trực tiếp: mỗi NGHIỆP VỤ là một vertical slice trong
+`features/<ten>/` gồm router/service/schemas riêng (+ repository nếu có đọc dữ
+liệu). File này chỉ gom các sub-router lại dưới cùng prefix /api/v1/m03.
+
+Thêm nghiệp vụ mới = tạo 1 folder trong features/ rồi include router của nó ở đây.
+Phần dùng chung: `common/` (schemas chia sẻ, base repository), `dependencies.py`
+(wiring), `data.py` (mock). Nguồn dữ liệu: app/core/sources.py (ClsSources).
+
+TÌNH TRẠNG NGUỒN (cập nhật theo spec M03) — 8/10 endpoint đọc SỐ THẬT:
+
+  Từ SILVER luồng ingest (fact_ket_qua_xn · fact_cdha · fact_pacs_storage + dim CLS):
+    /lab/kpis · /lab/tat · /lab/critical-values · /lab/sample-pipeline
+    /radiology/kpis · /radiology/orders
+  Từ GOLD mart partner (mart_lab_kpi · mart_radiology_kpi), chuỗi ngày để vẽ xu hướng:
+    /lab/kpi-daily · /radiology/kpi-daily
+  CÒN MOCK — spec M03 không đề cập và cũng không có nguồn:
+    /ai/kpis · /ai/flags   (chỉ số mô hình không nằm trong lakehouse; `fact_cdha`
+                            chưa có cột cờ AI để đếm phim được flag)
+
+NHỮNG WIDGET SPEC ĐÁNH DẤU "No" ĐÃ ĐƯỢC BỎ, không dựng bằng số bịa:
+  · card "Critical Values đợi ack" + 2 cột ack/re-push  — HIS không lưu mốc xác nhận
+  · 2 bậc phễu "Đang vận chuyển" / "Đã nhận mẫu"        — bệnh viện còn lấy mẫu thủ công
+  · panel tỷ lệ từ chối mẫu / QC / delta check          — chưa có nguồn trên HIS EHC
+  · ngưỡng chuẩn + cảnh báo màu trên 2 card TAT         — chờ chốt quy định BYT theo hạng BV
+  · cột Action xem phim của bảng CĐHA                   — đọc kết quả trên HIS/PACS Viewer
+"""
+
 from fastapi import APIRouter
 
-from . import data
-from app.shared.trino_client import dmy, query_or
+from .features.ai_flags.router import router as ai_flags
+from .features.ai_kpis.router import router as ai_kpis
+from .features.lab_critical_values.router import router as lab_critical_values
+from .features.lab_kpi_daily.router import router as lab_kpi_daily
+from .features.lab_kpis.router import router as lab_kpis
+from .features.lab_sample_pipeline.router import router as lab_sample_pipeline
+from .features.lab_tat.router import router as lab_tat
+from .features.radiology_kpi_daily.router import router as radiology_kpi_daily
+from .features.radiology_kpis.router import router as radiology_kpis
+from .features.radiology_orders.router import router as radiology_orders
 
-router = APIRouter(prefix="/api/v1/m03", tags=["M03 · Cận lâm sàng (XN + CĐHA)"])
+router = APIRouter(prefix="/api/v1/m03")
 
-
-@router.get("/lab/kpis")
-def lab_kpis():
-    """Card số XN = số thật ngày mới nhất; TAT thật chỉ có ở số ít dòng testdate sạch."""
-    cards = [dict(c) for c in data.LAB_KPIS]
-    rows = query_or(
-        "SELECT date_key, so_xet_nghiem, tat_phut_tb FROM mart_lab_kpi "
-        "ORDER BY date_key DESC LIMIT 1", None)
-    if rows:
-        r = rows[0]
-        cards[0] = {**cards[0], "label": "Xét nghiệm trong ngày",
-                    "value": r["so_xet_nghiem"], "trend": f"ngày {dmy(r['date_key'])}"}
-        if r["tat_phut_tb"] is not None:
-            cards[1] = {**cards[1], "label": "TAT xét nghiệm TB",
-                        "value": r["tat_phut_tb"], "unit": "phút",
-                        "trend": f"ngày {dmy(r['date_key'])}"}
-    return cards
-
-
-@router.get("/lab/critical-values")
-def critical_values():
-    """Critical Values cần xác nhận trong 30 phút."""
-    return data.CRITICAL_VALUES
-
-
-@router.get("/lab/tat")
-def tat():
-    """TAT theo loại xét nghiệm (phút)."""
-    return data.TAT_BY_TYPE
-
-
-@router.get("/lab/sample-pipeline")
-def sample_pipeline():
-    """Trạng thái mẫu realtime + chỉ số chất lượng mẫu."""
-    return {"stages": data.SAMPLE_PIPELINE, **data.SAMPLE_QUALITY}
-
-
-@router.get("/radiology/kpis")
-def rad_kpis():
-    """Card số ca + TAT CĐHA = số thật ngày mới nhất; PACS/hàng chờ giữ mock."""
-    cards = [dict(c) for c in data.RAD_KPIS]
-    rows = query_or(
-        "SELECT date_key, so_ca_cdha, phut_tra_kq_tb FROM mart_radiology_kpi "
-        "ORDER BY date_key DESC LIMIT 1", None)
-    if rows:
-        r = rows[0]
-        cards[0] = {**cards[0], "label": "Ca CĐHA trong ngày",
-                    "value": r["so_ca_cdha"], "trend": f"ngày {dmy(r['date_key'])}"}
-        if r["phut_tra_kq_tb"] is not None:
-            cards[1] = {**cards[1], "label": "TG trả kết quả TB",
-                        "value": round(r["phut_tra_kq_tb"] / 60, 1), "unit": "h",
-                        "trend": f"ngày {dmy(r['date_key'])}"}
-    return cards
-
-
-@router.get("/radiology/orders")
-def imaging_orders():
-    """Chỉ định CĐHA đang xử lý."""
-    return data.IMAGING_ORDERS
-
-
-@router.get("/ai/kpis")
-def ai_kpis():
-    return data.AI_KPIS
-
-
-@router.get("/ai/flags")
-def ai_flags():
-    """Phim có AI flag — ưu tiên BS đọc."""
-    return data.AI_FLAGS
-
-
-@router.get("/lab/kpi-daily")
-def lab_kpi_daily():
-    """Số xét nghiệm + TAT trung bình theo ngày — gold mart thật."""
-    return query_or(
-        "SELECT date_key, so_xet_nghiem, tat_phut_tb "
-        "FROM mart_lab_kpi ORDER BY date_key DESC LIMIT 30", [])
-
-
-@router.get("/radiology/kpi-daily")
-def radiology_kpi_daily():
-    """Số ca CĐHA + thời gian trả kết quả theo ngày — gold mart thật."""
-    return query_or(
-        "SELECT date_key, so_ca_cdha, phut_tra_kq_tb "
-        "FROM mart_radiology_kpi ORDER BY date_key DESC LIMIT 30", [])
+for _sub in (
+    # Xét nghiệm
+    lab_kpis, lab_kpi_daily, lab_critical_values, lab_tat, lab_sample_pipeline,
+    # Chẩn đoán hình ảnh
+    radiology_kpis, radiology_kpi_daily, radiology_orders,
+    # AI đọc phim
+    ai_kpis, ai_flags,
+):
+    router.include_router(_sub, tags=["M03 · Cận lâm sàng (XN + CĐHA)"])

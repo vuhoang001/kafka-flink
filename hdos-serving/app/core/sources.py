@@ -61,7 +61,7 @@ def default_kcb_sources() -> KcbSources:
     )
     return KcbSources(
         silver=silver,
-        # Mặc định cắm vào iceberg.hdos_silver (dữ liệu ingest mới nhất). Muốn quay
+        # Mặc định cắm vào chính silver luồng ingest (dữ liệu mới nhất). Muốn quay
         # về mart partner: HDOS_SILVER_DM_SCHEMA=polaris_silver.hdos_dm +
         # HDOS_SILVER_DM_TIME_VARCHAR=1.
         silver_dm=Source(
@@ -80,6 +80,45 @@ def default_kcb_sources() -> KcbSources:
 
 
 @dataclass(frozen=True)
+class ClsSources:
+    """Bộ nguồn cho module Cận lâm sàng — XN + CĐHA (m03).
+
+    Hai nguồn, hai vai trò khác hẳn nhau:
+
+    * `gold` — mart đã tổng hợp của partner (`mart_lab_kpi`, `mart_radiology_kpi`)
+      trong `hdos_dw`. ĐANG LÀ NGUỒN THẬT DUY NHẤT của m03: hai card đầu của
+      /lab/kpis và /radiology/kpis cùng hai endpoint /*/kpi-daily đều đọc từ đây.
+    * `silver` — luồng ingest của TA (`fact_ket_qua_xn`, `fact_cdha`,
+      `dim_xet_nghiem`, `dim_nguong_critical`, `dim_trang_thai_cls`…). CHƯA nghiệp
+      vụ nào dùng, khai sẵn vì đây mới là nơi tính được critical values và TAT thật
+      theo từng chỉ số — mart partner chỉ có số tổng theo ngày. Các endpoint còn
+      lại của m03 vẫn trả mock cho tới khi chuyển sang nguồn này.
+
+    Dùng CHUNG biến `HDOS_SILVER_SCHEMA` với m01/m02 để ba module không trỏ lệch.
+    """
+
+    gold: Source    # mart CLS của partner (polaris.hdos_dw) — số tổng theo ngày
+    silver: Source  # silver luồng ingest — timestamp thật, chi tiết từng ca
+
+
+def default_cls_sources() -> ClsSources:
+    """Dựng bộ nguồn m03 từ ENV.
+
+    `gold` trùng đúng nơi router cũ vẫn đọc: trước đây SQL viết tên bảng TRƠN
+    (`FROM mart_lab_kpi`) nên Trino tự ghép catalog/schema mặc định của session
+    (polaris.hdos_dw). Ở đây ghi tên ĐỦ — cùng một bảng, nhưng đọc code là thấy
+    ngay nguồn, và đổi được qua ENV mà không sửa SQL.
+    """
+    return ClsSources(
+        gold=Source(gold.GOLD, time_is_varchar=False),
+        silver=Source(
+            os.environ.get("HDOS_SILVER_SCHEMA", "hdos_silver.hdos_silver"),
+            time_is_varchar=_flag("HDOS_SILVER_TIME_VARCHAR"),
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class NoiTruSources:
     """Bộ nguồn cho module Giường bệnh & Nội trú (m02).
 
@@ -90,7 +129,7 @@ class NoiTruSources:
 
     gold: Source    # warehouse HIS partner — ngayvao/ngayra là timestamp thật
     dm: Source      # data mart luồng ingest (dự phòng cho các nghiệp vụ lai)
-    silver: Source  # silver luồng ingest (iceberg.hdos_silver) — giường M02 ta seed
+    silver: Source  # silver luồng ingest (HDOS_SILVER_SCHEMA) — giường M02 ta seed
 
 
 def default_noi_tru_sources() -> NoiTruSources:
