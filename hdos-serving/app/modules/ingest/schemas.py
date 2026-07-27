@@ -32,7 +32,17 @@ class DimBenhNhan(RawDim):
 class DimNhanVien(RawDim):
     ma_nhan_vien: str | int      # Mã nhân viên
     ten_nhan_vien: str           # Tên bác sĩ
-    vai_tro: str                 # Vai trò trong bệnh viện
+    # Vai trò trong bệnh viện. CÓ NGỮ NGHĨA, không chỉ là nhãn: fact CLS phân biệt
+    # bác sĩ theo vai trò — `fact_ket_qua_xn.ma_bs_dieu_tri` phải là "BS điều trị",
+    # `fact_cdha.ma_bs_doc` phải là "BS đọc". Sai chuỗi này thì bảng CLS lọc ra rỗng.
+    vai_tro: str
+    # Khoa công tác -> dim_phong_ban.ma_phong_ban (vd K_NOI). Cột THÊM SAU theo spec
+    # M03 nên khai optional như tiền lệ `is_su_dung` / `trang_thai_nhap_vien`: payload
+    # cũ thiếu key ⇒ NULL chứ không 422.
+    #
+    # LƯU Ý có sẵn cột `khoa` bên silver (tên khoa dạng chữ) — hai cột KHÁC NHAU,
+    # `ma_khoa` là mã để join, `khoa` là nhãn. Đừng join bằng `khoa`.
+    ma_khoa: str | int | None = None
 
 
 class DimTrangThaiXn(RawDim):
@@ -280,6 +290,23 @@ class DimTrangThaiCls(RawDim):
     loai: str                                # XN / CĐHA
 
 
+class DimTime(RawDim):
+    """Danh mục KHUNG GIỜ trong ngày (mục 12 spec M03).
+
+    Bảng duy nhất trỏ tới nó hiện giờ là `fact_pacs_storage.time_key` — trước đây
+    fact đó nạp được nhưng join ra giờ thì không có gì để join (đã ghi trong
+    docstring của nó). Khai bảng này là bịt nốt chỗ hổng đó.
+
+    `time_key` là HHMM dạng SỐ (1430 = 14:30), KHÔNG phải chuỗi "14:30" — 0930 gửi
+    dạng chuỗi có số 0 đứng đầu sẽ thành 930 khi ép int, lệch mất một khung giờ.
+    """
+
+    time_key: int | str                      # PK, HHMM (vd 1430)
+    gio: int | str                           # 14
+    phut: int | str                          # 30
+    khung_gio: str | None                    # vd "Ca chiều"
+
+
 class FactKetQuaXn(RawDim):
     """GRAIN = 1 kết quả xét nghiệm (1 dòng / 1 chỉ số XN của 1 phiếu).
 
@@ -390,6 +417,131 @@ class FactPacsStorage(RawDim):
     ty_le_su_dung: float | int | str | None
 
 
+# ── Phẫu thuật & gây mê (M04) ───────────────────────────────────────────────
+#
+# Cột lấy theo `tools/mockgen_m04.py` — bộ sinh mock của bên .66 đã ghi NDJSON
+# THẲNG vào raw zone (không qua API này, vì lúc đó chưa có schema M04). Khai ở đây
+# để cùng bộ bảng đó ingest được qua endpoint bình thường; tên cột phải khớp TỪNG
+# CHỮ với mockgen, lệch một cái là Silver đọc ra NULL mà không có lỗi nào báo.
+#
+# mockgen sinh 8 bảng, nhưng `dim_date` của nó TRÙNG KHỚP HOÀN TOÀN `DimDate` đã
+# khai cho M02 (cùng 9 cột) nên dùng lại, không khai bản M04 riêng — hai module
+# chia nhau một bảng lịch là đúng ý đồ star schema.
+#
+# KHÔNG có cột mốc thời gian chi tiết (vào phòng / rạch da / đóng da): HIS không
+# có dữ liệu, PM đã bỏ. Cũng KHÔNG có bảng vật tư — cái đó thuộc M07 kho, không
+# nằm trong fact phẫu thuật (nên `dim_dvt` dưới đây hiện chưa fact nào trỏ tới).
+
+
+class DimPhongMo(RawDim):
+    ma_phong_mo: str | int                   # PK, vd OR_01
+    ten_phong_mo: str                        # vd Phòng mổ 01
+
+
+class DimDichVuPhauThuat(RawDim):
+    """Danh mục dịch vụ phẫu thuật — bảng raw tên `dim_dich_vu` (KHÔNG có hậu tố).
+
+    ⚠️ Tên bảng trống nghĩa: đã có `dim_dich_vu_cdha` bên CLS, nên `dim_dich_vu`
+    trơn dễ bị hiểu nhầm là danh mục dịch vụ dùng chung. Giữ nguyên vì mockgen của
+    partner đã ghi raw dưới tên đó; muốn đổi thành `dim_dv_phau_thuat` thì phải
+    đổi cả hai bên cùng lúc.
+    """
+
+    ma_dv_phau_thuat: str | int              # PK, vd DV_PT01
+    ten_dv_phau_thuat: str
+    # Thời gian mổ TIÊU CHUẨN (phút) — là NGƯỠNG cam kết, không phải số đo. Thời
+    # gian thực tế = time_ket_thuc − time_bat_dau trên fact, so với số này để biết
+    # ca có kéo dài quá mức không. Cùng vai trò với tat_tieu_chuan_phut bên CLS.
+    time_tieu_chuan_phau_thuat: int | str | None
+
+
+class DimTrangThaiPhongMo(RawDim):
+    ma_trang_thai_phong_mo: int | str        # PK: 1 Vệ sinh · 2 Sẵn sàng · 3 Đang mổ
+    ten_trang_thai_phong_mo: str
+
+
+class DimDvt(RawDim):
+    """Đơn vị tính (Cái / Bộ / Chiếc).
+
+    HIỆN CHƯA CÓ FACT NÀO TRỎ TỚI: nó phục vụ vật tư phẫu thuật, mà vật tư thuộc
+    M07 (kho) chứ không nằm trong `fact_phau_thuat`. Khai để nạp được trọn bộ
+    mockgen; khi M07 lên thì bảng này đã sẵn ở silver.
+    """
+
+    dvt_ma: str | int                        # PK, vd DVT01
+    dvt_ten: str
+
+
+class DimTaiBien(RawDim):
+    """Phân loại tai biến. Mã 0 = "Không" — tức MỌI ca đều có giá trị, không NULL.
+
+    Vì thế tỷ lệ tai biến phải đếm `ma_tt_tai_bien <> 0`, KHÔNG phải `IS NOT NULL`.
+    """
+
+    ma_tt_tai_bien: int | str                # PK: 0 Không · 1 do PT · 2 do GM · 3 do thủ thuật
+    mo_ta_tt_tai_bien: str
+
+
+class DimTuVong(RawDim):
+    """Phân loại tử vong. Cũng dùng mã 0 = "Không" như dim_tai_bien — đếm `<> 0`."""
+
+    ma_tinh_trang_tv: int | str              # PK: 0 Không · 1 trên bàn mổ · 2 sau 24 giờ
+    mo_ta_tinh_trang_tv: str
+
+
+class FactPhauThuat(RawDim):
+    """GRAIN = 1 ca phẫu thuật.
+
+    ⚠️ FK LỆCH TÊN với dim: fact gọi `ma_dich_vu` / `ten_dich_vu`, còn
+    `dim_dich_vu` khai PK là `ma_dv_phau_thuat` / `ten_dv_phau_thuat`. Cùng giá trị
+    (DV_PT01) nhưng join phải viết tay — đúng kiểu lệch đã gặp ở
+    `dim_nguong_critical.ma_xn` vs `dim_xet_nghiem.ma_dv_xn`.
+
+    `ma_phong_ban` là cột THÊM so với sheet Mart gốc của DA, đã thống nhất: không
+    có FK khoa thì mọi thống kê theo khoa đều không tính được.
+
+    7 cột nhân sự (bac_si_pt … dieu_duong) đều trỏ `dim_nhan_vien.ma_nhan_vien`.
+    Hai cột phụ (`phu_mo_2`, `phu_me_2`) khai `| None` KHÔNG kèm default theo đúng
+    quy ước chung: ca không có phụ mổ thứ hai là trạng thái THẬT (gửi null), còn
+    vắng hẳn key thường là lỗi phía gửi nên để 422.
+    """
+
+    ca_phau_thuat_id: str | int              # PK, vd PT20260727-001
+    benh_nhan_ma: str | int                  # -> dim_benh_nhan.ma_benh_nhan
+    benh_nhan_ten: str
+    ma_phong_ban: str | int                  # -> dim_phong_ban
+    ma_phong_mo: str | int                   # -> dim_phong_mo
+    ma_dich_vu: str | int                    # -> dim_dich_vu.ma_dv_phau_thuat (lệch tên)
+    ten_dich_vu: str
+    phuong_phap_pttt: str | None             # Mổ mở / Mổ nội soi / …
+    phuong_phap_vo_cam: str | None           # Gây mê NKQ / Gây tê tủy sống / …
+
+    # Mốc thời gian ISO-8601 ĐỦ NGÀY GIỜ. Cùng cảnh báo như FactKetQuaXn: gửi tắt
+    # kiểu '09:00' thì `datetime.fromisoformat` ném lỗi, Silver nuốt và trả NULL —
+    # mốc BIẾN MẤT LẶNG LẼ, không có 422 nào để lần ra.
+    time_bat_dau_phau_thuat: str
+    time_ket_thuc_phau_thuat: str | None     # NULL = ca ĐANG MỔ
+    # Copy ngưỡng phút chuẩn từ dim_dich_vu vào fact (snapshot), CỐ Ý không join
+    # lại dim: dim sửa định mức về sau thì ca cũ vẫn phải giữ ngưỡng lúc đó — cùng
+    # lý do với ref_*/critical_* của fact_ket_qua_xn.
+    time_tieu_chuan_phau_thuat: int | str | None
+
+    ma_trang_thai_phong_mo: int | str | None  # -> dim_trang_thai_phong_mo
+
+    # Kíp mổ & kíp mê — tất cả -> dim_nhan_vien.ma_nhan_vien
+    bac_si_pt: str | int
+    phu_mo_1: str | int | None
+    phu_mo_2: str | int | None
+    bac_si_gay_me: str | int
+    phu_me_1: str | int | None
+    phu_me_2: str | int | None
+    dieu_duong: str | int | None
+
+    ma_tt_tai_bien: int | str | None         # -> dim_tai_bien (0 = không)
+    ma_tinh_trang_tv: int | str | None       # -> dim_tu_vong (0 = không)
+    ngay_key: int | str                      # -> dim_date.ngay_key (YYYYMMDD)
+
+
 # Registry: tên bảng raw ⇄ schema. Thêm dimension mới = thêm 1 dòng ở đây.
 DIM_TABLES: dict[str, type[RawDim]] = {
     "dim_phong_ban": DimPhongBan,
@@ -411,6 +563,14 @@ DIM_TABLES: dict[str, type[RawDim]] = {
     "dim_nhom_dv_cdha": DimNhomDvCdha,
     "dim_dich_vu_cdha": DimDichVuCdha,
     "dim_trang_thai_cls": DimTrangThaiCls,
+    "dim_time": DimTime,                     # khung giờ — fact_pacs_storage.time_key
+    # Phẫu thuật & gây mê (M04) — KHÔNG khai lại `dim_date`, dùng chung bản M02.
+    "dim_phong_mo": DimPhongMo,
+    "dim_dich_vu": DimDichVuPhauThuat,       # tên bảng theo mockgen, không hậu tố
+    "dim_trang_thai_phong_mo": DimTrangThaiPhongMo,
+    "dim_dvt": DimDvt,
+    "dim_tai_bien": DimTaiBien,
+    "dim_tu_vong": DimTuVong,
 }
 
 FACT_TABLES: dict[str, type[RawDim]] = {
@@ -423,6 +583,8 @@ FACT_TABLES: dict[str, type[RawDim]] = {
     "fact_ket_qua_xn": FactKetQuaXn,
     "fact_cdha": FactCdha,
     "fact_pacs_storage": FactPacsStorage,
+    # Phẫu thuật & gây mê (M04)
+    "fact_phau_thuat": FactPhauThuat,
 }
 
 # Endpoint ingest phục vụ cả hai nhóm — tách dict ra chỉ để biết bảng nào là

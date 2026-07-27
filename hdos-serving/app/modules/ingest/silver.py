@@ -1,9 +1,10 @@
-"""Đẩy 1 lô ingest thẳng từ raw → iceberg.hdos_silver.<table> (Parquet, PyIceberg).
+"""Đẩy 1 lô ingest thẳng từ raw → hdos_silver.hdos_silver.<table> (Parquet, PyIceberg).
 
 Gọi NGAY trong request ingest, sau khi raw đã ghi xong. Vì thế API chạy phát là
-dữ liệu vừa nằm ở `hdos-raw` (NDJSON append-only, để audit/replay) VỪA lên
-`iceberg.hdos_silver.<table>` — bảng Iceberg có KIỂU (Parquet), query được luôn từ
-Trino: `SELECT * FROM iceberg.hdos_silver.fact_kham_chua_benh`.
+dữ liệu vừa nằm ở `hdos-raw` (NDJSON append-only, để audit/replay) VỪA lên bảng
+Iceberg có KIỂU (Parquet), query được luôn từ Trino:
+`SELECT * FROM hdos_silver.hdos_silver.fact_kham_chua_benh`.
+(Tên catalog phía Trino đọc từ HDOS_SILVER_SCHEMA — catalog `iceberg` cũ đã gỡ.)
 
 Vì sao PyIceberg chứ không Spark: xử lý phải xảy ra TRONG request (đồng bộ) —
 không thể bật Spark job mỗi lần POST. PyIceberg đọc/ghi MinIO qua pyarrow, không
@@ -195,8 +196,9 @@ TABLE_SPECS = {
         "cols": [
             ("ma_nhan_vien", pa.string(), _str),
             ("ten_nhan_vien", pa.string(), _str),
-            ("vai_tro", pa.string(), _str),
-            ("khoa", pa.string(), _str),
+            ("vai_tro", pa.string(), _str),     # "BS điều trị" / "BS đọc" / "KTV"
+            ("khoa", pa.string(), _str),        # TÊN khoa (nhãn)
+            ("ma_khoa", pa.string(), _str),     # MÃ khoa -> dim_phong_ban (để join)
             ("gioi_tinh", pa.string(), _str),
         ],
     },
@@ -379,6 +381,16 @@ TABLE_SPECS = {
             ("loai", pa.string(), _str),               # XN / CĐHA
         ],
     },
+    "dim_time": {
+        # HHMM dạng SỐ (1430). Gửi "0930" kiểu chuỗi thì _int ra 930 — lệch khung giờ.
+        "key": "time_key",
+        "cols": [
+            ("time_key", pa.int32(), _int),
+            ("gio", pa.int32(), _int),
+            ("phut", pa.int32(), _int),
+            ("khung_gio", pa.string(), _str),   # vd "Ca chiều"
+        ],
+    },
     "fact_giuong_hang_ngay_snapshot": {
         "key": "snapshot_key",               # GRAIN = 1 giường × 1 ngày
         "cols": [
@@ -439,6 +451,87 @@ TABLE_SPECS = {
             ("t_thuc_hien", pa.timestamp("us"), _ts),
             ("t_tra_kq", pa.timestamp("us"), _ts),
             ("tat_phut", pa.int32(), _int),
+        ],
+    },
+    # ── Phẫu thuật & gây mê (M04) ─────────────────────────────────────────────
+    #
+    # `dim_date` KHÔNG khai lại — bản M02 ở trên dùng chung.
+    "dim_phong_mo": {
+        "key": "ma_phong_mo",
+        "cols": [
+            ("ma_phong_mo", pa.string(), _str),
+            ("ten_phong_mo", pa.string(), _str),
+        ],
+    },
+    "dim_dich_vu": {
+        # Danh mục dịch vụ PHẪU THUẬT. Tên bảng không có hậu tố (theo mockgen của
+        # partner) nên dễ lẫn với dim_dich_vu_cdha ở trên — đọc PK để phân biệt.
+        "key": "ma_dv_phau_thuat",
+        "cols": [
+            ("ma_dv_phau_thuat", pa.string(), _str),
+            ("ten_dv_phau_thuat", pa.string(), _str),
+            ("time_tieu_chuan_phau_thuat", pa.int32(), _int),   # ngưỡng phút chuẩn
+        ],
+    },
+    "dim_trang_thai_phong_mo": {
+        "key": "ma_trang_thai_phong_mo",
+        "cols": [
+            ("ma_trang_thai_phong_mo", pa.int32(), _int),   # 1 Vệ sinh · 2 Sẵn sàng · 3 Đang mổ
+            ("ten_trang_thai_phong_mo", pa.string(), _str),
+        ],
+    },
+    "dim_dvt": {
+        # Đơn vị tính cho vật tư — chưa fact nào trỏ tới (vật tư thuộc M07).
+        "key": "dvt_ma",
+        "cols": [
+            ("dvt_ma", pa.string(), _str),
+            ("dvt_ten", pa.string(), _str),
+        ],
+    },
+    "dim_tai_bien": {
+        # Mã 0 = "Không" ⇒ mọi ca đều có giá trị. Tỷ lệ tai biến đếm `<> 0`,
+        # KHÔNG phải `IS NOT NULL`.
+        "key": "ma_tt_tai_bien",
+        "cols": [
+            ("ma_tt_tai_bien", pa.int32(), _int),
+            ("mo_ta_tt_tai_bien", pa.string(), _str),
+        ],
+    },
+    "dim_tu_vong": {
+        "key": "ma_tinh_trang_tv",       # cũng dùng mã 0 = "Không", đếm `<> 0`
+        "cols": [
+            ("ma_tinh_trang_tv", pa.int32(), _int),
+            ("mo_ta_tinh_trang_tv", pa.string(), _str),
+        ],
+    },
+    "fact_phau_thuat": {
+        "key": "ca_phau_thuat_id",       # GRAIN = 1 ca phẫu thuật
+        "cols": [
+            ("ca_phau_thuat_id", pa.string(), _str),   # vd PT20260727-001
+            ("benh_nhan_ma", pa.string(), _str),       # -> dim_benh_nhan
+            ("benh_nhan_ten", pa.string(), _str),
+            ("ma_phong_ban", pa.string(), _str),       # -> dim_phong_ban
+            ("ma_phong_mo", pa.string(), _str),        # -> dim_phong_mo
+            # -> dim_dich_vu.ma_dv_phau_thuat — LỆCH TÊN, join phải viết tay.
+            ("ma_dich_vu", pa.string(), _str),
+            ("ten_dich_vu", pa.string(), _str),
+            ("phuong_phap_pttt", pa.string(), _str),
+            ("phuong_phap_vo_cam", pa.string(), _str),
+            ("time_bat_dau_phau_thuat", pa.timestamp("us"), _ts),
+            ("time_ket_thuc_phau_thuat", pa.timestamp("us"), _ts),   # NULL = đang mổ
+            ("time_tieu_chuan_phau_thuat", pa.int32(), _int),        # snapshot ngưỡng phút
+            ("ma_trang_thai_phong_mo", pa.int32(), _int),
+            # Kíp mổ & kíp mê — đều -> dim_nhan_vien.ma_nhan_vien
+            ("bac_si_pt", pa.string(), _str),
+            ("phu_mo_1", pa.string(), _str),
+            ("phu_mo_2", pa.string(), _str),
+            ("bac_si_gay_me", pa.string(), _str),
+            ("phu_me_1", pa.string(), _str),
+            ("phu_me_2", pa.string(), _str),
+            ("dieu_duong", pa.string(), _str),
+            ("ma_tt_tai_bien", pa.int32(), _int),      # -> dim_tai_bien (0 = không)
+            ("ma_tinh_trang_tv", pa.int32(), _int),    # -> dim_tu_vong (0 = không)
+            ("ngay_key", pa.int32(), _int),            # -> dim_date
         ],
     },
     "fact_pacs_storage": {
@@ -573,7 +666,7 @@ def _dedup(rows, key):
 
 
 def upsert_batch(table: str, rows: list[dict], meta: dict, retries: int = 5) -> dict:
-    """Upsert 1 lô sang iceberg.hdos_silver.<table>. Ném exception nếu thất bại
+    """Upsert 1 lô sang <catalog silver>.<namespace>.<table>. Ném exception nếu thất bại
     (bên gọi bọc try/except để KHÔNG làm hỏng request — raw đã ghi xong)."""
     from pyiceberg.exceptions import CommitFailedException
     from pyiceberg.expressions import In
