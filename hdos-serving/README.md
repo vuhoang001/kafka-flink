@@ -27,6 +27,9 @@ Module **m01** đã tách theo **kiến trúc phân lớp (vertical slice)** —
 một folder `features/<ten>/` gồm router/service/repository/schemas, phần dùng chung
 ở `common/`, nguồn dữ liệu ở `app/core/`. Đây là khuôn mẫu để nhân bản cho các module khác.
 
+- 🧭 **[../docs/hdos/QUY-TRINH-END-TO-END.md](../docs/hdos/QUY-TRINH-END-TO-END.md)** — quy trình xuyên suốt
+  từ ingest tới màn hình front-end (mẫu m01): 9 chặng, ví dụ bám một trường qua 11 bước,
+  công thức thêm cột / bảng / endpoint / module, bảng gỡ lỗi theo chặng.
 - 📘 **[docs/HUONG-DAN-NGUOI.md](docs/HUONG-DAN-NGUOI.md)** — cho lập trình viên: kiến trúc,
   cách chạy, thêm nghiệp vụ end-to-end, đổi nguồn dữ liệu.
 - 🤖 **[docs/HUONG-DAN-AI.md](docs/HUONG-DAN-AI.md)** — spec + template để AI tự sinh nghiệp vụ

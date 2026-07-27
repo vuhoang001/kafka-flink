@@ -83,6 +83,7 @@ kafka-flink/
 
 | Tài liệu | Mô tả |
 |---|---|
+| [docs/hdos/QUY-TRINH-END-TO-END.md](docs/hdos/QUY-TRINH-END-TO-END.md) | ⭐ **Xương sống** — cả vòng dữ liệu: ingest → raw/silver → Trino → API → front-end (mẫu M01), kèm công thức viết tiếp |
 | [docs/hdos/ingest-dimension-api.md](docs/hdos/ingest-dimension-api.md) | ⭐ **Bắt đầu ở đây** — cách bên thứ ba bắn dữ liệu sang |
 | [hdos-serving/docs/BANG-DU-LIEU-INGEST.md](hdos-serving/docs/BANG-DU-LIEU-INGEST.md) | Từ điển dữ liệu các bảng ingest + lệnh `curl` mẫu |
 | [docs/hdos/api-frontend.md](docs/hdos/api-frontend.md) | ⭐ API cho FE: endpoint, filter, field nào THẬT / field nào mock |
