@@ -1,12 +1,12 @@
-"""Business logic /ai/flags — CÒN LÀ MOCK (không cần repository).
+"""Business logic /ai/flags — KHÔNG CÓ NGUỒN, trả rỗng.
 
-Cần cột cờ AI + độ tin cậy trên `fact_cdha` mới thay được bằng số thật; spec CĐHA
-hiện chưa có hai cột đó.
+Trước đây trả mock 3 phim (xuất huyết não, nốt phổi, tràn khí màng phổi) — đã bỏ,
+cùng lý do với /ai/kpis: số bịa trông không khác gì số thật trên màn hình.
+
+Cần cột cờ AI + độ tin cậy trên `fact_cdha` mới dựng được danh sách này.
 """
-
-from ... import data
 
 
 class AiFlagsService:
     def flags(self) -> list[dict]:
-        return data.AI_FLAGS
+        return []

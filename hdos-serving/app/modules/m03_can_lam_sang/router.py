@@ -6,7 +6,11 @@ liệu). File này chỉ gom các sub-router lại dưới cùng prefix /api/v1/
 
 Thêm nghiệp vụ mới = tạo 1 folder trong features/ rồi include router của nó ở đây.
 Phần dùng chung: `common/` (schemas chia sẻ, base repository), `dependencies.py`
-(wiring), `data.py` (mock). Nguồn dữ liệu: app/core/sources.py (ClsSources).
+(wiring). Nguồn dữ liệu: app/core/sources.py (ClsSources).
+
+KHÔNG CÒN `data.py` — module này ĐÃ BỎ SẠCH MOCK. Endpoint nào chưa có nguồn thì
+trả RỖNG kèm nhãn nói rõ, không bao giờ trả số bịa: trên giao diện số bịa trông y
+hệt số thật, và một dashboard vận hành lẫn hai thứ đó thì mọi con số đều mất giá trị.
 
 TÌNH TRẠNG NGUỒN (cập nhật theo spec M03) — 8/10 endpoint đọc SỐ THẬT:
 
@@ -15,9 +19,9 @@ TÌNH TRẠNG NGUỒN (cập nhật theo spec M03) — 8/10 endpoint đọc SỐ
     /radiology/kpis · /radiology/orders
   Từ GOLD mart partner (mart_lab_kpi · mart_radiology_kpi), chuỗi ngày để vẽ xu hướng:
     /lab/kpi-daily · /radiology/kpi-daily
-  CÒN MOCK — spec M03 không đề cập và cũng không có nguồn:
-    /ai/kpis · /ai/flags   (chỉ số mô hình không nằm trong lakehouse; `fact_cdha`
-                            chưa có cột cờ AI để đếm phim được flag)
+  KHÔNG CÓ NGUỒN — trả RỖNG (không mock):
+    /ai/kpis · /ai/flags   (chỉ số mô hình là kết quả đánh giá mô hình, không nằm
+                            trong lakehouse; `fact_cdha` chưa có cột cờ AI để đếm)
 
 NHỮNG WIDGET SPEC ĐÁNH DẤU "No" ĐÃ ĐƯỢC BỎ, không dựng bằng số bịa:
   · card "Critical Values đợi ack" + 2 cột ack/re-push  — HIS không lưu mốc xác nhận
