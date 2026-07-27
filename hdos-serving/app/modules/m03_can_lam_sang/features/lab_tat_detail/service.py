@@ -1,0 +1,118 @@
+"""Business logic /lab/tat-detail — drill-down 2 card "TAT Huyết học/Sinh hóa TB".
+
+Card cho con số TRUNG BÌNH; bảng này cho biết trung bình đó do những ca nào tạo ra,
+ca chậm nhất lên đầu. Đó là toàn bộ mục đích: trung bình 44 phút không phân biệt
+được "cả ngày đều 44 phút" với "17 ca 20 phút + 1 ca 8 tiếng", mà hai tình huống
+đó đòi hai cách xử lý khác hẳn nhau.
+
+`tat_trung_binh` phải bằng ĐÚNG con số trên card. Card tính bằng
+`round(avg(date_diff('minute', t_lay_mau, t_tra_kq)))` trong Trino, nên ở đây làm
+tròn NỬA LÊN cho khớp — `round()` của Python làm tròn về số chẵn (banker's
+rounding): 44.5 ra 44 trong khi Trino ra 45.
+
+Mặc định ngày = ngày báo cáo, cùng lý do đã ghi ở /lab/pending-samples: ingest nạp
+theo lô nên hôm nay có thể chưa có dòng nào.
+"""
+
+import re
+from decimal import ROUND_HALF_UP, Decimal
+
+from .repository import TatDetailRepository
+
+# Ngày là thứ DUY NHẤT phải nối vào SQL, nên chỉ nhận đúng YYYY-MM-DD rồi mới cho
+# xuống repo. Các bộ lọc còn lại (nhóm) lọc trong Python.
+NGAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+PLACEHOLDER = "—"
+
+
+class TatDetailService:
+    def __init__(self, repo: TatDetailRepository):
+        self.repo = repo
+
+    def tat_detail(
+        self,
+        nhom: str | None = None,
+        ngay: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> dict:
+        ngay_bao_cao = self.repo.ngay_bao_cao("fact_ket_qua_xn")
+        ngay_xem = (ngay or "").strip()[:10]
+        if ngay_xem and not NGAY_RE.match(ngay_xem):
+            ngay_xem = ""
+
+        rows = self.repo.tat_tung_ca(ngay_xem or None)
+        if rows is None:
+            # Không đọc được kho — envelope rỗng, KHÔNG giả vờ "không có ca nào".
+            return self._page([], page, page_size,
+                              ngay_xem or ngay_bao_cao, ngay_bao_cao, nhom, [])
+
+        rows = [self._row(r) for r in rows]
+        # Ngày thực sự đang xem: repo đã tự dùng ngày báo cáo khi không truyền, nên
+        # lấy lại từ chính dòng trả về để FE hiện đúng trên DatePicker.
+        ngay_hien = ngay_xem or (rows[0]["ngay_tra_kq"] if rows else ngay_bao_cao)
+
+        # Danh mục nhóm lấy từ chính tập của ngày đó ⇒ không có lựa chọn chết.
+        nhom_options = sorted({r["ten_nhom_xn"] for r in rows})
+
+        if nhom:
+            want = nhom.strip().lower()
+            rows = [r for r in rows if r["ten_nhom_xn"].lower() == want]
+
+        return self._page(rows, page, page_size,
+                          ngay_hien, ngay_bao_cao, nhom, nhom_options)
+
+    @staticmethod
+    def _row(r: dict) -> dict:
+        tat = r["tat_phut"]
+        chuan = r.get("tat_tieu_chuan_phut")
+        return {
+            "id": r["id"],
+            "ma_benh_nhan": r["ma_benh_nhan"],
+            "ten_benh_nhan": r["ten_benh_nhan"] or r["ma_benh_nhan"],
+            "ma_xn": r["ma_xn"] or PLACEHOLDER,
+            "ten_xn": r.get("ten_xn") or PLACEHOLDER,
+            "ten_nhom_xn": r["ten_nhom_xn"],
+            "tat_phut": tat,
+            "tat_tieu_chuan_phut": chuan,
+            # Nhóm chưa chốt ngưỡng (Vi sinh đang vậy) thì KHÔNG có "đạt/không đạt".
+            # Để None chứ đừng lấy 0 làm chuẩn — mọi ca sẽ thành "quá chuẩn".
+            "chenh_lech": None if chuan is None else tat - chuan,
+            "qua_chuan": None if chuan is None else tat > chuan,
+            "ngay_tra_kq": r.get("ngay_tra_kq"),
+            "t_lay_mau": r.get("t_lay_mau"),
+            "t_tra_kq": r.get("t_tra_kq"),
+        }
+
+    @classmethod
+    def _page(cls, rows, page, page_size, ngay, ngay_bao_cao, nhom, nhom_options) -> dict:
+        total = len(rows)
+        start = (page - 1) * page_size
+        return {
+            "items": rows[start:start + page_size],
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+            "total_pages": (total + page_size - 1) // page_size if total else 0,
+            "tat_trung_binh": cls._tb([r["tat_phut"] for r in rows]),
+            "so_ca": total,
+            # Ngưỡng của nhóm đang xem; None khi lọc nhiều nhóm mà chưa nhóm nào có
+            # ngưỡng, hoặc khi bảng rỗng.
+            "tat_tieu_chuan_phut": next(
+                (r["tat_tieu_chuan_phut"] for r in rows
+                 if r["tat_tieu_chuan_phut"] is not None), None),
+            "so_ca_qua_chuan": sum(1 for r in rows if r["qua_chuan"]),
+            "nhom": nhom,
+            "ngay": ngay,
+            "ngay_bao_cao": ngay_bao_cao,
+            "nhom_options": nhom_options,
+        }
+
+    @staticmethod
+    def _tb(values: list[int]) -> int | None:
+        """Trung bình, làm tròn NỬA LÊN cho khớp `round()` của Trino."""
+        if not values:
+            return None
+        tb = Decimal(sum(values)) / Decimal(len(values))
+        return int(tb.quantize(Decimal("1"), rounding=ROUND_HALF_UP))

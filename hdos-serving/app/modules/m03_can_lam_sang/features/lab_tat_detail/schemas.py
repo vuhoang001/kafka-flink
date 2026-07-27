@@ -1,0 +1,50 @@
+"""Contract /lab/tat-detail (riêng nghiệp vụ này)."""
+
+from ...common.schemas import ApiModel
+
+
+class TatCase(ApiModel):
+    """Một ca đã trả kết quả, kèm TAT của chính ca đó."""
+
+    # id_kq_xn — khoá DUY NHẤT của dòng. Một BN có nhiều ca nên `ma_benh_nhan`
+    # không dùng làm rowKey được (bài học m02/inpatients).
+    id: str
+    ma_benh_nhan: str
+    ten_benh_nhan: str
+    ma_xn: str
+    ten_xn: str
+    ten_nhom_xn: str
+    tat_phut: int
+    # Ngưỡng của nhóm (dim_nhom_xn). NULL = nhóm chưa được chốt ngưỡng — Vi sinh
+    # đang như vậy. Khi NULL thì `chenh_lech`/`qua_chuan` cũng NULL: không có chuẩn
+    # thì không có "đạt hay không đạt", đừng lấy 0 làm chuẩn.
+    tat_tieu_chuan_phut: int | None = None
+    chenh_lech: int | None = None
+    qua_chuan: bool | None = None
+    ngay_tra_kq: str | None = None
+    t_lay_mau: str | None = None
+    t_tra_kq: str | None = None
+
+
+class TatDetailPage(ApiModel):
+    """Envelope phân trang + phần tổng hợp của drawer."""
+
+    items: list[TatCase]
+    page: int
+    page_size: int
+    total: int
+    total_pages: int
+
+    # Hai số này PHẢI khớp card đã bấm ("44 phút", "18 ca · ngày 27/07"): cùng công
+    # thức, cùng bộ ca. Tính lại theo cách khác là cách chắc chắn nhất để card và
+    # drawer nói hai số khác nhau.
+    tat_trung_binh: int | None = None
+    so_ca: int = 0
+    tat_tieu_chuan_phut: int | None = None
+    # Số ca vượt ngưỡng chuẩn — lý do người ta mở drawer này ra.
+    so_ca_qua_chuan: int = 0
+
+    nhom: str | None = None          # nhóm XN đang lọc
+    ngay: str | None = None          # ngày trả kết quả đang xem
+    ngay_bao_cao: str | None = None
+    nhom_options: list[str] = []

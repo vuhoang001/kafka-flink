@@ -16,7 +16,8 @@ TÌNH TRẠNG NGUỒN (cập nhật theo spec M03) — 7/9 endpoint đọc SỐ 
 SILVER luồng ingest (fact_ket_qua_xn · fact_cdha · fact_pacs_storage + dim CLS):
 
     /lab/kpis · /lab/tat · /lab/critical-values · /lab/sample-pipeline
-    /lab/pending-samples · /radiology/kpis · /radiology/orders · /radiology/kpi-daily
+    /lab/pending-samples · /lab/tat-detail · /radiology/kpis · /radiology/orders
+    /radiology/kpi-daily
 
   Không còn endpoint nào đọc GOLD: hai `*/kpi-daily` đã chuyển sang silver ngày
   27/07/2026 vì mart partner đóng băng ở 2026-06-03 (lý do đầy đủ trong
@@ -46,6 +47,7 @@ from .features.lab_critical_values.router import router as lab_critical_values
 from .features.lab_kpis.router import router as lab_kpis
 from .features.lab_pending_samples.router import router as lab_pending_samples
 from .features.lab_sample_pipeline.router import router as lab_sample_pipeline
+from .features.lab_tat_detail.router import router as lab_tat_detail
 from .features.lab_tat.router import router as lab_tat
 from .features.radiology_kpi_daily.router import router as radiology_kpi_daily
 from .features.radiology_kpis.router import router as radiology_kpis
@@ -56,8 +58,8 @@ router = APIRouter(prefix="/api/v1/m03")
 for _sub in (
     # Xét nghiệm
     lab_kpis, lab_critical_values, lab_tat, lab_sample_pipeline,
-    # Drill-down của card "Mẫu đang xử lý"
-    lab_pending_samples,
+    # Drill-down của các card KPI xét nghiệm
+    lab_pending_samples, lab_tat_detail,
     # Chẩn đoán hình ảnh
     radiology_kpis, radiology_kpi_daily, radiology_orders,
     # AI đọc phim
