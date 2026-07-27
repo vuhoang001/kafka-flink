@@ -100,11 +100,14 @@ WHERE f.is_critical
 ORDER BY f.t_tra_kq DESC;
 
 
--- ── 4. /lab/sample-pipeline (phễu 4 bậc) ─────────────────────────────────────
---    Bậc là TÍCH LUỸ ("đã đi được tới đây") nên số giảm dần, trừ "Đang thực hiện"
---    vốn là ảnh chụp hàng đang nằm trong máy.
+-- ── 4. /lab/sample-pipeline (phễu 5 bậc) ─────────────────────────────────────
+--    chi_dinh/da_lay_mau/tra_ket_qua là TÍCH LUỸ ("đã đi được tới đây") nên giảm
+--    dần. chua_thuc_hien + dang_thuc_hien là ảnh chụp HÀNG TỒN, chia đôi số mẫu
+--    chưa có kết quả (chờ trước máy / đang trong máy) — cộng lại phải bằng card
+--    "Mẫu đang xử lý" ở mục 1.
 SELECT count_if(t_chi_dinh  IS NOT NULL)                        AS chi_dinh,
        count_if(t_lay_mau   IS NOT NULL)                        AS da_lay_mau,
+       count_if(t_lay_mau   IS NOT NULL AND t_thuc_hien IS NULL) AS chua_thuc_hien,
        count_if(t_thuc_hien IS NOT NULL AND t_tra_kq IS NULL)   AS dang_thuc_hien,
        count_if(t_tra_kq    IS NOT NULL)                        AS tra_ket_qua
 FROM fact_ket_qua_xn
