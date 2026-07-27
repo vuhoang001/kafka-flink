@@ -1,5 +1,0 @@
-name: data_quality
-version: '1.0'
-profile: data_quality
-model-paths: ["models"]
-test-paths: ["tests"]

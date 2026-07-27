@@ -1,0 +1,20 @@
+{
+  "_comment": "Ảnh chụp catalogdb (iceberg-rest JdbcCatalog) trước khi gỡ postgres, 2026-07-27.",
+  "_why": "Polaris là catalog rỗng khi tạo mới — nó KHÔNG tự quét bucket để nhận ra bảng. Đây là bản đồ metadata.json mới nhất của từng bảng, dùng cho register_table sang Polaris. Mất file này thì phải dò tay file metadata số cao nhất trong từng thư mục.",
+  "_source_catalog": "rest_backend / namespace hdos_silver",
+  "_bucket": "s3://hdos-warehouse/hdos_silver/",
+  "tables": [
+    { "table": "dim_benh_nhan",           "metadata_location": "s3://hdos-warehouse/hdos_silver/dim_benh_nhan/metadata/00001-76bbb8f3-6558-45ce-b116-fd796c77cec0.metadata.json" },
+    { "table": "dim_giuong_benh",         "metadata_location": "s3://hdos-warehouse/hdos_silver/dim_giuong_benh/metadata/00001-a05acd9b-dfc5-41b3-b9a4-918f7322ef05.metadata.json" },
+    { "table": "dim_loai_su_kien_giuong", "metadata_location": "s3://hdos-warehouse/hdos_silver/dim_loai_su_kien_giuong/metadata/00001-665e9095-931b-4df3-a360-23865dde244e.metadata.json" },
+    { "table": "dim_nhan_vien",           "metadata_location": "s3://hdos-warehouse/hdos_silver/dim_nhan_vien/metadata/00001-99f33bc1-63c6-478d-8608-acb5f8f606ec.metadata.json" },
+    { "table": "dim_phong_ban",           "metadata_location": "s3://hdos-warehouse/hdos_silver/dim_phong_ban/metadata/00001-a5ac0ecb-5b02-4c8a-b989-469b8284cc77.metadata.json" },
+    { "table": "dim_trang_thai_dt",       "metadata_location": "s3://hdos-warehouse/hdos_silver/dim_trang_thai_dt/metadata/00004-3e29c8d9-04a3-4ffc-a9c5-db71f7bbe585.metadata.json" },
+    { "table": "dim_trang_thai_kham",     "metadata_location": "s3://hdos-warehouse/hdos_silver/dim_trang_thai_kham/metadata/00001-f358b974-c44f-4bfa-93ae-b5f8512dc7d0.metadata.json" },
+    { "table": "dim_trang_thai_xn",       "metadata_location": "s3://hdos-warehouse/hdos_silver/dim_trang_thai_xn/metadata/00001-64dcec6a-4a4e-4241-a3af-cfef10f645bb.metadata.json" },
+    { "table": "dim_tt_thanh_toan",       "metadata_location": "s3://hdos-warehouse/hdos_silver/dim_tt_thanh_toan/metadata/00001-75726c06-cc18-4638-905a-1acf9e860ef2.metadata.json" },
+    { "table": "fact_dieu_tri",           "metadata_location": "s3://hdos-warehouse/hdos_silver/fact_dieu_tri/metadata/00009-e42e3684-61a8-4d3b-b111-dbc9a7b7a5d9.metadata.json" },
+    { "table": "fact_giuong_thay_doi",    "metadata_location": "s3://hdos-warehouse/hdos_silver/fact_giuong_thay_doi/metadata/00001-e95617b4-d01b-4635-b939-bea50b302725.metadata.json" },
+    { "table": "fact_kham_chua_benh",     "metadata_location": "s3://hdos-warehouse/hdos_silver/fact_kham_chua_benh/metadata/00001-e71e8353-aaa1-4a48-9e86-f33dcbd7033e.metadata.json" }
+  ]
+}
