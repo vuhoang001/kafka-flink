@@ -83,6 +83,15 @@ def _catalog_singleton():
                 "s3.secret-access-key": os.environ.get("AWS_SECRET_ACCESS_KEY", ""),
                 "s3.path-style-access": "true",
                 "s3.region": os.environ.get("AWS_REGION", "us-east-1"),
+                # TẮT credential vending. PyIceberg mặc định gắn header
+                # X-Iceberg-Access-Delegation: vended-credentials (rest/__init__.py:773
+                # dùng setdefault, nên đặt sẵn ở đây là đè được). Polaris + MinIO KHÔNG
+                # vend được key → mọi lời gọi trả:
+                #     "Credential vending was requested ... but no credentials are available"
+                # Bẫy khó thấy: Polaris VẪN thực hiện thao tác rồi mới lỗi ở bước trả
+                # credential — register_table báo lỗi nhưng bảng đã tạo xong. Client
+                # cầm static key S3 bên trên nên không cần vending.
+                "header.X-Iceberg-Access-Delegation": "",
             },
         )
     return _catalog
