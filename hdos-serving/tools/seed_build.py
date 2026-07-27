@@ -212,6 +212,28 @@ def so_ca_ngay(rng, nen: int, d: date, off: int) -> int:
     return max(3, round(n))
 
 
+# Giờ đăng ký khám — KHÔNG rải đều 7–16h. Phòng khám dồn đầu giờ sáng (bệnh nhân
+# nhịn ăn để lấy máu), giảm dần, nghỉ trưa, rồi một đợt nhỏ đầu giờ chiều. Rải đều
+# là dấu hiệu máy sinh dễ thấy nhất trên biểu đồ theo giờ — và vì `time_chi_dinh_cls`
+# suy ra từ mốc này nên giờ chỉ định xét nghiệm cũng phẳng theo.
+GIO_KHAM = [(7, 20), (8, 22), (9, 15), (10, 10), (11, 6),
+            (13, 9), (14, 7), (15, 6), (16, 5)]
+
+
+def gio_dang_ky(rng) -> tuple[int, int]:
+    gio = rng.choices([g for g, _ in GIO_KHAM], weights=[w for _, w in GIO_KHAM])[0]
+    return gio, rng.randint(0, 59)
+
+
+# Tần suất chỉ định từng xét nghiệm. Rút đều 10 loại (bản trước) cho ra "Cấy máu"
+# 11.3% — ngang Tiểu cầu, trong khi cấy máu chỉ định khi NGHI NHIỄM KHUẨN nên thực
+# tế chỉ vài phần trăm. Trọng số ở đây theo thứ tự phổ biến thật của khối ngoại trú.
+TRONG_SO_XN = {
+    "XN_CBC": 22, "XN_GLU": 18, "XN_CRE": 13, "XN_K": 11, "XN_NA": 10,
+    "XN_HGB": 9, "XN_PLT": 8, "XN_TRO": 5, "XN_CUL": 3, "XN_URI": 1,
+}
+
+
 def tat_quanh_chuan(rng, chuan: int | None) -> int:
     """Thời lượng (phút) của một ca CLS, RÚT QUANH CHUẨN của chính nhóm đó.
 
@@ -269,10 +291,17 @@ def gen_dims(rng) -> dict[str, list[dict]]:
     # M04 (kíp mổ + kíp mê). Vai trò viết theo chú thích trong silver.TABLE_SPECS.
     vai_tro_plan = (["BS điều trị"] * 20 + ["BS phẫu thuật"] * 8 + ["BS gây mê"] * 5
                     + ["BS đọc"] * 4 + ["KTV"] * 5 + ["Điều dưỡng"] * 8)
+    # Khoa chia VÒNG TRÒN theo từng vai trò, không bốc ngẫu nhiên: bốc ngẫu nhiên
+    # thì có khoa không còn bác sĩ điều trị nào, và lượt khám của khoa đó buộc phải
+    # mượn bác sĩ khoa khác — soi ra ngay là dữ liệu bịa.
+    ma_khoa_list = [d for d, _, _ in DEPTS]
+    dem_vai_tro: dict[str, int] = {}
     nhan_vien = []
     for i, vt in enumerate(vai_tro_plan, start=1):
         nam = rng.random() < 0.55
-        khoa = rng.choice([d for d, _, _ in DEPTS])
+        k = dem_vai_tro.get(vt, 0)
+        dem_vai_tro[vt] = k + 1
+        khoa = ma_khoa_list[k % len(ma_khoa_list)]
         nhan_vien.append({
             "ma_nhan_vien": f"NV{i:03d}",
             "ten_nhan_vien": ten_nguoi(rng, nam),
@@ -362,6 +391,13 @@ def gen_kcb(rng, dims) -> list[dict]:
     """
     bac_si = [n["ma_nhan_vien"] for n in dims["dim_nhan_vien"]
               if n["vai_tro"] == "BS điều trị"]
+    # Bác sĩ khám phải LÀ NGƯỜI CỦA KHOA đó. Bốc ngẫu nhiên toàn viện (bản trước)
+    # cho ra chỉ ~1/7 lượt có bác sĩ đúng khoa — đúng bằng xác suất ngẫu nhiên, và
+    # kéo theo mọi chỉ định CLS sinh từ lượt khám cũng lệch khoa.
+    bs_theo_khoa: dict[str, list[str]] = {}
+    for n in dims["dim_nhan_vien"]:
+        if n["vai_tro"] == "BS điều trị":
+            bs_theo_khoa.setdefault(n["ma_khoa"], []).append(n["ma_nhan_vien"])
     bn = dims["dim_benh_nhan"]
     rows, stt = [], 0
 
@@ -372,7 +408,7 @@ def gen_kcb(rng, dims) -> list[dict]:
         p = rng.choice(bn)
         dept = EMERGENCY_DEPT if cap_cuu else rng.choice(NON_EMERGENCY)
         if dang_ky is None:
-            dang_ky = at(d, rng.randint(7, 16), rng.randint(0, 59))
+            dang_ky = at(d, *gio_dang_ky(rng))
         co_xn = rng.random() < 0.55
 
         r = {
@@ -397,7 +433,7 @@ def gen_kcb(rng, dims) -> list[dict]:
             return r
 
         bat_dau = dang_ky + timedelta(minutes=rng.randint(15, 71))
-        r["ma_nhan_vien"] = rng.choice(bac_si)
+        r["ma_nhan_vien"] = rng.choice(bs_theo_khoa.get(dept) or bac_si)
         r["time_bat_dau_kham"] = iso(bat_dau)
 
         if trang_thai == KT_DANG_KHAM:
@@ -582,71 +618,99 @@ def gen_noi_tru(rng, dims):
     return dim_giuong, dieu_tri, su_kien, snapshots
 
 
+def chon_panel(rng, n: int) -> list[str]:
+    """Chọn n chỉ số KHÁC NHAU cho một phiếu, theo tần suất chỉ định thật."""
+    ma, w = list(TRONG_SO_XN), list(TRONG_SO_XN.values())
+    chon: list[str] = []
+    while len(chon) < n and ma:
+        x = rng.choices(ma, weights=w)[0]
+        i = ma.index(x)
+        ma.pop(i); w.pop(i)
+        chon.append(x)
+    return chon
+
+
 # ── FACT M03: xét nghiệm & CĐHA & PACS ────────────────────────────────────────
-def gen_cls(rng, dims):
+def gen_cls(rng, dims, kcb_rows, dieu_tri):
+    """CLS sinh TỪ lượt khám và lượt nội trú, KHÔNG sinh rời.
+
+    Bản trước rút mọi thuộc tính độc lập (bệnh nhân random, khoa random, bác sĩ
+    random, giờ random) nên dữ liệu "đúng cấu trúc mà sai đời": chỉ 36% ca XN có
+    lượt khám cùng ngày, 11% ca có khoa chỉ định trùng khoa của bác sĩ chỉ định
+    (đúng bằng 1/7 — tức ngẫu nhiên thuần), và mỗi phiếu chỉ định vỏn vẹn 1 chỉ số.
+
+    Nay một lượt khám có `time_chi_dinh_cls` = MỘT PHIẾU, gồm 1–4 chỉ số. Bệnh
+    nhân, khoa, bác sĩ và giờ chỉ định lấy thẳng từ lượt đó, nên mọi liên kết tự
+    đúng và giờ chỉ định thừa hưởng luôn dáng giờ của phòng khám.
+    """
     xn_by_ma = {x[0]: x for x in XET_NGHIEM}
     crit_by_ma = {c[0]: c for c in NGUONG_CRITICAL}
     nhom_tat = {n[0]: n[2] for n in NHOM_XN}
-    bs_dt = [n["ma_nhan_vien"] for n in dims["dim_nhan_vien"] if n["vai_tro"] == "BS điều trị"]
     bs_doc = [n["ma_nhan_vien"] for n in dims["dim_nhan_vien"] if n["vai_tro"] == "BS đọc"]
-    bn = dims["dim_benh_nhan"]
+    bs_theo_khoa: dict[str, list[str]] = {}
+    for n in dims["dim_nhan_vien"]:
+        if n["vai_tro"] == "BS điều trị":
+            bs_theo_khoa.setdefault(n["ma_khoa"], []).append(n["ma_nhan_vien"])
+    moi_bs = [n["ma_nhan_vien"] for n in dims["dim_nhan_vien"] if n["vai_tro"] == "BS điều trị"]
+    ten_bn = {p["ma_benh_nhan"]: p["ten_benh_nhan"] for p in dims["dim_benh_nhan"]}
 
-    # Ca ĐÃ XẢY RA hay CHƯA do MỐC THỜI GIAN quyết định, không phải một cờ ngẫu
-    # nhiên: rút t_chi_dinh và thời lượng trước, mốc nào rơi sau ANCHOR_NOW thì để
-    # NULL. Nhờ vậy hàng tồn (mẫu đang chạy, ca chờ đọc) sinh ra ĐÚNG như thật —
-    # và vi sinh 24–72h tự nhiên nằm lại trong hàng chờ nhiều ngày.
-    ket_qua, kq_id = [], 1
-    for off in range(KCB_DAYS - 1, -1, -1):
-        d = ANCHOR - timedelta(days=off)
-        for _ in range(so_ca_ngay(rng, 24, d, off)):
-            ma_xn, ten, nhom, don_vi, lo, hi = xn_by_ma[rng.choice(list(xn_by_ma))]
-            p = rng.choice(bn)
-            if off == 0:
-                # Hôm nay: chỉ định rải từ đầu ca tới "bây giờ".
-                chi_dinh = ANCHOR_NOW - timedelta(minutes=rng.randint(15, 380))
-            else:
-                chi_dinh = at(d, rng.randint(7, 17), rng.randint(0, 59))
+    def bs_cua_khoa(khoa):
+        return rng.choice(bs_theo_khoa.get(khoa) or moi_bs)
 
-            lay_mau = chi_dinh + timedelta(minutes=rng.randint(5, 25))
+    ket_qua, kq_id, phieu_seq = [], 1, 0
+    for v in kcb_rows:
+        if not v["time_chi_dinh_cls"]:
+            continue
+        phieu_seq += 1
+        chi_dinh_goc = datetime.fromisoformat(v["time_chi_dinh_cls"])
+        lay_mau_goc = (datetime.fromisoformat(v["time_lay_mau"])
+                       if v["time_lay_mau"] else
+                       chi_dinh_goc + timedelta(minutes=rng.randint(5, 25)))
+        ngay = chi_dinh_goc.date()
+        ma_phieu = f"PCD{ngay.strftime('%Y%m%d')}{phieu_seq:04d}"
+        ma_mau = f"MAU{ngay.strftime('%Y%m%d')}{phieu_seq:04d}"
+        # Bác sĩ của lượt khám; lượt chưa phân công thì lấy BS cùng khoa.
+        bs = v["ma_nhan_vien"] or bs_cua_khoa(v["ma_phong_ban"])
+
+        for ma_xn in chon_panel(rng, rng.choices([1, 2, 3, 4], weights=[40, 32, 20, 8])[0]):
+            _, ten, nhom, don_vi, lo, hi = xn_by_ma[ma_xn]
+            lay_mau = lay_mau_goc
             tat_phut = tat_quanh_chuan(rng, nhom_tat[nhom])
             thuc_hien = lay_mau + timedelta(minutes=max(5, int(tat_phut * rng.uniform(0.25, 0.6))))
             tra = lay_mau + timedelta(minutes=tat_phut)
-
-            # Lọc theo hiện tại: chưa tới giờ thì chưa có mốc.
             if thuc_hien > ANCHOR_NOW:
                 thuc_hien = None
             if tra > ANCHOR_NOW:
                 tra = None
             xong = tra is not None
-            trang_thai_xn = ("TT_XN_KQ" if xong
-                             else "TT_XN_TH" if thuc_hien else "TT_XN_LM")
-            tat = int((tra - lay_mau).total_seconds() // 60) if tra else ""
+            trang_thai_xn = ("TT_XN_KQ" if xong else "TT_XN_TH" if thuc_hien else "TT_XN_LM")
 
             dinh_tinh = ma_xn in XN_DINH_TINH
             crit = crit_by_ma.get(ma_xn)
             gia_tri, bat_thuong, nguy_kich = "", False, False
             if xong and not dinh_tinh and lo is not None:
-                # 12% ra ngoài khoảng tham chiếu, trong đó vài ca chạm ngưỡng nguy kịch.
                 if rng.random() < 0.12:
-                    gia_tri = round(hi * rng.uniform(1.05, 1.6), 2)
+                    # Bất thường có CẢ HAI PHÍA — bản trước chỉ đẩy lên cao, nên
+                    # không bao giờ có ca thiếu máu / hạ kali, vốn phổ biến hơn.
+                    if rng.random() < 0.55:
+                        gia_tri = round(hi * rng.uniform(1.05, 1.5), 2)
+                        nguy_kich = bool(crit and crit[2] is not None and gia_tri > crit[2])
+                    else:
+                        gia_tri = round(max(0.0, lo * rng.uniform(0.45, 0.92)), 2)
+                        nguy_kich = bool(crit and crit[1] is not None and gia_tri < crit[1])
                     bat_thuong = True
-                    if crit and crit[2] is not None and gia_tri > crit[2]:
-                        nguy_kich = True
                 else:
                     gia_tri = round(rng.uniform(lo, hi), 2)
             ket_qua.append({
-                "id_kq_xn": kq_id, "ma_benh_nhan": p["ma_benh_nhan"], "ma_xn": ma_xn,
-                "ma_bs_dieu_tri": rng.choice(bs_dt),
-                "ma_khoa_cd": rng.choice(NON_EMERGENCY),
+                "id_kq_xn": kq_id, "ma_benh_nhan": v["benh_nhan_ma"], "ma_xn": ma_xn,
+                "ma_bs_dieu_tri": bs,
+                "ma_khoa_cd": v["ma_phong_ban"],
                 "ma_trang_thai_cls": trang_thai_xn,
-                # date_key_tra_kq lấy theo NGÀY CỦA t_tra_kq, không phải ngày chỉ
-                # định: vi sinh nuôi cấy 24–72h nên hai ngày này khác nhau.
-                "date_key_chi_dinh": dkey(d),
+                # date_key_tra_kq theo NGÀY CỦA t_tra_kq: vi sinh nuôi cấy 24–72h
+                # nên nó khác ngày chỉ định.
+                "date_key_chi_dinh": dkey(ngay),
                 "date_key_tra_kq": dkey(tra.date()) if xong else "",
-                # Ngày nhúng trong mã dùng ĐỦ 4 chữ số năm: loader tịnh tiến ngày
-                # cũng vá lại các mã này, và nó chỉ nhận diện được dạng YYYYMMDD.
-                "ma_mau": f"MAU{d.strftime('%Y%m%d')}{kq_id:04d}",
-                "ma_phieu_cd": f"PCD{d.strftime('%Y%m%d')}{rng.randint(1, 400):03d}",
+                "ma_mau": ma_mau, "ma_phieu_cd": ma_phieu,
                 "gia_tri_so": gia_tri,
                 "gia_tri_text": (rng.choice(["Âm tính", "Dương tính"]) if (xong and dinh_tinh) else ""),
                 "don_vi": don_vi or "",
@@ -654,47 +718,79 @@ def gen_cls(rng, dims):
                 "critical_low": "" if not crit or crit[1] is None else crit[1],
                 "critical_high": "" if not crit or crit[2] is None else crit[2],
                 "is_critical": b(nguy_kich), "is_abnormal": b(bat_thuong),
-                "t_chi_dinh": iso(chi_dinh), "t_lay_mau": iso(lay_mau),
-                "t_thuc_hien": iso(thuc_hien), "t_tra_kq": iso(tra), "tat_phut": tat,
+                "t_chi_dinh": iso(chi_dinh_goc), "t_lay_mau": iso(lay_mau),
+                "t_thuc_hien": iso(thuc_hien), "t_tra_kq": iso(tra),
+                "tat_phut": int((tra - lay_mau).total_seconds() // 60) if tra else "",
             })
             kq_id += 1
 
+
+    # CĐHA cũng bám vào ca thật: một phần từ lượt khám ngoại trú có chỉ định CLS,
+    # phần lớn từ lượt NỘI TRÚ (bệnh nhân nằm viện được chụp nhiều hơn hẳn). Khoa
+    # chỉ định lấy từ chính lượt đó; `ma_bs_doc` là bác sĩ ĐỌC phim nên vẫn là bác
+    # sĩ chẩn đoán hình ảnh, không phải bác sĩ chỉ định.
+    #
+    # Tần suất dịch vụ theo thực tế: X-quang áp đảo, MRI hiếm nhất.
+    dv_w = {"XQ_NGUC": 28, "XQ_CHI": 17, "CT_SO_NAO": 15, "CT_NGUC": 11,
+            "CT_BUNG": 11, "MRI_SO_NAO": 10, "MRI_COT_SONG": 8}
+    dv_by_ma = {d[0]: d for d in DICH_VU_CDHA}
+
     cdha, id_cd = [], 1
-    for off in range(KCB_DAYS - 1, -1, -1):
-        d = ANCHOR - timedelta(days=off)
-        for _ in range(so_ca_ngay(rng, 20, d, off)):
-            ma_dv, ten_dv, modality, tat_chuan = rng.choice(DICH_VU_CDHA)
-            p = rng.choice(bn)
-            if off == 0:
-                chi_dinh = ANCHOR_NOW - timedelta(minutes=rng.randint(15, 400))
-            else:
-                chi_dinh = at(d, rng.randint(7, 18), rng.randint(0, 59))
-            # TAT CĐHA đo từ CHỈ ĐỊNH (khác XN — xem radiology_kpis/repository.py),
-            # và rút quanh chuẩn của chính dịch vụ đó.
-            tat_phut = tat_quanh_chuan(rng, tat_chuan)
-            thuc_hien = chi_dinh + timedelta(minutes=max(5, int(tat_phut * rng.uniform(0.3, 0.7))))
-            tra = chi_dinh + timedelta(minutes=tat_phut)
-            if thuc_hien > ANCHOR_NOW:
-                thuc_hien = None
-            if tra > ANCHOR_NOW:
-                tra = None
-            xong = tra is not None
-            trang_thai_ha = ("TT_HA_KQ" if xong
-                             else "TT_HA_TH" if thuc_hien else "TT_HA_CD")
-            cdha.append({
-                "id_cdha": id_cd, "ma_benh_nhan": p["ma_benh_nhan"],
-                "ma_dv_cdha": ma_dv, "ma_modality": modality,
-                "ma_bs_doc": rng.choice(bs_doc), "ma_khoa_cd": rng.choice(NON_EMERGENCY),
-                "ma_trang_thai": trang_thai_ha,
-                "date_key_chi_dinh": dkey(d),
-                "date_key_tra_kq": dkey(tra.date()) if xong else "",
-                "ma_phieu_cd": f"PCD{d.strftime('%Y%m%d')}{rng.randint(1, 400):03d}",
-                "accession_number": f"ACC{d.strftime('%Y%m%d')}{id_cd:05d}",
-                "t_chi_dinh": iso(chi_dinh), "t_thuc_hien": iso(thuc_hien),
-                "t_tra_kq": iso(tra),
-                "tat_phut": int((tra - chi_dinh).total_seconds() // 60) if tra else "",
-            })
-            id_cd += 1
+
+    def them_cdha(ma_bn, khoa, chi_dinh):
+        nonlocal id_cd
+        ma_dv = rng.choices(list(dv_w), weights=list(dv_w.values()))[0]
+        _, ten_dv, modality, tat_chuan = dv_by_ma[ma_dv]
+        # TAT CĐHA đo từ CHỈ ĐỊNH (khác XN — xem radiology_kpis/repository.py),
+        # rút quanh chuẩn của chính dịch vụ đó.
+        tat_phut = tat_quanh_chuan(rng, tat_chuan)
+        thuc_hien = chi_dinh + timedelta(minutes=max(5, int(tat_phut * rng.uniform(0.3, 0.7))))
+        tra = chi_dinh + timedelta(minutes=tat_phut)
+        if thuc_hien > ANCHOR_NOW:
+            thuc_hien = None
+        if tra > ANCHOR_NOW:
+            tra = None
+        xong = tra is not None
+        ngay = chi_dinh.date()
+        cdha.append({
+            "id_cdha": id_cd, "ma_benh_nhan": ma_bn,
+            "ma_dv_cdha": ma_dv, "ma_modality": modality,
+            "ma_bs_doc": rng.choice(bs_doc), "ma_khoa_cd": khoa,
+            "ma_trang_thai": ("TT_HA_KQ" if xong else "TT_HA_TH" if thuc_hien else "TT_HA_CD"),
+            "date_key_chi_dinh": dkey(ngay),
+            "date_key_tra_kq": dkey(tra.date()) if xong else "",
+            "ma_phieu_cd": f"PCD{ngay.strftime('%Y%m%d')}{id_cd:04d}",
+            "accession_number": f"ACC{ngay.strftime('%Y%m%d')}{id_cd:05d}",
+            "t_chi_dinh": iso(chi_dinh), "t_thuc_hien": iso(thuc_hien),
+            "t_tra_kq": iso(tra),
+            "tat_phut": int((tra - chi_dinh).total_seconds() // 60) if tra else "",
+        })
+        id_cd += 1
+
+    # (a) ngoại trú — 32% lượt có chỉ định CLS được chụp thêm
+    for v in kcb_rows:
+        if v["time_chi_dinh_cls"] and rng.random() < 0.32:
+            them_cdha(v["benh_nhan_ma"], v["ma_phong_ban"],
+                      datetime.fromisoformat(v["time_chi_dinh_cls"])
+                      + timedelta(minutes=rng.randint(5, 40)))
+
+    # (b) nội trú — mỗi lượt 0–3 ca, rải trong thời gian nằm viện
+    for s in dieu_tri:
+        vao = datetime.fromisoformat(s["time_nhap_vien_dt"])
+        ra = datetime.fromisoformat(s["time_ra_vien"]) if s["time_ra_vien"] else ANCHOR_NOW
+        het = min(ra, ANCHOR_NOW)
+        if het <= vao:
+            continue
+        for _ in range(rng.choices([0, 1, 2, 3], weights=[22, 45, 24, 9])[0]):
+            phut = rng.randint(0, max(1, int((het - vao).total_seconds() // 60)))
+            chi_dinh = vao + timedelta(minutes=phut)
+            # Chụp trong giờ hành chính, trừ ca cấp cứu ban đêm (10%).
+            if not (7 <= chi_dinh.hour <= 18) and rng.random() > 0.10:
+                chi_dinh = chi_dinh.replace(hour=rng.randint(8, 16), minute=rng.randint(0, 59))
+                if chi_dinh > het:
+                    continue
+            them_cdha(s["ma_benh_nhan"], s["ma_phong_ban"], chi_dinh)
+
 
     # Bảo đảm NGÀY NEO có ít nhất 3 ca nguy kịch. Để ngẫu nhiên thì bảng
     # /lab/critical-values rỗng đúng vào ngày đang xem (đã xảy ra ở bản seed đầu:
@@ -868,7 +964,9 @@ def build(seed: int) -> dict[str, list[dict]]:
     tables["fact_dieu_tri"] = dieu_tri
     tables["fact_giuong_thay_doi"] = su_kien
     tables["fact_giuong_hang_ngay_snapshot"] = snapshots
-    kq_xn, cdha, pacs = gen_cls(rng, tables)
+    # CLS sinh TỪ lượt khám + lượt nội trú nên phải nhận hai bảng đó, không tự
+    # bịa bệnh nhân/khoa/bác sĩ riêng.
+    kq_xn, cdha, pacs = gen_cls(rng, tables, tables["fact_kham_chua_benh"], dieu_tri)
     tables["fact_ket_qua_xn"] = kq_xn
     tables["fact_cdha"] = cdha
     tables["fact_pacs_storage"] = pacs

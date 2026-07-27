@@ -1,49 +1,49 @@
 ma_giuong_benh,ma_buong,loai_giuong,is_su_dung
 G001,P101,Hồi sức,true
 G002,P101,Hồi sức,true
-G003,P101,Hồi sức,false
+G003,P101,Hồi sức,true
 G004,P101,Hồi sức,true
-G005,P102,Hồi sức,false
-G006,P102,Hồi sức,false
+G005,P102,Hồi sức,true
+G006,P102,Hồi sức,true
 G007,P201,Thường,true
 G008,P201,Thường,true
 G009,P201,Thường,true
-G010,P201,Dịch vụ,true
+G010,P201,Dịch vụ,false
 G011,P202,Thường,true
-G012,P202,Thường,true
+G012,P202,Thường,false
 G013,P202,Thường,true
 G014,P202,Dịch vụ,true
-G015,P203,Thường,true
+G015,P203,Thường,false
 G016,P203,Thường,true
 G017,P301,Thường,true
-G018,P301,Thường,true
-G019,P301,Thường,false
-G020,P301,Dịch vụ,false
+G018,P301,Thường,false
+G019,P301,Thường,true
+G020,P301,Dịch vụ,true
 G021,P302,Thường,true
 G022,P302,Thường,true
-G023,P302,Thường,true
+G023,P302,Thường,false
 G024,P302,Dịch vụ,true
 G025,P401,Thường,true
-G026,P401,Thường,true
+G026,P401,Thường,false
 G027,P401,Thường,true
 G028,P401,Dịch vụ,false
 G029,P402,Thường,true
 G030,P402,Thường,true
 G031,P501,Thường,true
-G032,P501,Thường,false
+G032,P501,Thường,true
 G033,P501,Thường,true
-G034,P501,Dịch vụ,false
-G035,P502,Thường,true
+G034,P501,Dịch vụ,true
+G035,P502,Thường,false
 G036,P502,Thường,true
 G037,P701,Thường,true
 G038,P701,Thường,true
-G039,P701,Thường,false
+G039,P701,Thường,true
 G040,P701,Dịch vụ,true
 G041,P702,Thường,true
-G042,P702,Thường,false
+G042,P702,Thường,true
 G043,P702,Thường,true
-G044,P702,Dịch vụ,true
-G045,P703,Thường,true
+G044,P702,Dịch vụ,false
+G045,P703,Thường,false
 G046,P703,Thường,true
 G047,P703,Thường,true
 G048,P703,Dịch vụ,true

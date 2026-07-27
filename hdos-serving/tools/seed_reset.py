@@ -198,12 +198,19 @@ def wipe(tables: list[str], dry: bool) -> None:
 
 
 def purge_raw(tables: list[str], dry: bool) -> None:
-    """Xoá luôn NDJSON trong raw zone — chỉ khi người dùng yêu cầu rõ."""
+    """Xoá NDJSON mock trong raw zone — CHỈ prefix seed, không bao giờ chạm dữ liệu thật.
+
+    Prefix ở đây PHẢI là `hdos-raw-seed/` (xem `app/modules/ingest/storage.py`):
+    `hdos-raw/` là nơi bên thứ ba bắn dữ liệu THẬT sang, và raw chính là đường cứu
+    hộ khi silver hỏng. Trỏ nhầm về `hdos-raw/` thì mỗi lần `make seed-reset` sẽ
+    cuốn theo toàn bộ lô thật của partner — đúng thứ mà việc tách hai prefix sinh
+    ra để chặn.
+    """
     import boto3
     from botocore.config import Config
 
     bucket = os.environ.get("MINIO_BUCKET_HDOS", "hdos-warehouse")
-    prefix = os.environ.get("HDOS_RAW_PREFIX", "hdos-raw")
+    prefix = os.environ.get("HDOS_RAW_SEED_PREFIX", "hdos-raw-seed")
     s3 = boto3.client(
         "s3", endpoint_url=os.environ.get("MINIO_ENDPOINT", "http://192.168.100.66:9001"),
         aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID", ""),
