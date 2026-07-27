@@ -13,7 +13,7 @@ không nhân đôi). Nhờ vậy "Chờ khám TB" / "Chờ tối đa" biến đ�
 
 Có HAI công cụ mock, dùng cho hai mục đích khác nhau — thường chạy nối tiếp:
 
-  1) make seed-reset     → nạp BỘ NỀN CỐ ĐỊNH cho cả 31 bảng (chạy 1 lần).
+  1) make seed-reset     → nạp BỘ NỀN CỐ ĐỊNH cho cả 33 bảng (chạy 1 lần).
   2) tools/simulator.py  → giả "đang chạy" REALTIME cho HÔM NAY (vòng lặp).
 
 Điều kiện trước khi chạy:
@@ -27,9 +27,9 @@ Có HAI công cụ mock, dùng cho hai mục đích khác nhau — thường ch�
 BƯỚC 1 — Đổ nền bằng bộ seed cố định (chạy 1 lần)
 ──────────────────────────────────────────────────────────────────────────────
     make seed-reset-dry     # xem trước sẽ xoá/nạp gì
-    make seed-reset         # XOÁ SẠCH raw + silver (31 bảng) rồi nạp lại
+    make seed-reset         # XOÁ SẠCH raw + silver (33 bảng) rồi nạp lại
 
-Nạp cả 23 dim + 8 fact của M01→M04 từ `seed/*.csv`, mốc thời gian tự dịch để
+Nạp cả 24 dim + 9 fact của M01→M04 từ `seed/*.csv`, mốc thời gian tự dịch để
 ngày neo = hôm nay. Bộ này CỐ ĐỊNH nên hai lần chạy ra cùng kết quả.
 
 (Trước đây bước này là `tools/mockdata.py` + vài script seed rời. Chúng đã bị gỡ
@@ -53,7 +53,7 @@ Mọi bản ghi của simulator được đánh dấu để dọn dễ: source="
 so_kham_benh_id prefix "SIM-", ma_benh_nhan prefix "SIMBN". `--cleanup` xoá đúng
 các prefix này (không đụng dữ liệu của bộ seed).
 
-⚠️ `make seed-reset` XOÁ SẠCH 31 bảng nên nó cuốn theo cả dữ liệu simulator đang
+⚠️ `make seed-reset` XOÁ SẠCH 33 bảng nên nó cuốn theo cả dữ liệu simulator đang
 có. Thứ tự đúng là seed-reset TRƯỚC, rồi mới bật simulator.
 
 ──────────────────────────────────────────────────────────────────────────────

@@ -3,22 +3,36 @@
 
 Bên kia đọc `GET /api/v1/ingest/tables` lúc CHẠY để lấy khoá tự nhiên và tập cột,
 nhờ vậy bảng mới của ta tự chảy hết bronze → silver → _latest bên họ mà không ai
-phải sửa DAG. Đổi lại, ta cam kết 3 điều — và 2 trong 3 điều đó phụ thuộc vào việc
-người sửa code CÓ NHỚ hay không. Trí nhớ thì sớm muộn cũng hỏng, nên script này
-biến cam kết thành thứ máy kiểm được:
+phải sửa DAG. Đổi lại, ta cam kết 4 điều — và phần lớn phụ thuộc vào việc người sửa
+code CÓ NHỚ hay không. Trí nhớ thì sớm muộn cũng hỏng, nên script này biến cam kết
+thành thứ máy kiểm được:
 
   1. BẢNG MỚI PHẢI KHAI ĐỦ 2 CHỖ — `schemas.py` (INGEST_TABLES) và `silver.py`
      (TABLE_SPECS). Thiếu TABLE_SPECS thì registry trả `key: null`, silver bỏ qua
      bảng đó (`status: "skipped"`), và bên kia có lịch sử nhưng KHÔNG có bảng
      `_latest` — mất hẳn current-state mà không có lỗi nào báo.
 
-  2. `/tables` PHẢI LUÔN PHƠI `key` · `key_parts` · `fields`. Bỏ trường nào là bên
-     kia mất tự động hoá, quay lại khai tay đúng thứ ta vừa bỏ công gỡ.
+  2. `/tables` PHẢI LUÔN PHƠI `key` · `key_parts` · `fields` · `types`. Bỏ trường
+     nào là bên kia mất tự động hoá, quay lại khai tay đúng thứ ta vừa bỏ công gỡ.
 
   3. THÊM CỘT: tự do, hai bên tự `ALTER ADD`.
-     ĐỔI TÊN / XOÁ CỘT: bên kia phải rebuild `_latest`. Không báo trước thì
+     ĐỔI TÊN / XOÁ CỘT / ĐỔI KIỂU CỘT: bên kia phải rebuild. Không báo trước thì
      `_latest` hoặc hash lệch ÂM THẦM. Script so với bản chụp hợp đồng đã commit
      (`contract/ingest_tables.json`) nên loại thay đổi này KHÔNG lọt qua được.
+
+  4. KIỂU KHAI Ở `schemas.py` PHẢI KHỚP `silver.TABLE_SPECS`. Hai tầng cùng mô tả
+     một cột; lệch nhau thì raw và silver mang hai kiểu khác nhau mà không tầng nào
+     báo lỗi, vì silver tự ép lần nữa.
+
+ĐIỀU 3 (phần kiểu) VÀ ĐIỀU 4 THÊM 27/07/2026, sau khi mất ~10.500 dòng mỗi chu kỳ:
+payload đổi từ kiểu nguyên bản (`1`, `true`) sang chuỗi hết (`"1"`, `"true"`) do bộ
+seed chuyển sang đọc CSV. TẬP CỘT KHÔNG ĐỔI một chữ, nên chốt chặn này — lúc đó chỉ
+canh tên cột — báo xanh suốt. Phía lake đọc JSON bằng schema tường minh + PERMISSIVE
+nên lệch kiểu một cột là mất NGUYÊN DÒNG vào `_corrupt_record`: không exception, DAG
+báo ok=31 fail=0, audit báo "clean", mà không dòng nào chảy qua.
+
+Bài học đã đóng thành luật ở đây: hợp đồng dữ liệu mà chỉ hứa TÊN CỘT thì cái vỡ
+được sẽ là KIỂU, và nó vỡ im lặng.
 
 Dùng:
     python tools/check_ingest_contract.py            # kiểm, khác bản chụp là fail
@@ -56,10 +70,28 @@ except ImportError:
     _pa.schema = lambda *a, **k: None
     sys.modules["pyarrow"] = _pa
 
+from app.modules.ingest import silver  # noqa: E402
 from app.modules.ingest.router import tables as build_tables  # noqa: E402
+from app.modules.ingest.schemas import INGEST_TABLES, table_types  # noqa: E402
 
-# 3 trường bên kia đọc live. Đây là hợp đồng, không phải chi tiết cài đặt.
-BAT_BUOC = ("key", "key_parts", "fields")
+# 4 trường bên kia đọc live. Đây là hợp đồng, không phải chi tiết cài đặt.
+#
+# `types` thêm 27/07/2026 sau sự cố mất ~10.500 dòng/chu kỳ: payload đổi từ kiểu
+# nguyên bản sang chuỗi hết, TẬP CỘT KHÔNG ĐỔI, nên chốt chặn này — lúc đó chỉ
+# canh cột — báo xanh suốt trong khi phía lake loại sạch mọi dòng vào
+# `_corrupt_record`. Một hợp đồng chỉ hứa tên cột thì không phải hợp đồng dữ liệu.
+BAT_BUOC = ("key", "key_parts", "fields", "types")
+
+# Converter bên silver ⇔ tên kiểu JSON mà schemas khai. `_date`/`_ts` nhận chuỗi
+# ISO-8601 từ raw rồi mới parse, nên phía raw chúng là "string".
+_CONV_JSON = {
+    silver._str: "string",
+    silver._int: "int",
+    silver._bool: "bool",
+    silver._float: "float",
+    silver._date: "string",
+    silver._ts: "string",
+}
 
 
 def hop_dong() -> dict:
@@ -135,7 +167,52 @@ def kiem_dieu_3(hd: dict, cu: dict) -> tuple[list[str], list[str]]:
         elif them:
             lanh.append(f"+ {ten}: thêm cột {them}")
 
+        # ĐỔI KIỂU LÀ VỠ HỢP ĐỒNG, ngang với mất cột — nặng hơn nữa là nó hỏng IM
+        # LẶNG. Mất cột thì bên kia được một lỗi để đọc; đổi kiểu thì Spark bên họ
+        # đọc JSON với schema tường minh + PERMISSIVE sẽ đẩy TRỌN dòng vào
+        # `_corrupt_record`, không exception, DAG vẫn ok=31 fail=0. Bản chụp cũ có
+        # thể chưa có `types` (chụp trước 27/07/2026) — khi đó bỏ qua, lần `--update`
+        # kế tiếp sẽ chốt lại.
+        for c, kieu_moi in sorted(moi["types"].items()):
+            kieu_cu = (xua.get("types") or {}).get(c)
+            if kieu_cu is not None and kieu_cu != kieu_moi:
+                loi.append(
+                    f"[điều 3] {ten}.{c}: ĐỔI KIỂU {kieu_cu} → {kieu_moi} — bên DAG "
+                    f"đã ghim kiểu bronze theo {kieu_cu}, lệch kiểu là MẤT NGUYÊN DÒNG "
+                    f"vào _corrupt_record chứ không phải NULL một ô")
+
     return loi, lanh
+
+
+def kiem_dieu_4() -> list[str]:
+    """Kiểu khai trong schemas.py phải KHỚP converter trong silver.TABLE_SPECS.
+
+    Hai file này mô tả cùng một cột ở hai tầng: schemas quyết định kiểu ghi xuống
+    raw (qua `model_dump`), silver quyết định kiểu cột Iceberg. Lệch nhau thì raw
+    và silver mang hai kiểu khác nhau cho cùng một cột — và vì silver tự ép lần
+    nữa nên nó KHÔNG bao giờ báo lỗi, chỉ âm thầm cho ra dữ liệu khác.
+
+    Đây không phải rủi ro giả định: lúc bỏ union `int | str` (27/07/2026) đã lòi ra
+    đúng một chỗ như vậy — `dim_tt_thanh_toan.ma_tt_thanh_toan` khai `str | int`
+    trong khi silver khai `pa.int32()` và `fact_kham_chua_benh` khai `int | str`
+    cho CÙNG cột đó. Union che được suốt vì cả hai dạng đều lọt validate.
+    """
+    loi = []
+    for ten, model in sorted(INGEST_TABLES.items()):
+        spec = silver.TABLE_SPECS.get(ten)
+        if spec is None:                 # điều 1 đã báo bảng thiếu TABLE_SPECS rồi
+            continue
+        muon = {c: _CONV_JSON.get(fn) for c, _t, fn in spec["cols"]}
+        for c, kieu in sorted(table_types(model).items()):
+            if c not in muon:            # cột chỉ có ở raw, silver không lấy — hợp lệ
+                continue
+            if muon[c] is None:
+                loi.append(f"[điều 4] {ten}.{c}: silver dùng converter lạ, chưa map "
+                           f"trong _CONV_JSON")
+            elif muon[c] != kieu:
+                loi.append(f"[điều 4] {ten}.{c}: schemas khai '{kieu}' nhưng silver "
+                           f"khai '{muon[c]}' — hai tầng lệch kiểu cho cùng một cột")
+    return loi
 
 
 def main() -> int:
@@ -145,12 +222,12 @@ def main() -> int:
     a = ap.parse_args()
 
     hd = hop_dong()
-    loi = kiem_dieu_1_va_2(hd)
+    loi = kiem_dieu_1_va_2(hd) + kiem_dieu_4()
     print(f"{len(hd)} bảng trong registry")
 
     if a.update:
         if loi:
-            print("\nKHÔNG ghi bản chụp — điều 1/2 đang hỏng, sửa trước đã:")
+            print("\nKHÔNG ghi bản chụp — điều 1/2/4 đang hỏng, sửa trước đã:")
             for x in loi:
                 print("  -", x)
             return 1

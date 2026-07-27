@@ -119,6 +119,36 @@ def default_cls_sources() -> ClsSources:
 
 
 @dataclass(frozen=True)
+class PhauThuatSources:
+    """Bộ nguồn cho module Phẫu thuật & Gây mê (m04).
+
+    * `silver` — luồng ingest của TA: `fact_phau_thuat`, `fact_vat_tu_phau_thuat`
+      + các dim M04 (`dim_phong_mo`, `dim_trang_thai_phong_mo`, `dim_tai_bien`,
+      `dim_tu_vong`, `dim_vat_tu`, `dim_dvt`). Đây là nguồn của gần như toàn bộ
+      m04: mọi widget phòng mổ / ca mổ / vật tư đều đọc từ đây.
+    * `gold` — mart `mart_surgery_stats` của partner, tổng hợp theo KHOA. Chỉ
+      /stats-by-department dùng: fact chi tiết tính được, nhưng mart đã có sẵn và
+      đó là con số hai bên vẫn đối chiếu với nhau.
+
+    Dùng CHUNG `HDOS_SILVER_SCHEMA` với m01/m02/m03 — bốn module không được trỏ lệch.
+    """
+
+    gold: Source    # mart tổng hợp theo khoa của partner
+    silver: Source  # silver luồng ingest — chi tiết từng ca mổ
+
+
+def default_phau_thuat_sources() -> PhauThuatSources:
+    """Dựng bộ nguồn m04 từ ENV."""
+    return PhauThuatSources(
+        gold=Source(gold.GOLD, time_is_varchar=False),
+        silver=Source(
+            os.environ.get("HDOS_SILVER_SCHEMA", "hdos_silver.hdos_silver"),
+            time_is_varchar=_flag("HDOS_SILVER_TIME_VARCHAR"),
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class NoiTruSources:
     """Bộ nguồn cho module Giường bệnh & Nội trú (m02).
 

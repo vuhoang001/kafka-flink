@@ -16,7 +16,7 @@ from fastapi import APIRouter, Body, Header, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
 from . import silver, storage
-from .schemas import FACT_TABLES, INGEST_TABLES, table_fields
+from .schemas import FACT_TABLES, INGEST_TABLES, table_fields, table_types
 
 router = APIRouter(prefix="/api/v1/ingest", tags=["Ingest · Dimension (bên thứ ba)"])
 
@@ -78,12 +78,26 @@ def tables():
 
     `key = null` nghĩa là bảng CHƯA khai trong TABLE_SPECS: raw vẫn nhận được nhưng
     silver bỏ qua (`status: "skipped"`), nên không có bảng Iceberg nào để khử trùng.
+
+    `types` — {cột: "string"|"int"|"bool"|"float"} — THÊM 27/07/2026, và nó là cột
+    quan trọng nhất với bên dựng bronze. Đây là kiểu JSON mà raw zone ĐẢM BẢO ghi
+    ra, không phải kiểu "được phép gửi": bên gửi bắn `"1"` hay `1` đều nhận, nhưng
+    xuống raw luôn là `1`. Ai ghim schema bronze thì ghim theo ĐÂY, đọc lúc chạy —
+    đừng suy kiểu từ lô payload đầu tiên nhìn thấy.
+
+    Trước khi có trường này, `/tables` chỉ hứa TẬP CỘT chứ không hứa kiểu, nên bên
+    tiêu thụ không còn cách nào khác ngoài đoán từ dữ liệu mẫu. Ngày 27/07/2026
+    đúng chỗ trống đó làm mất ~10.500 dòng/chu kỳ: kiểu payload đổi (chuỗi hoá do
+    seed đọc CSV), tập cột KHÔNG đổi, nên mọi chốt chặn canh cột đều báo xanh
+    trong khi Spark phía lake đẩy trọn từng dòng vào `_corrupt_record`.
     """
     return [
         {
             "table": name,
             "kind": "fact" if name in FACT_TABLES else "dimension",
             "fields": table_fields(model),
+            # Kiểu JSON của từng cột trong raw zone. Xem docstring `types` bên dưới.
+            "types": table_types(model),
             # Khoá tự nhiên — nguồn sự thật là silver.TABLE_SPECS, không chép lại.
             "key": (spec := silver.TABLE_SPECS.get(name, {})).get("key"),
             "key_parts": list(spec["key_parts"]) if spec.get("key_parts") else None,
@@ -112,10 +126,28 @@ def ingest(
         raise HTTPException(413, f"Lô {len(rows)} dòng vượt giới hạn {MAX_ROWS}, hãy chia nhỏ")
 
     # All-or-nothing: 1 dòng sai là reject cả lô, để file raw không lẫn bản ghi hỏng.
-    errors = []
+    #
+    # GIỮ LẠI KẾT QUẢ VALIDATE, đừng vứt đi. Trước 27/07/2026 vòng này gọi
+    # `model_validate(row)` rồi bỏ giá trị trả về, và bên dưới ghi `rows` — tức là
+    # dict THÔ đúng như bên gửi bắn sang. Pydantic khi đó chỉ đóng vai người gác
+    # cổng, không chuẩn hoá gì; mà cổng lại mở toang vì mọi cột khai union
+    # `int | str`. Kết quả: `seed_reset.py` (đọc CSV ⇒ chuỗi hết) và `simulator.py`
+    # (kiểu Python thật) cùng ghi vào một bảng raw hai shape khác nhau, và phía
+    # lake mất trắng cả lô vào `_corrupt_record` mà không bên nào thấy lỗi.
+    #
+    # Nay `model_dump(mode="json")` của bản ĐÃ validate mới là thứ đi xuống raw.
+    # Hai hệ quả cố ý, cần biết trước khi đọc file raw cũ và mới cạnh nhau:
+    #   * Kiểu được ép về canonical (xem schemas.py) — `"1"` thành `1`, `"true"`
+    #     thành `true`. Giá trị không đổi, chỉ kiểu.
+    #   * Cột khai optional mà bên gửi KHÔNG bắn nay xuất hiện với giá trị `null`
+    #     thay vì vắng mặt. Cố ý: tập cột của một bảng raw từ nay cố định, bên đọc
+    #     không phải đoán "thiếu cột" hay "chưa gửi".
+    # Cột lạ ngoài spec vẫn đi qua nguyên vẹn nhờ `extra="allow"`, và KHÔNG bị ép
+    # kiểu — ta không biết kiểu canonical của chúng nên không có quyền đoán.
+    errors, normalized = [], []
     for i, row in enumerate(rows):
         try:
-            model.model_validate(row)
+            normalized.append(model.model_validate(row).model_dump(mode="json"))
         except ValidationError as e:
             errors.append({"row": i, "errors": e.errors(include_url=False)})
         if len(errors) >= 10:      # đủ để bên gửi sửa, khỏi trả về hàng nghìn lỗi
@@ -123,17 +155,28 @@ def ingest(
     if errors:
         raise HTTPException(422, {"message": f"{len(errors)}+ dòng không hợp lệ", "details": errors})
 
+    # Đếm ô bị đổi kiểu để đối soát với bên gửi: `coerced=0` nghĩa là họ đã bắn
+    # đúng shape canonical, khác 0 là còn chỗ lệch — con số này là thứ trả lời được
+    # câu "bên anh có sửa gì payload của em không?" mà không phải đi diff file raw.
+    coerced = sum(
+        1
+        for src, dst in zip(rows, normalized)
+        for k, v in dst.items()
+        if k in src and type(src[k]) is not type(v)
+    )
+
     try:
-        result = storage.write_batch(table, rows, source=source)
+        result = storage.write_batch(table, normalized, source=source)
     except Exception as e:                       # MinIO down / sai credential / thiếu bucket
         raise HTTPException(502, f"Ghi raw zone thất bại: {e}") from e
+    result["coerced"] = coerced
 
     # Ngay sau khi raw ghi xong, đẩy tiếp sang iceberg.hdos_silver.<table> (Parquet
     # có kiểu) để query được luôn từ Trino/M01. BEST-EFFORT: silver hỏng KHÔNG làm
     # hỏng request — raw đã vào là nguồn sự thật, replay lại silver từ raw được.
     if os.environ.get("INGEST_SILVER_ENABLED", "1") == "1":
         try:
-            silver_result = silver.upsert_batch(table, rows, meta={
+            silver_result = silver.upsert_batch(table, normalized, meta={
                 "_ingested_at": result["ingested_at"],
                 "_batch_id": result["batch_id"],
                 "_source": source,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sinh BỘ SEED CỐ ĐỊNH ra `seed/*.csv` — 31 bảng (23 dim + 8 fact) của M01→M04.
+"""Sinh BỘ SEED CỐ ĐỊNH ra `seed/*.csv` — 33 bảng (24 dim + 9 fact) của M01→M04.
 
 Chạy MỘT LẦN rồi commit CSV; từ đó CSV mới là nguồn sự thật, sửa tay trực tiếp
 được. Muốn dựng lại bộ khác thì đổi tham số và chạy lại — cùng `--seed` luôn ra
@@ -164,6 +164,53 @@ TAI_BIEN = [(0, "Không"), (1, "Tai biến do phẫu thuật"),
 TU_VONG = [(0, "Không"), (1, "Tử vong trên bàn mổ"), (2, "Tử vong sau 24 giờ")]
 PP_PTTT = ["Nội soi", "Mổ mở", "Nội soi hỗ trợ", "Vi phẫu"]
 PP_VO_CAM = ["Gây mê nội khí quản", "Gây tê tủy sống", "Gây tê tại chỗ", "Gây mê tĩnh mạch"]
+
+# ── Vật tư phòng mổ ───────────────────────────────────────────────────────────
+# (mã, tên, nhóm, đơn vị). Đơn vị CHỈ dùng 3 mã của DVT ở trên — thêm "Đôi",
+# "Gói", "Sợi" thì phải mở rộng cả dim_dvt lẫn màn hình, nên quy hết về Cái/Bộ/Chiếc.
+VAT_TU = [
+    ("VT001", "Găng tay phẫu thuật vô khuẩn", "Tiêu hao", "DVT01"),
+    ("VT002", "Gạc phẫu thuật", "Tiêu hao", "DVT01"),
+    ("VT003", "Săng mổ vô khuẩn", "Tiêu hao", "DVT02"),
+    ("VT004", "Áo choàng phẫu thuật vô khuẩn", "Tiêu hao", "DVT01"),
+    ("VT005", "Bơm tiêm 10ml", "Tiêu hao", "DVT01"),
+    ("VT006", "Chỉ khâu Vicryl 3/0", "Tiêu hao", "DVT03"),
+    ("VT007", "Dao mổ", "Tiêu hao", "DVT03"),
+    ("VT008", "Kim khâu phẫu thuật", "Tiêu hao", "DVT03"),
+    ("VT009", "Băng dán vết mổ", "Tiêu hao", "DVT01"),
+    ("VT010", "Ống hút dịch phẫu thuật", "Tiêu hao", "DVT01"),
+    ("VT011", "Dây dẫn lưu", "Tiêu hao", "DVT01"),
+    ("VT012", "Bộ dụng cụ mổ mở", "Dụng cụ", "DVT02"),
+    ("VT013", "Bộ dụng cụ nội soi ổ bụng", "Dụng cụ", "DVT02"),
+    ("VT014", "Dao điện đơn cực", "Dụng cụ", "DVT03"),
+    ("VT015", "Trocar nội soi", "Tiêu hao", "DVT01"),
+    ("VT016", "Clip kẹp mạch máu", "Tiêu hao", "DVT01"),
+    ("VT017", "Lưới nhân tạo thoát vị", "Cấy ghép", "DVT01"),
+    ("VT018", "Nẹp vít kết hợp xương", "Cấy ghép", "DVT02"),
+    ("VT019", "Van tim nhân tạo", "Cấy ghép", "DVT01"),
+    ("VT020", "Kim luồn tĩnh mạch 18G", "Tiêu hao", "DVT01"),
+]
+# Vật tư CA NÀO CŨNG DÙNG, kèm khoảng số lượng. Cố định như nhau cho mọi ca vì
+# đây là bộ vô khuẩn cơ bản — dao động chỉ nằm ở số lượng.
+VT_CHUNG = [("VT001", 4, 10), ("VT002", 10, 30), ("VT003", 1, 2), ("VT009", 1, 2)]
+# Theo PHƯƠNG PHÁP mổ: nội soi cần bộ nội soi + trocar, mổ mở/vi phẫu cần bộ mổ mở.
+VT_THEO_PP = {
+    "noi_soi": [("VT013", 1, 1), ("VT015", 3, 4)],
+    "mo_mo": [("VT012", 1, 1), ("VT007", 1, 2)],
+}
+# Theo DỊCH VỤ: vật liệu cấy ghép / vật tư đặc thù, mỗi loại mổ một thứ khác nhau.
+# Dịch vụ không có tên trong đây thì không phát sinh vật tư đặc thù.
+VT_THEO_DV = {
+    "DV_PT01": [("VT016", 2, 6)],       # nội soi tiêu hoá — clip cầm máu
+    "DV_PT02": [("VT016", 2, 4)],
+    "DV_PT03": [("VT006", 2, 4)],       # mổ lấy thai — chỉ khâu
+    "DV_PT04": [("VT019", 1, 1)],       # thay van tim
+    "DV_PT05": [("VT016", 2, 5)],       # cắt ruột thừa nội soi
+    "DV_PT06": [("VT018", 1, 1)],       # kết hợp xương — nẹp vít
+    "DV_PT08": [("VT017", 1, 1)],       # thoát vị bẹn — lưới nhân tạo
+}
+VT_TEN = {m: t for m, t, _, _ in VAT_TU}
+VT_DVT = {m: d for m, _, _, d in VAT_TU}
 
 # 10 mốc thời gian của một lượt khám, đúng thứ tự nghiệp vụ.
 TIME_COLS_KCB = [
@@ -373,6 +420,8 @@ def gen_dims(rng) -> dict[str, list[dict]]:
         {"ma_trang_thai_phong_mo": i, "ten_trang_thai_phong_mo": t}
         for i, t in TRANG_THAI_PHONG_MO]
     out["dim_dvt"] = [{"dvt_ma": m, "dvt_ten": t} for m, t in DVT]
+    out["dim_vat_tu"] = [{"ma_vat_tu": m, "ten_vat_tu": t, "nhom_vat_tu": n, "dvt_ma": d}
+                         for m, t, n, d in VAT_TU]
     out["dim_tai_bien"] = [{"ma_tt_tai_bien": i, "mo_ta_tt_tai_bien": t}
                            for i, t in TAI_BIEN]
     out["dim_tu_vong"] = [{"ma_tinh_trang_tv": i, "mo_ta_tinh_trang_tv": t}
@@ -891,6 +940,47 @@ def gen_phau_thuat(rng, dims) -> list[dict]:
     return rows
 
 
+# ── FACT M04: vật tư dùng theo ca mổ ──────────────────────────────────────────
+def gen_vat_tu_phau_thuat(rng, ca_mo) -> list[dict]:
+    """5–8 dòng vật tư cho mỗi ca mổ — bộ chung + theo phương pháp + theo dịch vụ.
+
+    KHÔNG rải ngẫu nhiên từ cả danh mục: vật tư một ca mổ là hệ quả của cách mổ.
+    Ca nội soi phải có bộ nội soi + trocar, ca thay van tim phải có van — bốc bừa
+    thì ra ca mổ mở dùng trocar, nhìn là biết dữ liệu bịa.
+
+    Mỗi vật tư CHỈ MỘT DÒNG trong ca (dùng ở nhiều bước thì cộng dồn số lượng),
+    đúng grain đã khai ở silver — nên gom vào dict theo mã trước khi đổ ra dòng.
+
+    Ca ĐANG MỔ (`time_ket_thuc_phau_thuat` NULL) vẫn có vật tư: kiểm kê ghi ngay
+    lúc mở bộ dụng cụ chứ không đợi đóng ca — widget "kiểm kê tự động" nhìn được
+    ca đang chạy là nhờ vậy.
+    """
+    rows = []
+    for ca in ca_mo:
+        can = list(VT_CHUNG)
+        pp = ca["phuong_phap_pttt"]
+        can += VT_THEO_PP["noi_soi" if "Nội soi" in pp else "mo_mo"]
+        can += VT_THEO_DV.get(ca["ma_dich_vu"], [])
+        # Có tai biến ⇒ hút dịch + gạc thêm; đây là dấu vết duy nhất của tai biến
+        # trong bảng vật tư, để đối chiếu chéo được với ma_tt_tai_bien bên fact cha.
+        if ca["ma_tt_tai_bien"] != 0:
+            can += [("VT010", 1, 2), ("VT002", 5, 10)]
+        if rng.random() < 0.3:
+            can.append(("VT011", 1, 1))         # dẫn lưu — không phải ca nào cũng đặt
+
+        gom: dict[str, int] = {}
+        for ma, lo, hi in can:
+            gom[ma] = gom.get(ma, 0) + rng.randint(lo, hi)
+        for i, (ma, sl) in enumerate(gom.items(), start=1):
+            rows.append({
+                "vat_tu_ca_mo_id": f"{ca['ca_phau_thuat_id']}-{i:02d}",
+                "ca_phau_thuat_id": ca["ca_phau_thuat_id"],
+                "ma_vat_tu": ma, "ten_vat_tu": VT_TEN[ma],
+                "so_luong": sl, "dvt_ma": VT_DVT[ma],
+            })
+    return rows
+
+
 # ── Thứ tự cột của từng CSV (= cột khai trong silver.TABLE_SPECS) ─────────────
 # `fact_pacs_storage.snapshot_key` KHÔNG có ở đây: khoá ghép, ingest tự dựng từ
 # (date_key, time_key) — gửi lên sẽ lệch sau khi tịnh tiến ngày.
@@ -918,6 +1008,7 @@ COLUMNS: dict[str, list[str]] = {
     "dim_dich_vu": ["ma_dv_phau_thuat", "ten_dv_phau_thuat", "time_tieu_chuan_phau_thuat"],
     "dim_trang_thai_phong_mo": ["ma_trang_thai_phong_mo", "ten_trang_thai_phong_mo"],
     "dim_dvt": ["dvt_ma", "dvt_ten"],
+    "dim_vat_tu": ["ma_vat_tu", "ten_vat_tu", "nhom_vat_tu", "dvt_ma"],
     "dim_tai_bien": ["ma_tt_tai_bien", "mo_ta_tt_tai_bien"],
     "dim_tu_vong": ["ma_tinh_trang_tv", "mo_ta_tinh_trang_tv"],
     "fact_kham_chua_benh": [
@@ -954,6 +1045,9 @@ COLUMNS: dict[str, list[str]] = {
         "time_bat_dau_phau_thuat", "time_ket_thuc_phau_thuat", "time_tieu_chuan_phau_thuat",
         "ma_trang_thai_phong_mo", "bac_si_pt", "phu_mo_1", "phu_mo_2", "bac_si_gay_me",
         "phu_me_1", "phu_me_2", "dieu_duong", "ma_tt_tai_bien", "ma_tinh_trang_tv", "ngay_key"],
+    # Không có cột ngày — ngày lấy qua join ca_phau_thuat_id (xem silver.TABLE_SPECS).
+    "fact_vat_tu_phau_thuat": ["vat_tu_ca_mo_id", "ca_phau_thuat_id", "ma_vat_tu",
+                               "ten_vat_tu", "so_luong", "dvt_ma"],
 }
 
 
@@ -973,6 +1067,10 @@ def build(seed: int) -> dict[str, list[dict]]:
     tables["fact_cdha"] = cdha
     tables["fact_pacs_storage"] = pacs
     tables["fact_phau_thuat"] = gen_phau_thuat(rng, tables)
+    # Vật tư sinh SAU và TỪ ca mổ (cùng lý do CLS sinh từ lượt khám): vật tư phải
+    # khớp phương pháp mổ + dịch vụ của đúng ca đó. Đặt cuối build() còn để mọi
+    # bảng cũ giữ nguyên chuỗi rng — cùng --seed vẫn ra đúng byte CSV đã commit.
+    tables["fact_vat_tu_phau_thuat"] = gen_vat_tu_phau_thuat(rng, tables["fact_phau_thuat"])
     return tables
 
 
@@ -1012,7 +1110,7 @@ def main() -> int:
         problems = check_against_silver()
         for p in problems:
             print("  ✗", p)
-        print("OK — 31 bảng khớp cột với silver." if not problems
+        print("OK — 33 bảng khớp cột với silver." if not problems
               else f"{len(problems)} bảng lệch.")
         return 1 if problems else 0
 

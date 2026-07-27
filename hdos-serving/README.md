@@ -8,7 +8,7 @@ toàn bộ bảng/biểu đồ của 21 module + Executive Dashboard, tổ chứ
 ```
 hdos-serving/
 ├── requirements.txt
-├── seed/*.csv                  # bộ seed cố định 31 bảng (M01→M04)
+├── seed/*.csv                  # bộ seed cố định 33 bảng (M01→M04)
 ├── tools/seed_reset.py         # XOÁ raw+silver rồi nạp lại seed — `make seed-reset`
 ├── tools/seed_build.py         # sinh lại bộ seed/*.csv
 └── app/
@@ -151,11 +151,11 @@ trường lạ vẫn được giữ nguyên — raw phải bảo toàn payload g
 
 ### Sinh mock data
 
-Bộ seed **cố định** cho cả 31 bảng nằm ở `seed/*.csv`. Nạp bằng một lệnh:
+Bộ seed **cố định** cho cả 33 bảng nằm ở `seed/*.csv`. Nạp bằng một lệnh:
 
 ```bash
 make seed-reset-dry     # xem trước sẽ xoá/nạp gì
-make seed-reset         # XOÁ SẠCH raw + silver (31 bảng) rồi nạp lại
+make seed-reset         # XOÁ SẠCH raw + silver (33 bảng) rồi nạp lại
 ```
 
 Ba tính chất đáng để ý:

@@ -195,6 +195,16 @@
     "key": "ma_tinh_trang_tv",
     "key_parts": null
   },
+  "dim_vat_tu": {
+    "fields": [
+      "ma_vat_tu",
+      "ten_vat_tu",
+      "nhom_vat_tu",
+      "dvt_ma"
+    ],
+    "key": "ma_vat_tu",
+    "key_parts": null
+  },
   "dim_xet_nghiem": {
     "fields": [
       "ma_dv_xn",
@@ -373,6 +383,18 @@
       "ngay_key"
     ],
     "key": "ca_phau_thuat_id",
+    "key_parts": null
+  },
+  "fact_vat_tu_phau_thuat": {
+    "fields": [
+      "vat_tu_ca_mo_id",
+      "ca_phau_thuat_id",
+      "ma_vat_tu",
+      "ten_vat_tu",
+      "so_luong",
+      "dvt_ma"
+    ],
+    "key": "vat_tu_ca_mo_id",
     "key_parts": null
   }
 }

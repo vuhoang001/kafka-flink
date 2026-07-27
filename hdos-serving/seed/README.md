@@ -1,6 +1,6 @@
 # `seed/` — bộ dữ liệu mock cố định (CSV)
 
-31 file CSV = 31 bảng của luồng ingest (23 dim + 8 fact, phủ M01 → M04). Đây là
+33 file CSV = 33 bảng của luồng ingest (24 dim + 9 fact, phủ M01 → M04). Đây là
 **dữ liệu demo chuẩn** để dựng lại màn hình từ số không: sai ở đâu thì reset một
 lệnh là về trạng thái đã biết, không cần chạy lại 4 bộ sinh mock rời rạc.
 
@@ -12,7 +12,7 @@ mà bên thứ ba vẫn dùng.
 
 ```bash
 make seed-reset-dry     # xem sẽ xoá gì / nạp gì, KHÔNG đụng dữ liệu
-make seed-reset         # xoá sạch 31 bảng silver rồi nạp lại từ CSV
+make seed-reset         # xoá sạch 33 bảng silver rồi nạp lại từ CSV
 ```
 
 Hoặc gọi trực tiếp để có thêm lựa chọn:
@@ -44,7 +44,12 @@ Hai bước nhảy khác nhau, cố ý:
 Vì timestamp có thể qua nửa đêm còn cột ngày thì không, các khoá ngày có
 timestamp tương ứng (`fact_ket_qua_xn`, `fact_cdha`, `fact_phau_thuat`) được
 **suy lại từ timestamp đã dịch** nên luôn khớp. Phần ngày nhúng trong mã
-(`SK20260727-0001`, `PT…`, `MAU…`, `PCD…`, `ACC…`) cũng được vá theo.
+(`SK20260727-0001`, `PT…`, `MAU…`, `PCD…`, `ACC…`, `PT…-01`) cũng được vá theo.
+
+Cũng vì lý do đó, `fact_vat_tu_phau_thuat` **không có cột ngày**: ngày của dòng
+vật tư lấy bằng join `ca_phau_thuat_id` sang `fact_phau_thuat`. Chép sẵn khoá ngày
+xuống bảng con thì ca mổ vắt qua nửa đêm sẽ lệch một ngày so với cha — mà không
+có lỗi nào báo.
 
 Hai chỗ **không** dịch: `ngay_sinh` (dịch thì tuổi bệnh nhân trôi mỗi lần reset)
 và các cột dẫn xuất của `dim_date` (`thu_trong_tuan`, `quy`, `is_cuoi_tuan`…) —
@@ -69,10 +74,11 @@ ca đang mổ (`time_ket_thuc_phau_thuat`), giường đang có người nằm
 | Danh mục M01 | `dim_phong_ban` 7 · `dim_benh_nhan` 50 · `dim_nhan_vien` 50 · 3 bảng trạng thái | 7–50 |
 | Danh mục M02 | `dim_giuong_benh` 50 · `dim_date` 35 · `dim_loai_su_kien_giuong` · `dim_trang_thai_dt` | 2–50 |
 | Danh mục M03 | `dim_nhom_xn` · `dim_xet_nghiem` 10 · `dim_nguong_critical` · CĐHA · `dim_trang_thai_cls` · `dim_time` 24 | 3–24 |
-| Danh mục M04 | `dim_phong_mo` 8 · `dim_dich_vu` 8 · `dim_tai_bien` · `dim_tu_vong` · `dim_dvt` · trạng thái phòng mổ | 3–8 |
-| Fact | `fact_kham_chua_benh` 300 · `fact_dieu_tri` 170 · `fact_giuong_thay_doi` 300 · `fact_giuong_hang_ngay_snapshot` 300 · `fact_ket_qua_xn` 303 · `fact_cdha` 247 · `fact_pacs_storage` 240 · `fact_phau_thuat` 254 | ~2 100 |
+| Danh mục M04 | `dim_phong_mo` 8 · `dim_dich_vu` 8 · `dim_vat_tu` 20 · `dim_tai_bien` · `dim_tu_vong` · `dim_dvt` · trạng thái phòng mổ | 3–20 |
+| Fact | `fact_kham_chua_benh` 1 695 · `fact_dieu_tri` 170 · `fact_giuong_thay_doi` 300 · `fact_giuong_hang_ngay_snapshot` 300 · `fact_ket_qua_xn` 1 745 · `fact_cdha` 512 · `fact_pacs_storage` 240 · `fact_phau_thuat` 1 655 · `fact_vat_tu_phau_thuat` 11 928 | ~18 500 |
 
-Tổng ~2 400 dòng — đủ để mọi widget có số, đủ nhỏ để mở CSV ra sửa tay.
+Tổng ~18 900 dòng. Riêng `fact_vat_tu_phau_thuat` chiếm 2/3: nó mảnh vụn hơn hẳn
+các fact khác (1 dòng = 1 loại vật tư trên 1 ca, 6–9 dòng mỗi ca × 1 655 ca).
 
 ### Trạng thái mà bộ seed cố tình dựng sẵn
 
@@ -86,6 +92,12 @@ Tổng ~2 400 dòng — đủ để mọi widget có số, đủ nhỏ để m�
   (`time_ket_thuc_nam` rỗng), và `dim_giuong_benh.is_su_dung` khớp đúng tập đó —
   BOR của M02 đếm theo cách này, lệch là ra số sai.
 - **4 ca mổ đang chạy** (`time_ket_thuc_phau_thuat` rỗng, phòng mổ trạng thái 3).
+- **Vật tư khớp cách mổ**: mọi ca đều có dòng trong `fact_vat_tu_phau_thuat`, và
+  vật tư là hệ quả của ca chứ không bốc ngẫu nhiên — ca nội soi có bộ nội soi +
+  trocar, ca mổ mở có bộ mổ mở, thay van tim có van, thoát vị có lưới, ca có tai
+  biến có thêm ống hút dịch. Sửa tay thì giữ luật đó, không thì widget kiểm kê ra
+  cảnh "mổ mở dùng trocar". Mỗi vật tư **một dòng duy nhất** trong một ca (dùng
+  nhiều lần thì cộng vào `so_luong`).
 - **7 XN + 6 CĐHA chưa trả kết quả** → widget hàng chờ CLS có số.
 - Tỷ lệ tai biến phẫu thuật ~2,4%: mã `0 = "Không"` nên **đếm `<> 0`**, không
   phải `IS NOT NULL` — mọi ca đều có giá trị ở cột này.

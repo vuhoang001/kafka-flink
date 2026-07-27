@@ -41,7 +41,7 @@ hdos-logs:
 	docker compose logs -f hdos-serving
 
 # ── Bộ dữ liệu mock ──
-# Reset dữ liệu demo về đúng bộ CSV trong hdos-serving/seed/: XOÁ SẠCH 31 bảng ở
+# Reset dữ liệu demo về đúng bộ CSV trong hdos-serving/seed/: XOÁ SẠCH 33 bảng ở
 # CẢ HAI TẦNG — silver (Iceberg) lẫn raw (NDJSON trên MinIO) — rồi nạp lại, mốc
 # thời gian tự dịch để ngày neo = hôm nay.
 #

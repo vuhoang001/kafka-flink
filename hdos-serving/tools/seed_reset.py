@@ -10,9 +10,9 @@
 
 Làm gì, theo thứ tự:
 
-  1. XOÁ SILVER — `DELETE FROM <silver>.<bảng>` cho 31 bảng, fact trước dim. Bảng
+  1. XOÁ SILVER — `DELETE FROM <silver>.<bảng>` cho 33 bảng, fact trước dim. Bảng
      chưa tồn tại thì bỏ qua (ingest sẽ tự tạo lúc nạp).
-  1b. XOÁ RAW   — xoá NDJSON dưới `hdos-raw/<bảng>/` của đúng 31 bảng đó.
+  1b. XOÁ RAW   — xoá NDJSON dưới `hdos-raw/<bảng>/` của đúng 33 bảng đó.
      MẶC ĐỊNH LÀ XOÁ. Giữ lại raw thì "reset" chỉ đúng một nửa: mỗi lần chạy raw
      phình thêm một lô trong khi silver chỉ có bộ mới nhất, và người đi soi
      `hdos-raw/` không còn cách nào biết lô nào còn hiệu lực. Muốn giữ nhật ký
@@ -37,6 +37,8 @@ sẽ sai hết.
 Chạy được cả từ host lẫn trong container. Không thêm dependency nào: POST bằng
 `urllib` (stdlib), xoá bằng `trino` (đã có sẵn), và KHÔNG import silver.py nên
 không cần pyarrow/pyiceberg. Bước xoá raw cần thêm boto3 (cũng đã có sẵn).
+(Có import `app/modules/ingest/schemas.py` để ép kiểu — file đó chỉ cần pydantic,
+không kéo theo pyarrow, nên ràng buộc trên vẫn giữ nguyên.)
 """
 
 import argparse
@@ -48,6 +50,10 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from pydantic import ValidationError  # noqa: E402
+
+from app.modules.ingest.schemas import INGEST_TABLES  # noqa: E402
 from seed_build import ANCHOR, ANCHOR_NOW, COLUMNS  # noqa: E402  (cùng thư mục tools/)
 
 # Cột ngày dạng số YYYYMMDD — tịnh tiến phải parse rồi format lại, không cộng thẳng.
@@ -55,8 +61,10 @@ DATE_KEY_COLS = {"ngay_key", "date_key_chi_dinh", "date_key_tra_kq", "date_key"}
 # Ngày sinh KHÔNG dịch — dịch thì tuổi bệnh nhân trôi theo mỗi lần reset.
 NO_SHIFT_COLS = {"ngay_sinh"}
 # Mã nghiệp vụ có nhúng ngày YYYYMMDD; vá luôn cho mã khớp ngày sau khi dịch.
+# `vat_tu_ca_mo_id` = "<ca_phau_thuat_id>-<nn>" nên phải vá cùng một nhịp với
+# `ca_phau_thuat_id`, không thì khoá con trỏ về ngày cũ trong khi FK đã dịch.
 ID_DATE_COLS = {"so_kham_benh_id", "ca_phau_thuat_id", "ma_mau", "ma_phieu_cd",
-                "accession_number"}
+                "accession_number", "vat_tu_ca_mo_id"}
 # Khoá ngày SUY RA TỪ timestamp cùng hàng. Vì timestamp dịch cả phần giờ nên nó
 # có thể qua nửa đêm, trong khi cột ngày chỉ dịch theo ngày — lệch nhau là join
 # sang dim_date ra sai ngày. Tính lại từ timestamp đã dịch thì luôn khớp.
@@ -161,7 +169,45 @@ def read_table(seed_dir: Path, table: str, days: int,
         for r in rows:
             if r.get(ts_col):
                 r[key_col] = datetime.fromisoformat(r[ts_col]).strftime("%Y%m%d")
-    return rows
+    return to_canonical(table, rows)
+
+
+def to_canonical(table: str, rows: list[dict]) -> list[dict]:
+    """Ép kiểu về đúng shape mà ingest API ghi xuống raw.
+
+    VÌ SAO PHẢI CÓ, dù API cũng tự ép: `csv.DictReader` trả MỌI ô là `str`, và
+    `fix_dim_date` ở trên còn gán thẳng chuỗi `"true"`/`"false"`. Trước 27/07/2026
+    bộ seed vì thế bắn `"1"` / `"true"` trong khi `simulator.py` bắn `1` / `true`,
+    hai công cụ cùng một repo ghi hai shape vào cùng một bảng raw — phía lake đọc
+    JSON theo schema tường minh thì lệch kiểu một cột là mất NGUYÊN DÒNG, im lặng.
+
+    Ép ở đây, không phải chỉ dựa vào API, vì hai lý do:
+      * `--dry-run` không gọi API. Muốn thấy CSV hỏng kiểu trước khi nạp thật thì
+        phải kiểm ngay lúc đọc file.
+      * Ô CSV sai kiểu (vd `trang_thai_kham_id = "N/A"`) sẽ thành 422 cho CẢ LÔ ở
+        phía API — thông báo chỉ tay vào chỉ số dòng trong lô, không phải dòng
+        trong file. Dừng ở đây thì báo được đúng tên bảng + tên cột.
+
+    Dùng CHÍNH model của ingest chứ không tự khai bảng kiểu: có bảng thứ hai là có
+    chỗ để lệch, mà lệch kiểu chính là thứ vừa gây ra sự cố.
+    """
+    model = INGEST_TABLES.get(table)
+    if model is None:            # bảng seed không đi qua ingest API — để nguyên
+        return rows
+    out = []
+    for i, r in enumerate(rows):
+        try:
+            out.append(model.model_validate(r).model_dump(mode="json"))
+        except ValidationError as e:
+            hong = "; ".join(
+                f"cột '{'.'.join(str(x) for x in er['loc'])}': {er['msg']}"
+                for er in e.errors(include_url=False)[:5]
+            )
+            raise SystemExit(
+                f"{table}.csv dòng {i + 2} không ép được kiểu — {hong}\n"
+                f"  giá trị: {r}"
+            ) from e
+    return out
 
 
 # ── Xoá silver qua Trino ──────────────────────────────────────────────────────

@@ -481,11 +481,21 @@ TABLE_SPECS = {
         ],
     },
     "dim_dvt": {
-        # Đơn vị tính cho vật tư — chưa fact nào trỏ tới (vật tư thuộc M07).
+        # Đơn vị tính của dim_vat_tu / fact_vat_tu_phau_thuat. Danh mục ĐÓNG 3 mã.
         "key": "dvt_ma",
         "cols": [
             ("dvt_ma", pa.string(), _str),
             ("dvt_ten", pa.string(), _str),
+        ],
+    },
+    "dim_vat_tu": {
+        # Vật tư THẤY TRONG CA MỔ, không phải danh mục kho đầy đủ (đó là M07).
+        "key": "ma_vat_tu",
+        "cols": [
+            ("ma_vat_tu", pa.string(), _str),
+            ("ten_vat_tu", pa.string(), _str),
+            ("nhom_vat_tu", pa.string(), _str),     # Dụng cụ / Tiêu hao / Cấy ghép
+            ("dvt_ma", pa.string(), _str),          # -> dim_dvt
         ],
     },
     "dim_tai_bien": {
@@ -532,6 +542,21 @@ TABLE_SPECS = {
             ("ma_tt_tai_bien", pa.int32(), _int),      # -> dim_tai_bien (0 = không)
             ("ma_tinh_trang_tv", pa.int32(), _int),    # -> dim_tu_vong (0 = không)
             ("ngay_key", pa.int32(), _int),            # -> dim_date
+        ],
+    },
+    "fact_vat_tu_phau_thuat": {
+        # GRAIN = 1 dòng vật tư trên 1 ca mổ. KHÔNG có cột ngày: ngày lấy bằng
+        # join sang fact_phau_thuat — chép sẵn xuống đây thì ca mổ vắt qua nửa
+        # đêm sẽ lệch ngày với `ngay_key` của fact cha (cột đó được suy lại từ
+        # timestamp sau khi seed tịnh tiến thời gian).
+        "key": "vat_tu_ca_mo_id",
+        "cols": [
+            ("vat_tu_ca_mo_id", pa.string(), _str),    # vd PT20260727-001-01
+            ("ca_phau_thuat_id", pa.string(), _str),   # -> fact_phau_thuat
+            ("ma_vat_tu", pa.string(), _str),          # -> dim_vat_tu
+            ("ten_vat_tu", pa.string(), _str),         # snapshot tên lúc dùng
+            ("so_luong", pa.int32(), _int),
+            ("dvt_ma", pa.string(), _str),             # -> dim_dvt (snapshot đơn vị)
         ],
     },
     "fact_pacs_storage": {
