@@ -24,7 +24,36 @@ import boto3
 from botocore.config import Config
 
 BUCKET = os.environ.get("MINIO_BUCKET_HDOS", "hdos-warehouse")
+
+# HAI PREFIX TÁCH RỜI, và đây là RANH GIỚI AN TOÀN chứ không phải để cho gọn:
+#
+#   hdos-raw/       DỮ LIỆU THẬT (bên thứ ba bắn sang). KHÔNG CÔNG CỤ NÀO của ta
+#                   được phép xoá prefix này.
+#   hdos-raw-seed/  dữ liệu mock do `tools/seed_reset.py` nạp. `seed-reset` xoá
+#                   sạch prefix này mỗi lần chạy.
+#
+# Trước đây cả hai nằm chung `hdos-raw/`, nên `seed-reset` (vốn xoá raw để reset
+# cho sạch) sẽ CUỐN THEO cả lô thật của partner ngay khi họ bắt đầu bắn — mà raw
+# lúc đó cũng không còn là đường cứu hộ vì chính nó bị xoá. Tách prefix biến việc
+# đó thành bất khả thi về mặt cấu trúc, thay vì trông chờ vào một câu kiểm tra.
 RAW_PREFIX = os.environ.get("HDOS_RAW_PREFIX", "hdos-raw")
+RAW_SEED_PREFIX = os.environ.get("HDOS_RAW_SEED_PREFIX", "hdos-raw-seed")
+
+# Lô khai `source` nằm trong tập này thì coi là dữ liệu mock và định tuyến sang
+# prefix seed. Tập ĐÓNG và khai ngay tại đây, cố ý: nếu để "hễ source chứa chữ
+# seed" thì một bên gửi thật đặt tên `hospital_seeding` sẽ lọt vào vùng bị xoá
+# định kỳ. Thêm công cụ seed mới thì thêm tên vào đây.
+SEED_SOURCES = frozenset({"seed_reset", "seed_build"})
+
+
+def prefix_for(source: str | None) -> str:
+    """Prefix raw cho một lô. Không khai source ⇒ coi là dữ liệu THẬT.
+
+    Mặc định nghiêng về phía an toàn: đoán nhầm dữ liệu thật thành seed thì lần
+    `seed-reset` sau xoá mất nó; đoán nhầm seed thành thật thì chỉ tồn lại vài
+    file mock, dọn tay được. Hai kiểu sai không ngang giá nhau.
+    """
+    return RAW_SEED_PREFIX if source in SEED_SOURCES else RAW_PREFIX
 # MinIO chạy trên máy .66 — không còn instance local nào. Cổng S3 là 9001 (9000
 # trên máy đó là Hadoop IPC). Default để đúng host thật, tránh trường hợp thiếu
 # biến môi trường lại âm thầm trỏ về container `minio` đã gỡ.
@@ -57,7 +86,7 @@ def write_batch(table: str, rows: list[dict], source: str | None = None) -> dict
     ts = now.strftime("%Y%m%dT%H%M%S")
 
     key = (
-        f"{RAW_PREFIX}/{table}/ingest_date={ingest_date}/"
+        f"{prefix_for(source)}/{table}/ingest_date={ingest_date}/"
         f"{table}_{ts}_{batch_id}.json"
     )
 
@@ -90,17 +119,26 @@ def write_batch(table: str, rows: list[dict], source: str | None = None) -> dict
 
 
 def list_batches(table: str, limit: int = 50) -> list[dict]:
-    """Liệt kê các lô đã nhận của một bảng (mới nhất trước) — để đối soát."""
-    resp = client().list_objects_v2(
-        Bucket=BUCKET, Prefix=f"{RAW_PREFIX}/{table}/", MaxKeys=1000
-    )
-    objs = resp.get("Contents", [])
-    objs.sort(key=lambda o: o["LastModified"], reverse=True)
+    """Liệt kê các lô đã nhận của một bảng (mới nhất trước) — để đối soát.
+
+    Quét CẢ HAI prefix và gắn nhãn `zone`. Endpoint này dùng để đối soát với bên
+    gửi ("tôi bắn lúc 14:03, bên anh nhận được chưa?") nên chỉ quét prefix thật sẽ
+    làm lô seed biến mất khỏi kết quả — người dùng lại tưởng chưa nhận được gì.
+    Nhãn `zone` để phân biệt ngay trên kết quả, khỏi phải đoán từ đường dẫn.
+    """
+    objs = []
+    for zone, prefix in (("real", RAW_PREFIX), ("seed", RAW_SEED_PREFIX)):
+        resp = client().list_objects_v2(
+            Bucket=BUCKET, Prefix=f"{prefix}/{table}/", MaxKeys=1000
+        )
+        objs += [(zone, o) for o in resp.get("Contents", [])]
+    objs.sort(key=lambda x: x[1]["LastModified"], reverse=True)
     return [
         {
+            "zone": zone,
             "path": f"s3://{BUCKET}/{o['Key']}",
             "bytes": o["Size"],
             "last_modified": o["LastModified"].isoformat(),
         }
-        for o in objs[:limit]
+        for zone, o in objs[:limit]
     ]

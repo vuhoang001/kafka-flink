@@ -73,6 +73,9 @@ services:
       MINIO_ENDPOINT: ${MINIO_ENDPOINT}
       MINIO_BUCKET_HDOS: ${MINIO_BUCKET_HDOS}
       HDOS_RAW_PREFIX: ${HDOS_RAW_PREFIX:-hdos-raw}
+      # Prefix RIÊNG cho dữ liệu mock. `seed-reset` chỉ được xoá prefix này;
+      # `hdos-raw/` (dữ liệu thật của partner) không công cụ nào của ta xoá.
+      HDOS_RAW_SEED_PREFIX: ${HDOS_RAW_SEED_PREFIX:-hdos-raw-seed}
       AWS_REGION: ${AWS_REGION}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
