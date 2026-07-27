@@ -16,9 +16,11 @@ import trino
 TRINO_HOST = os.environ.get("TRINO_HOST", "trino")
 TRINO_PORT = int(os.environ.get("TRINO_PORT", "8080"))
 TRINO_USER = os.environ.get("TRINO_USER", "hdos")
-# Gold đọc từ Polaris của partner (catalog `polaris`, namespace `hdos_dw`).
-# Bronze/CDC vẫn ở catalog local `iceberg` → query nào cần nó phải ghi ĐỦ TÊN
-# (iceberg.hdos_bronze.patient_cdc), vì default catalog giờ là polaris.
+# Gold đọc từ Polaris của partner (catalog `polaris`, namespace `hdos_dw`) — đây là
+# catalog MẶC ĐỊNH của session, nên query gold viết tên bảng trơn là đủ.
+# Catalog local `iceberg` (bronze + CDC) ĐÃ GỠ HẲN 27/07/2026 — đừng viết
+# `iceberg.…` nữa, không còn gì để trỏ tới. Silver của ta nằm ở catalog riêng, ghi
+# đủ tên theo HDOS_SILVER_SCHEMA (mặc định `hdos_silver.hdos_silver`).
 CATALOG    = os.environ.get("TRINO_CATALOG", "polaris")
 SCHEMA     = os.environ.get("HDOS_GOLD_SCHEMA", "hdos_dw")
 # Múi giờ session Trino. BẮT BUỘC = giờ VN: các cột time_* của silver là timestamp

@@ -44,17 +44,12 @@ def kpis():
             cards[3] = {**cards[3], "value": bor,
                         "trend": f"cao nhất {cao['name']} {cao['bor_pct']}%"}
 
-    # Tổng bệnh nhân — mirror CDC của HIS tb_patient, cập nhật gần thời gian thực.
-    # Chỉ thêm card khi đọc được: bảng CDC chưa dựng thì dashboard giữ nguyên 6 tile.
-    pat = query_or(
-        "SELECT count(*) AS n FROM iceberg.hdos_bronze.patient_cdc", None)
-    if pat:
-        cards.append({
-            "label": "Tổng bệnh nhân",
-            "value": pat[0]["n"],
-            "trend": "CDC realtime từ HIS",
-            "status": "success",
-        })
+    # ĐÃ BỎ card thứ 7 "Tổng bệnh nhân" (27/07/2026). Nó đếm
+    # `iceberg.hdos_bronze.patient_cdc` — cả catalog `iceberg` lẫn luồng CDC
+    # (Debezium → Kafka → Flink → bronze) đều đã gỡ khỏi hệ thống. Query luôn hỏng,
+    # `query_or` nuốt lỗi trả None nên người dùng không thấy gì, nhưng mỗi lần mở
+    # dashboard lại đẻ một dòng lỗi Trino trong log — che mất lỗi thật.
+    # Muốn dựng lại tile này thì đếm trên `dim_benh_nhan` ở silver, đừng trỏ bronze.
     return cards
 
 

@@ -29,8 +29,9 @@ class VisitsByDepartmentRepository(BaseKcbRepository):
 #       max(date_diff('minute',
 #           kham_chua_benh.time_dang_ky_kham,
 #           COALESCE(kham_chua_benh.time_bat_dau_kham, current_timestamp)))  AS cho_max_phut
-#   FROM iceberg.hdos_silver.fact_kham_chua_benh kham_chua_benh
-#   LEFT JOIN iceberg.hdos_silver.dim_phong_ban phong_ban
+# (catalog `iceberg` đã gỡ — thay bằng HDOS_SILVER_SCHEMA, mặc định hdos_silver.hdos_silver)
+#   FROM hdos_silver.hdos_silver.fact_kham_chua_benh kham_chua_benh
+#   LEFT JOIN hdos_silver.hdos_silver.dim_phong_ban phong_ban
 #          ON phong_ban.ma_phong_ban = kham_chua_benh.ma_phong_ban
 #   WHERE date(kham_chua_benh.time_dang_ky_kham) = current_date
 #   GROUP BY kham_chua_benh.ma_phong_ban, phong_ban.ten_phong_ban
