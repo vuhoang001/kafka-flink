@@ -53,7 +53,12 @@ def _flag(name: str) -> bool:
 
 def default_kcb_sources() -> KcbSources:
     """Dựng bộ nguồn m01 từ ENV (mặc định giữ đúng cấu hình cũ của router)."""
-    silver = Source("iceberg.hdos_silver", time_is_varchar=False)
+    silver = Source(
+        # Default trỏ catalog Polaris .66. Catalog `iceberg` cũ đã gỡ cùng
+        # iceberg-rest, để default trỏ vào đó là hỏng ngầm khi thiếu biến.
+        os.environ.get("HDOS_SILVER_SCHEMA", "hdos_silver.hdos_silver"),
+        time_is_varchar=_flag("HDOS_SILVER_TIME_VARCHAR"),
+    )
     return KcbSources(
         silver=silver,
         # Mặc định cắm vào iceberg.hdos_silver (dữ liệu ingest mới nhất). Muốn quay
@@ -94,6 +99,13 @@ def default_noi_tru_sources() -> NoiTruSources:
     return NoiTruSources(
         gold=Source(gold.GOLD, time_is_varchar=False),
         dm=Source(gold.DM, time_is_varchar=True),
-        # Luồng ingest của ta (fact_giuong_thay_doi, dim_giuong_benh…) — timestamp thật.
-        silver=Source("iceberg.hdos_silver", time_is_varchar=False),
+        # Luồng ingest của ta (fact_dieu_tri, dim_giuong_benh…) — timestamp thật.
+        # ĐỌC TỪ ENV, không hardcode: catalog `iceberg` (iceberg-rest chạy local)
+        # đã gỡ 27/07/2026, silver giờ nằm trên Polaris .66. Hardcode ở đây từng
+        # làm /inpatients rơi mock âm thầm rồi FE hỏng vì lệch shape.
+        # Dùng CHUNG biến với m01 để hai module không bao giờ trỏ lệch nhau.
+        silver=Source(
+            os.environ.get("HDOS_SILVER_SCHEMA", "hdos_silver.hdos_silver"),
+            time_is_varchar=_flag("HDOS_SILVER_TIME_VARCHAR"),
+        ),
     )

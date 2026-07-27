@@ -1,108 +1,104 @@
-# HDOS Lakehouse — Medallion Architecture (Batch + CDC)
+# HDOS Serving — Ingest API + Lakehouse phục vụ dashboard
 
-Data platform cho dữ liệu bệnh viện (HIS): Medallion (Bronze → Silver → Gold) trên
-**Iceberg + MinIO**, batch bằng **Spark**, CDC realtime bằng **Debezium → Kafka → Flink**,
-query bằng **Trino**, test bằng **dbt**, điều phối bằng **Airflow**.
+Backend phục vụ dashboard HDOS. Bên thứ ba POST dữ liệu qua **ingest API**, dữ liệu
+vào **raw zone (NDJSON) trên MinIO** rồi lên ngay **Iceberg `hdos_silver` (Parquet)**;
+**Trino** query, **FastAPI (`hdos-serving`)** trả về cho front-end.
 
-> 📍 Vận hành CDC: [`docs/hdos/cdc-runbook.md`](docs/hdos/cdc-runbook.md)
-> 📍 Mô hình chiều: [`docs/hdos/dimensional-model.md`](docs/hdos/dimensional-model.md)
+> ⚠️ **Repo đã được thu gọn (27/07/2026).** Trước đây đây là data platform đầy đủ
+> Medallion với **Spark** (batch JDBC từ HIS), **Debezium → Kafka → Flink** (CDC
+> realtime), **dbt** (test) và **Airflow** (điều phối). Toàn bộ phần đó đã được gỡ
+> để repo chỉ còn đúng luồng `hdos-serving`. Lịch sử git vẫn giữ nguyên — cần lấy
+> lại thì xem commit trước lần thu gọn.
+
+> 📍 Tích hợp ingest: [`docs/hdos/ingest-dimension-api.md`](docs/hdos/ingest-dimension-api.md)
+> 📍 Từ điển dữ liệu: [`hdos-serving/docs/BANG-DU-LIEU-INGEST.md`](hdos-serving/docs/BANG-DU-LIEU-INGEST.md)
 
 ## Kiến trúc
 
 ```
-  NGUỒN: HIS Postgres (ehchis_0604 @ 192.168.100.67, chỉ đọc)
-         │
-         ├─── BATCH (Spark, JDBC SELECT) ────┐   ├─── CDC (Debezium → Kafka → Flink) ───┐
-         │                                    │   │                                       │
-   ┌─────▼──────────────────────────┐        │   │  ┌─────────────────────────────────┐ │
-   │  hdos_bronze.*  (20 bảng raw)  │        │   │  │  hdos_bronze.patient_cdc        │ │
-   └─────┬──────────────────────────┘        │   │  │  (mirror tb_patient, upsert PK) │ │
-         │                                    │   │  └─────────────────────────────────┘ │
-   ┌─────▼──────────────────────────┐        │   └───────────────────────────────────────┘
-   │  hdos_silver.*  (chuẩn hoá)    │        │
-   └─────┬──────────────────────────┘        │      Tất cả nằm trên Iceberg (bucket
-         │                                    │      hdos-warehouse trên MinIO)
-   ┌─────▼──────────────────────────┐        │
-   │  hdos_gold.*   (star schema)   │◄───────┘
-   └─────┬──────────────────────────┘
-         │
-    Trino ── dbt test ── hdos-serving API
+  Bên thứ ba  ──POST /api/v1/ingest/<table>──►  hdos-serving (FastAPI)
+                                                      │
+                          ┌───────────────────────────┴──────────────────────┐
+                          │ 1. boto3                      2. PyIceberg       │
+                          ▼                                       ▼
+              s3://hdos-warehouse/hdos-raw/          iceberg.hdos_silver.<table>
+              (NDJSON, append-only, để audit)        (Parquet, upsert theo khoá)
+                          │                                       │
+                          └───────────────► MinIO ◄───────────────┘
+                                              │
+                          iceberg-rest (metadata → Postgres/catalogdb)
+                                              │
+                                            Trino ──► hdos-serving API ──► front-end
 ```
 
-Hai nhánh chạy độc lập: batch full-reload theo ngày (Airflow), CDC stream liên tục.
+Tầng **gold** không dựng tại chỗ mà đọc từ **Polaris của partner**
+(`192.168.100.66`) qua catalog Trino `polaris` — nguồn của module M02 và dashboard.
 
 ## Chạy
 
 ```bash
-cp .env.example .env        # điền HIS_JDBC_URL / HIS_USER / HIS_PASSWORD
+cp .env.example .env        # điền POLARIS_* (catalog gold của partner)
 
-make up                     # MinIO + Postgres(catalog) + Iceberg REST + Spark
-make hdos-all               # bronze → silver → gold  (JDBC batch từ HIS)
-make trino                  # Trino CLI để soi dữ liệu
-
-make airflow-up             # Airflow (DAG hdos_pipeline, iceberg_maintenance)
+make up                     # MinIO + Postgres(catalog) + Iceberg REST + Trino
 make hdos-up                # HDOS Serving API → http://localhost:8000/docs
-make maintenance            # dọn snapshot + small-file toàn catalog
+make trino                  # Trino CLI để soi dữ liệu
+make hdos-logs              # theo dõi log API
 ```
 
-### CDC (HIS tb_patient → Iceberg, realtime)
+Kiểm chứng nhanh sau khi ingest:
 
-Cần chuẩn bị bên HIS trước: `wal_level = logical`, role `cdc_user`, publication,
-và `REPLICA IDENTITY FULL` — xem [`cdc/hdos-cdc-setup.sql`](cdc/hdos-cdc-setup.sql).
-
-```bash
-make cdc-up                 # Kafka + Schema Registry + Kafka Connect
-make flink-up               # Flink cluster
-make hdos-cdc-deploy        # Debezium connector
-make hdos-cdc-wait          # CHẶN tới khi topic có thật (submit sớm là Flink chết)
-make hdos-cdc-flink         # Flink job → Iceberg
-make hdos-cdc-count         # kiểm chứng (đợi qua 60s = 1 checkpoint)
+```sql
+SELECT * FROM iceberg.hdos_silver.fact_kham_chua_benh LIMIT 10;
 ```
-
-⚠️ **Tắt CDC phải `make hdos-cdc-down` rồi drop replication slot bên HIS.** Chỉ
-`docker compose down` thì slot vẫn sống, WAL phình trên DB nguồn.
-Chi tiết + hai cái bẫy đã gặp: [`docs/hdos/cdc-runbook.md`](docs/hdos/cdc-runbook.md).
 
 ## Cấu trúc thư mục
 
 ```
 kafka-flink/
-├── docker-compose.yaml
-├── Makefile                       # phím tắt toàn bộ pipeline
-├── docker/                        # gom Dockerfile theo công nghệ (xem docker/README.md)
-│   ├── cdc/ airflow/ flink/ spark/ hdos-serving/
-├── cdc/                           # hdos-cdc-setup.sql + Debezium connector config
+├── docker-compose.yaml            # 6 service: postgres, minio, minio-init,
+│                                  #            iceberg-rest, trino, hdos-serving
+├── Makefile                       # up / down / hdos-up / hdos-logs / trino / ps
+├── docker/hdos-serving/           # Dockerfile của API (xem docker/README.md)
 ├── storage/postgres/init.sql      # tạo catalogdb (metadata Iceberg REST) ⚠️ đừng xoá
-├── processing/
-│   ├── spark/jobs/hdos/           # bronze/silver/gold + hdos_common (helper)
-│   └── flink/                     # cdc_common.py + hdos_patient_cdc.py
-├── orchestration/dags/            # hdos_pipeline.py, iceberg_maintenance.py
-├── query/
-│   ├── dbt/                       # test dữ liệu (models/hdos)
-│   └── trino/etc/                 # Trino config + Iceberg catalog
-├── hdos-serving/                  # FastAPI phục vụ Gold
-└── docs/hdos/                     # runbook CDC, mô hình chiều, spec dim/fact
+├── query/trino/etc/               # Trino config + 3 catalog:
+│                                  #   iceberg (local) · polaris · polaris_silver
+├── data/                          # file Excel seed cho tools/ingest_excel.py
+├── hdos-serving/                  # FastAPI: ingest + các module nghiệp vụ
+│   ├── app/modules/ingest/        # nhận payload → raw zone → hdos_silver
+│   ├── app/modules/m01…m02…/      # endpoint nghiệp vụ đọc silver/gold
+│   └── tools/                     # mock data, seed, simulator, ingest Excel
+└── docs/hdos/                     # spec dim/fact, mô hình chiều, API cho FE
 ```
+
+## Bốn thành phần bắt buộc phải có
+
+| Thành phần | Vai trò |
+|---|---|
+| **MinIO** | chứa raw zone `hdos-raw` + bảng `hdos_silver` |
+| **iceberg-rest** | catalog để PyIceberg tạo/ghi bảng silver |
+| **Postgres** | ⚠️ **metadata store của iceberg-rest** (`catalogdb`) — xoá là mất hết bảng |
+| **Trino** | mọi endpoint nghiệp vụ query qua đây |
 
 ## Tài liệu
 
 | Tài liệu | Mô tả |
 |---|---|
-| [docs/hdos/gold-catalog.md](docs/hdos/gold-catalog.md) | ⭐ **Bắt đầu ở đây** — 35 bảng gold trên Polaris: dim/fact/mart, số dòng, khoá, bẫy + cách test CDC |
+| [docs/hdos/ingest-dimension-api.md](docs/hdos/ingest-dimension-api.md) | ⭐ **Bắt đầu ở đây** — cách bên thứ ba bắn dữ liệu sang |
+| [hdos-serving/docs/BANG-DU-LIEU-INGEST.md](hdos-serving/docs/BANG-DU-LIEU-INGEST.md) | Từ điển dữ liệu các bảng ingest + lệnh `curl` mẫu |
 | [docs/hdos/api-frontend.md](docs/hdos/api-frontend.md) | ⭐ API cho FE: endpoint, filter, field nào THẬT / field nào mock |
-| [docs/hdos/cdc-how-it-works.md](docs/hdos/cdc-how-it-works.md) | ⭐ CDC hoạt động thế nào + hướng dẫn tự test (3 kịch bản) + bảng tra lỗi |
-| [docs/hdos/cdc-runbook.md](docs/hdos/cdc-runbook.md) | Vận hành CDC từ lúc SSH vào server (bật/tắt/reset) |
+| [docs/hdos/gold-catalog.md](docs/hdos/gold-catalog.md) | 35 bảng gold trên Polaris: dim/fact/mart, số dòng, khoá, bẫy |
 | [docs/hdos/dimensional-model.md](docs/hdos/dimensional-model.md) | Star schema: dim/fact, hạt, quan hệ |
 | [docs/hdos/dim-fact-spec.md](docs/hdos/dim-fact-spec.md) | Spec từng bảng + bẫy dữ liệu thật trong HIS |
-| [docs/hdos/pipeline.md](docs/hdos/pipeline.md) | Luồng batch bronze → silver → gold |
-| [docs/minio-replication.md](docs/minio-replication.md) | Replicate MinIO sang node backup |
-| [docker/README.md](docker/README.md) | Bản đồ image: tech → Dockerfile / build context / config |
+| [docker/README.md](docker/README.md) | Bản đồ image: Dockerfile / build context / config |
 
-## Tiến độ
+Tài liệu về CDC, pipeline Spark và Polaris migration vẫn còn trong `docs/` để tra
+cứu lịch sử, nhưng **không còn code tương ứng trong repo**.
 
-- [x] Bronze / Silver / Gold (star schema) — batch JDBC từ HIS
-- [x] dbt tests (63 test) + Iceberg maintenance
-- [x] Airflow orchestration
-- [x] CDC end-to-end: tb_patient → Debezium → Kafka → Flink → Iceberg (upsert theo PK)
-- [ ] Mở rộng CDC sang các bảng lớn khác (servicedata, serviceinvoice)
-- [ ] BI dashboard
+## Việc còn nợ
+
+- [ ] `dim_time` — `fact_pacs_storage.time_key` FK sang bảng này nhưng chưa có spec
+- [ ] Thay thế `make maintenance` (dọn snapshot + small-file Iceberg) — target cũ
+      chạy bằng Spark, đã gỡ cùng Spark. Mỗi POST ingest tạo một snapshot mới nên
+      lâu dài bảng silver sẽ phình file nhỏ, cần phương án thay thế.
+- [ ] Chốt 4 điểm chưa khớp trong spec CLS của partner (xem chú thích trong
+      `hdos-serving/app/modules/ingest/schemas.py`)

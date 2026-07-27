@@ -7,6 +7,10 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
+# tools/ chứa script vận hành chạy TRONG container để dùng lại đúng env + client
+# của app (vd register_silver_to_polaris.py cần credential Polaris và cấu hình S3
+# y hệt luồng ingest). Không có nó thì `make register-silver` không chạy được.
+COPY tools ./tools
 
 EXPOSE 8000
 

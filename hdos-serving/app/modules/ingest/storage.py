@@ -7,11 +7,12 @@ APPEND-ONLY: mỗi lần bên thứ ba gọi API là một object MỚI (tên c�
 batch id ngẫu nhiên), không bao giờ đè object cũ. Muốn replay/audit thì đọc lại
 đúng file của lần bắn đó.
 
-Format là NDJSON (mỗi dòng một JSON object) để Spark đọc thẳng:
-    spark.read.json("s3a://hdos-warehouse/hdos-raw/dim_phong_ban/")
+Format là NDJSON (mỗi dòng một JSON object) — mỗi dòng đọc độc lập được, nên
+replay bằng công cụ nào cũng xong, không cần parse cả file.
 
-Partition theo `ingest_date` (ngày NHẬN, không phải ngày nghiệp vụ) nên Spark tự
-nhận ra cột partition khi đọc cả thư mục.
+Partition theo `ingest_date` (ngày NHẬN, không phải ngày nghiệp vụ): thư mục
+`ingest_date=YYYY-MM-DD` là quy ước Hive-style nên mọi engine đọc cả thư mục đều
+tự nhận ra nó là cột partition.
 """
 
 import json
@@ -24,7 +25,10 @@ from botocore.config import Config
 
 BUCKET = os.environ.get("MINIO_BUCKET_HDOS", "hdos-warehouse")
 RAW_PREFIX = os.environ.get("HDOS_RAW_PREFIX", "hdos-raw")
-ENDPOINT = os.environ.get("MINIO_ENDPOINT", "http://minio:9000")
+# MinIO chạy trên máy .66 — không còn instance local nào. Cổng S3 là 9001 (9000
+# trên máy đó là Hadoop IPC). Default để đúng host thật, tránh trường hợp thiếu
+# biến môi trường lại âm thầm trỏ về container `minio` đã gỡ.
+ENDPOINT = os.environ.get("MINIO_ENDPOINT", "http://192.168.100.66:9001")
 
 _client = None
 
@@ -36,8 +40,8 @@ def client():
         _client = boto3.client(
             "s3",
             endpoint_url=ENDPOINT,
-            aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID", "minio"),
-            aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", "minio123"),
+            aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID", ""),
+            aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", ""),
             region_name=os.environ.get("AWS_REGION", "us-east-1"),
             # MinIO cần path-style (bucket nằm trong path, không phải subdomain)
             config=Config(s3={"addressing_style": "path"}, retries={"max_attempts": 3}),

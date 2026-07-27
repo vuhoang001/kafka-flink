@@ -5,14 +5,18 @@ dữ liệu vừa nằm ở `hdos-raw` (NDJSON append-only, để audit/replay) 
 `iceberg.hdos_silver.<table>` — bảng Iceberg có KIỂU (Parquet), query được luôn từ
 Trino: `SELECT * FROM iceberg.hdos_silver.fact_kham_chua_benh`.
 
-Vì sao PyIceberg chứ không Spark:
-  * Xử lý phải xảy ra TRONG request (đồng bộ) — không thể bật Spark job mỗi POST.
-  * Image Spark ở đây chỉ có S3FileIO của Iceberg, KHÔNG có hadoop-aws nên Spark
-    cũng không `read.json("s3a://...")` được. PyIceberg đọc/ghi MinIO qua pyarrow.
+Vì sao PyIceberg chứ không Spark: xử lý phải xảy ra TRONG request (đồng bộ) —
+không thể bật Spark job mỗi lần POST. PyIceberg đọc/ghi MinIO qua pyarrow, không
+cần JVM. (Repo đã gỡ hẳn Spark từ 27/07/2026, xem README.)
 
-Ghi vào BUCKET RIÊNG `hdos-warehouse` (không phải warehouse gốc): catalog bỏ qua
-location của namespace nên phải ép LOCATION cho TỪNG bảng — giống hệt cách
-`processing/spark/jobs/hdos/hdos_common.table_location()` làm cho luồng JDBC.
+CATALOG = Polaris trên máy .66 (từ 27/07/2026). Trước đó là `iceberg-rest` +
+Postgres chạy local ở .60; cả hai đã gỡ — không còn service stateful nào ở .60.
+Dữ liệu vốn đã nằm trên MinIO .66 nên việc chuyển catalog KHÔNG di chuyển file nào,
+chỉ đổi chỗ giữ "sổ đăng ký". Xem `_catalog_singleton` và `tools/register_silver_to_polaris.py`.
+
+Ghi vào BUCKET RIÊNG `hdos-warehouse` (không phải warehouse gốc mà catalog khai
+báo): catalog bỏ qua location của namespace nên phải ép LOCATION cho TỪNG bảng —
+xem `_ensure_table` bên dưới.
 
 KHỬ TRÙNG (điểm sống còn): raw là append-only, bắn lại một lô = nhân đôi dòng. Nên
 KHÔNG append mù. Mỗi lô: dedup trong lô theo khoá tự nhiên (bản cuối thắng), rồi
@@ -26,27 +30,72 @@ from datetime import date, datetime
 import pyarrow as pa
 
 BUCKET = os.environ.get("MINIO_BUCKET_HDOS", "hdos-warehouse")
-NAMESPACE = "hdos_silver"
+NAMESPACE = os.environ.get("INGEST_SILVER_NAMESPACE", "hdos_silver")
+# Tên catalog phía TRINO (query/trino/etc/catalog/<tên>.properties) — chỉ dùng để
+# in câu ALTER TABLE gợi ý khi schema evolution thất bại. Không phải catalog
+# PyIceberg đang ghi (cái đó là INGEST_CATALOG_NAME trong Polaris).
+_TRINO_CATALOG = os.environ.get("HDOS_SILVER_SCHEMA", "hdos_silver.hdos_silver").split(".")[0]
+
+# Catalog `hdos_silver` trên Polaris .66 có base = s3://hdos-warehouse/ (đã xác
+# minh qua /v1/config). Với namespace `hdos_silver`, Polaris tự suy ra đường bảng
+# = s3://hdos-warehouse/hdos_silver/<bảng> — TRÙNG layout 12 bảng cũ. Nên KHÔNG
+# cần ép LOCATION, và không ép thì tránh luôn rủi ro Polaris từ chối location
+# "phi cấu trúc". Chỉ bật lại (=1) nếu base của catalog bị đổi sâu hơn.
+EXPLICIT_LOCATION = os.environ.get("INGEST_SILVER_EXPLICIT_LOCATION", "0") == "1"
 
 _catalog = None
 
 
 def _catalog_singleton():
-    """RestCatalog trỏ iceberg-rest + MinIO (khởi tạo lazy, dùng lại)."""
+    """RestCatalog trỏ Polaris (.66) + MinIO (.66). Khởi tạo lazy, dùng lại.
+
+    KHÁC iceberg-rest ở 3 điểm, sai một cái là không kết nối được:
+      * `warehouse` là TÊN CATALOG trong Polaris (vd "hdos_silver"), KHÔNG phải
+        đường dẫn `s3://bucket/`.
+      * Phải có `credential` (client_id:secret) — Polaris bắt OAuth2, không mở như
+        iceberg-rest. PyIceberg tự lấy token ở `{uri}/v1/oauth/tokens`.
+      * `scope` phải là PRINCIPAL_ROLE:ALL.
+
+    KHÔNG dùng lại biến ICEBERG_REST_URI: Trino đọc chung biến đó cho catalog
+    `iceberg` của nó, đổi một chỗ là hỏng chỗ kia. Ingest có biến riêng.
+
+    Credential vending không dùng được với MinIO (đã kiểm chứng — Polaris chỉ vend
+    endpoint/region, không vend key), nên vẫn phải cầm static key S3 bên dưới.
+    """
     global _catalog
     if _catalog is None:
         from pyiceberg.catalog.rest import RestCatalog
 
+        uri = os.environ.get("INGEST_CATALOG_URI")
+        catalog_name = os.environ.get("INGEST_CATALOG_NAME", "hdos_silver")
+        credential = os.environ.get("INGEST_CATALOG_CREDENTIAL")
+        if not uri or not credential:
+            raise RuntimeError(
+                "Thiếu INGEST_CATALOG_URI / INGEST_CATALOG_CREDENTIAL — ingest cần "
+                "catalog Polaris trên .66. Xem .env.example."
+            )
+
         _catalog = RestCatalog(
-            "iceberg",
+            catalog_name,
             **{
-                "uri": os.environ.get("ICEBERG_REST_URI", "http://iceberg-rest:8181"),
-                "warehouse": f"s3://{os.environ.get('MINIO_BUCKET', 'warehouse')}/",
-                "s3.endpoint": os.environ.get("MINIO_ENDPOINT", "http://minio:9000"),
-                "s3.access-key-id": os.environ.get("AWS_ACCESS_KEY_ID", "minio"),
-                "s3.secret-access-key": os.environ.get("AWS_SECRET_ACCESS_KEY", "minio123"),
+                "uri": uri,
+                "warehouse": catalog_name,
+                "credential": credential,
+                "scope": os.environ.get("INGEST_CATALOG_SCOPE", "PRINCIPAL_ROLE:ALL"),
+                "s3.endpoint": os.environ.get("MINIO_ENDPOINT", "http://192.168.100.66:9001"),
+                "s3.access-key-id": os.environ.get("AWS_ACCESS_KEY_ID", ""),
+                "s3.secret-access-key": os.environ.get("AWS_SECRET_ACCESS_KEY", ""),
                 "s3.path-style-access": "true",
                 "s3.region": os.environ.get("AWS_REGION", "us-east-1"),
+                # TẮT credential vending. PyIceberg mặc định gắn header
+                # X-Iceberg-Access-Delegation: vended-credentials (rest/__init__.py:773
+                # dùng setdefault, nên đặt sẵn ở đây là đè được). Polaris + MinIO KHÔNG
+                # vend được key → mọi lời gọi trả:
+                #     "Credential vending was requested ... but no credentials are available"
+                # Bẫy khó thấy: Polaris VẪN thực hiện thao tác rồi mới lỗi ở bước trả
+                # credential — register_table báo lỗi nhưng bảng đã tạo xong. Client
+                # cầm static key S3 bên trên nên không cần vending.
+                "header.X-Iceberg-Access-Delegation": "",
             },
         )
     return _catalog
@@ -267,6 +316,69 @@ TABLE_SPECS = {
             ("reason", pa.string(), _str),
         ],
     },
+    # ── Cận lâm sàng: xét nghiệm & chẩn đoán hình ảnh (CLS) ───────────────────
+    #
+    # decimal(18,4) bên spec → float64 ở đây, theo đúng tiền lệ so_ngay_dt /
+    # so_gio_su_dung. Đây là ngưỡng lâm sàng dùng để SO SÁNH chứ không cộng dồn
+    # tiền, nên sai số float không thành vấn đề; cần chính xác tuyệt đối thì đổi
+    # sang pa.decimal128(18, 4) và viết converter riêng (_float đang trả float).
+    "dim_nhom_xn": {
+        "key": "ma_nhom_xn",
+        "cols": [
+            ("ma_nhom_xn", pa.string(), _str),
+            ("ten_nhom_xn", pa.string(), _str),        # Huyết học / Sinh hóa / Vi sinh
+            ("tat_tieu_chuan_phut", pa.int32(), _int),
+        ],
+    },
+    "dim_xet_nghiem": {
+        "key": "ma_dv_xn",
+        "cols": [
+            ("ma_dv_xn", pa.string(), _str),
+            ("ten_xn", pa.string(), _str),
+            ("ma_nhom_xn", pa.string(), _str),         # -> dim_nhom_xn
+            ("don_vi", pa.string(), _str),
+            ("ref_low", pa.float64(), _float),         # khoảng tham chiếu bình thường
+            ("ref_high", pa.float64(), _float),
+        ],
+    },
+    "dim_nguong_critical": {
+        # PK trùng FK sang dim_xet_nghiem, nhưng tên cột LỆCH (ma_xn vs ma_dv_xn)
+        # — giữ theo spec partner, join phải viết tay.
+        "key": "ma_xn",
+        "cols": [
+            ("ma_xn", pa.string(), _str),
+            ("critical_low", pa.float64(), _float),    # ngưỡng nguy kịch, rộng hơn ref_*
+            ("critical_high", pa.float64(), _float),
+            ("don_vi", pa.string(), _str),
+        ],
+    },
+    "dim_nhom_dv_cdha": {
+        "key": "ma_nhom_dv_cdha",
+        "cols": [
+            ("ma_nhom_dv_cdha", pa.string(), _str),
+            ("ten_nhom_dv_cdha", pa.string(), _str),   # CT / MRI / X-quang
+        ],
+    },
+    "dim_dich_vu_cdha": {
+        "key": "ma_dv_cdha",
+        "cols": [
+            ("ma_dv_cdha", pa.string(), _str),
+            ("ten_dv_cdha", pa.string(), _str),
+            ("ma_modality", pa.string(), _str),        # -> dim_nhom_dv_cdha.ma_nhom_dv_cdha
+            ("tat_tieu_chuan_phut", pa.int32(), _int),
+        ],
+    },
+    "dim_trang_thai_cls": {
+        # Một cột khoá cho CẢ XN lẫn CĐHA ⇒ mã phải duy nhất toàn bảng. Partner
+        # dùng lại mã giữa 2 loại thì upsert đè mất dòng — khi đó đổi sang khoá
+        # ghép (ma_trang_thai, loai).
+        "key": "ma_trang_thai",
+        "cols": [
+            ("ma_trang_thai", pa.string(), _str),
+            ("ten_trang_thai", pa.string(), _str),
+            ("loai", pa.string(), _str),               # XN / CĐHA
+        ],
+    },
     "fact_giuong_hang_ngay_snapshot": {
         "key": "snapshot_key",               # GRAIN = 1 giường × 1 ngày
         "cols": [
@@ -278,6 +390,70 @@ TABLE_SPECS = {
             ("ma_benh_nhan_key", pa.string(), _str),
             ("luot_dieu_tri_id", pa.int64(), _int),           # NULL nếu giường trống
             ("so_gio_su_dung", pa.float64(), _float),
+        ],
+    },
+    "fact_ket_qua_xn": {
+        "key": "id_kq_xn",                   # GRAIN = 1 kết quả XN
+        "cols": [
+            ("id_kq_xn", pa.int64(), _int),
+            ("ma_benh_nhan", pa.string(), _str),
+            ("ma_xn", pa.string(), _str),              # -> dim_xet_nghiem.ma_dv_xn
+            ("ma_bs_dieu_tri", pa.string(), _str),     # -> dim_nhan_vien
+            ("ma_khoa_cd", pa.string(), _str),         # -> dim_phong_ban
+            ("ma_trang_thai_cls", pa.string(), _str),  # -> dim_trang_thai_cls
+            ("date_key_chi_dinh", pa.int32(), _int),   # -> dim_date
+            ("date_key_tra_kq", pa.int32(), _int),
+            ("ma_mau", pa.string(), _str),             # degenerate: barcode mẫu
+            ("ma_phieu_cd", pa.string(), _str),        # degenerate: phiếu chỉ định
+            ("gia_tri_so", pa.float64(), _float),      # định lượng
+            ("gia_tri_text", pa.string(), _str),       # định tính (Dương tính…)
+            ("don_vi", pa.string(), _str),
+            ("ref_low", pa.float64(), _float),         # snapshot ngưỡng lúc trả KQ
+            ("ref_high", pa.float64(), _float),
+            ("critical_low", pa.float64(), _float),
+            ("critical_high", pa.float64(), _float),
+            ("is_critical", pa.bool_(), _bool),
+            ("is_abnormal", pa.bool_(), _bool),
+            ("t_chi_dinh", pa.timestamp("us"), _ts),
+            ("t_lay_mau", pa.timestamp("us"), _ts),    # t0 — bắt đầu TAT
+            ("t_thuc_hien", pa.timestamp("us"), _ts),
+            ("t_tra_kq", pa.timestamp("us"), _ts),     # kết thúc TAT
+            ("tat_phut", pa.int32(), _int),            # bên gửi tính sẵn
+        ],
+    },
+    "fact_cdha": {
+        "key": "id_cdha",                    # GRAIN = 1 ca chẩn đoán hình ảnh
+        "cols": [
+            ("id_cdha", pa.int64(), _int),
+            ("ma_benh_nhan", pa.string(), _str),
+            ("ma_dv_cdha", pa.string(), _str),         # -> dim_dich_vu_cdha
+            ("ma_modality", pa.string(), _str),        # -> dim_nhom_dv_cdha
+            ("ma_bs_doc", pa.string(), _str),          # -> dim_nhan_vien
+            ("ma_khoa_cd", pa.string(), _str),         # -> dim_phong_ban
+            ("ma_trang_thai", pa.string(), _str),      # -> dim_trang_thai_cls
+            ("date_key_chi_dinh", pa.int32(), _int),
+            ("date_key_tra_kq", pa.int32(), _int),
+            ("ma_phieu_cd", pa.string(), _str),
+            ("accession_number", pa.string(), _str),   # Accession DICOM
+            ("t_chi_dinh", pa.timestamp("us"), _ts),
+            ("t_thuc_hien", pa.timestamp("us"), _ts),
+            ("t_tra_kq", pa.timestamp("us"), _ts),
+            ("tat_phut", pa.int32(), _int),
+        ],
+    },
+    "fact_pacs_storage": {
+        # PK GHÉP (date_key, time_key) — máy upsert chỉ nhận khoá ĐƠN, nên
+        # `key_parts` bảo upsert_batch tự dựng `snapshot_key` từ 2 cột này.
+        # Bên gửi không cần gửi snapshot_key.
+        "key": "snapshot_key",
+        "key_parts": ("date_key", "time_key"),
+        "cols": [
+            ("snapshot_key", pa.string(), _str),       # tự sinh: "<date_key>_<time_key>"
+            ("date_key", pa.int32(), _int),            # -> dim_date.ngay_key
+            ("time_key", pa.int32(), _int),            # -> dim_time (CHƯA khai) — HHMM
+            ("dung_luong_da_dung_gb", pa.float64(), _float),
+            ("tong_dung_luong_gb", pa.float64(), _float),
+            ("ty_le_su_dung", pa.float64(), _float),   # %, bên gửi tính sẵn
         ],
     },
 }
@@ -324,8 +500,8 @@ def _evolve_schema(catalog, ident, tbl, spec):
         )
         raise RuntimeError(
             f"Không tự thêm được cột {[n for n, _ in missing]} vào "
-            f"iceberg.{NAMESPACE}.{ident[1]} ({e}). Chạy tay trên Trino rồi ingest lại: "
-            f"ALTER TABLE iceberg.{NAMESPACE}.{ident[1]} {ddl};"
+            f"{_TRINO_CATALOG}.{NAMESPACE}.{ident[1]} ({e}). Chạy tay trên Trino rồi ingest lại: "
+            f"ALTER TABLE {_TRINO_CATALOG}.{NAMESPACE}.{ident[1]} {ddl};"
         ) from e
 
     # Load lại để chắc chắn cầm metadata sau commit, không dựa vào việc
@@ -347,9 +523,13 @@ def _ensure_table(catalog, table, spec):
     try:
         tbl = catalog.load_table(ident)
     except NoSuchTableError:
-        return catalog.create_table(
-            ident, schema=_target_schema(spec), location=f"s3://{BUCKET}/{NAMESPACE}/{table}"
-        )
+        # EXPLICIT_LOCATION=0 ⇒ để Polaris tự đặt theo base location của catalog.
+        # Chỉ đúng khi base = s3://hdos-warehouse/, lúc đó Polaris tự ghép namespace
+        # thành .../hdos_silver/<bảng> — trùng layout cũ. Base sâu hơn thì phải ép.
+        kwargs = {"schema": _target_schema(spec)}
+        if EXPLICIT_LOCATION:
+            kwargs["location"] = f"s3://{BUCKET}/{NAMESPACE}/{table}"
+        return catalog.create_table(ident, **kwargs)
     return _evolve_schema(catalog, ident, tbl, spec)
 
 
@@ -366,6 +546,22 @@ def _build_arrow(tbl, spec, rows, meta):
             vals = [meta.get(field.name)] * len(rows)
         arrays.append(pa.array(vals, type=field.type))
     return pa.Table.from_arrays(arrays, schema=arrow_schema)
+
+
+def _compose_key(row, parts, convs):
+    """Dựng khoá ĐƠN từ PK GHÉP: (20260724, 1400) → '20260724_1400'.
+
+    Máy upsert dưới đây chỉ biết một cột khoá (`_dedup` + `In(key, …)`), nên bảng
+    nào có PK nhiều cột thì khai `key_parts` trong TABLE_SPECS và cột khoá tổng
+    hợp được sinh ở đây. Chạy converter của TỪNG cột thành phần trước khi nối, để
+    '1400' (chuỗi) và 1400 (số) ra cùng một khoá — không thì cùng một mốc snapshot
+    gửi 2 kiểu sẽ thành 2 dòng.
+
+    Thiếu bất kỳ thành phần nào ⇒ None ⇒ dòng đó rơi khỏi filter overwrite và chỉ
+    được append, đúng như hành vi sẵn có với bảng khoá đơn thiếu khoá.
+    """
+    vals = [convs[p](row.get(p)) for p in parts]
+    return None if any(v is None for v in vals) else "_".join(str(v) for v in vals)
 
 
 def _dedup(rows, key):
@@ -389,6 +585,13 @@ def upsert_batch(table: str, rows: list[dict], meta: dict, retries: int = 5) -> 
     catalog = _catalog_singleton()
     key = spec["key"]
     key_conv = next(c for n, _, c in spec["cols"] if n == key)
+
+    # PK ghép (hiện chỉ fact_pacs_storage): sinh cột khoá tổng hợp trước khi dedup.
+    # Làm trên BẢN SAO — `rows` là dict gốc của request, raw zone dùng chung, không
+    # được để hàm này nhét thêm cột vào dữ liệu của bên gọi.
+    if parts := spec.get("key_parts"):
+        convs = {n: c for n, _, c in spec["cols"]}
+        rows = [{**r, key: _compose_key(r, parts, convs)} for r in rows]
 
     deduped = _dedup(rows, key)
     key_vals = [v for v in (key_conv(r.get(key)) for r in deduped) if v is not None]
