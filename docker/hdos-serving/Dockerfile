@@ -15,6 +15,11 @@ COPY tools ./tools
 # reset. Vài trăm KB, đi kèm image để `make seed-reset` chạy được ngay trong
 # container mà không phải mount thêm volume.
 COPY seed ./seed
+# contract/ là BẢN CHỤP hợp đồng /tables đã thống nhất với bên dựng DAG. Đi kèm
+# image để `check_ingest_contract.py` chạy được ngay trong container — thiếu nó
+# thì guard chỉ báo "chưa có bản chụp" và không kiểm được gì, tức là im lặng mất
+# tác dụng đúng lúc cần nhất (soi một image đang chạy có lệch hợp đồng không).
+COPY contract ./contract
 
 EXPOSE 8000
 

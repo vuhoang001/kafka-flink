@@ -466,10 +466,15 @@ def gen_kcb(rng, dims) -> list[dict]:
             dang_ky=ANCHOR_NOW - timedelta(minutes=rng.randint(240, 420)))))
 
     # 13 ngày trước: 18 lượt/ngày, đã xong hết (2 ca cấp cứu mỗi ngày).
+    # Các ngày trước: số lượt theo dáng thật (T2 đông, cuối tuần thưa) chứ không
+    # phải hằng số — xem `so_ca_ngay`. Ngày neo giữ nguyên 66 lượt vì thành phần
+    # 16/14/36 của nó được chọn có chủ ý cho các card realtime.
     for off in range(1, KCB_DAYS):
         d = ANCHOR - timedelta(days=off)
-        for i in range(18):
-            rows.append(one(d, KT_XONG, cap_cuu=i < 2))
+        n_day = so_ca_ngay(rng, 21, d, off)
+        for i in range(n_day):
+            # ~11% ca cấp cứu mỗi ngày, tối thiểu 1.
+            rows.append(one(d, KT_XONG, cap_cuu=i < max(1, round(n_day * 0.11))))
     return rows
 
 
@@ -586,32 +591,35 @@ def gen_cls(rng, dims):
     bs_doc = [n["ma_nhan_vien"] for n in dims["dim_nhan_vien"] if n["vai_tro"] == "BS đọc"]
     bn = dims["dim_benh_nhan"]
 
+    # Ca ĐÃ XẢY RA hay CHƯA do MỐC THỜI GIAN quyết định, không phải một cờ ngẫu
+    # nhiên: rút t_chi_dinh và thời lượng trước, mốc nào rơi sau ANCHOR_NOW thì để
+    # NULL. Nhờ vậy hàng tồn (mẫu đang chạy, ca chờ đọc) sinh ra ĐÚNG như thật —
+    # và vi sinh 24–72h tự nhiên nằm lại trong hàng chờ nhiều ngày.
     ket_qua, kq_id = [], 1
     for off in range(KCB_DAYS - 1, -1, -1):
         d = ANCHOR - timedelta(days=off)
-        n_day = 30 if off == 0 else 21          # hôm nay dày hơn cho các widget realtime
-        for _ in range(n_day):
+        for _ in range(so_ca_ngay(rng, 24, d, off)):
             ma_xn, ten, nhom, don_vi, lo, hi = xn_by_ma[rng.choice(list(xn_by_ma))]
             p = rng.choice(bn)
-            # Hôm nay chừa ~1/4 ca CHƯA trả kết quả → widget "đang chờ" có số;
-            # các ca đó neo vào ANCHOR_NOW để thời gian chờ ra số hợp lý.
-            xong = not (off == 0 and rng.random() < 0.25)
             if off == 0:
-                # Ca xong: lùi đủ xa để cả chuỗi kết thúc trước ANCHOR_NOW.
-                # Ca chưa xong: chỉ định gần đây, và mốc nào chưa xảy ra thì để NULL.
-                chi_dinh = ANCHOR_NOW - timedelta(
-                    minutes=rng.randint(180, 420) if xong else rng.randint(20, 100))
+                # Hôm nay: chỉ định rải từ đầu ca tới "bây giờ".
+                chi_dinh = ANCHOR_NOW - timedelta(minutes=rng.randint(15, 380))
             else:
                 chi_dinh = at(d, rng.randint(7, 17), rng.randint(0, 59))
+
             lay_mau = chi_dinh + timedelta(minutes=rng.randint(5, 25))
-            thuc_hien = lay_mau + timedelta(minutes=rng.randint(10, 40))
-            tra = thuc_hien + timedelta(minutes=rng.randint(15, 90)) if xong else None
-            trang_thai_xn = "TT_XN_KQ" if xong else rng.choice(["TT_XN_LM", "TT_XN_TH"])
-            if not xong:
-                # "Đã lấy mẫu" thì máy CHƯA chạy — t_thuc_hien phải rỗng, nếu không
-                # trạng thái nói một đằng dữ liệu nói một nẻo.
-                if trang_thai_xn == "TT_XN_LM" or thuc_hien > ANCHOR_NOW:
-                    thuc_hien = None
+            tat_phut = tat_quanh_chuan(rng, nhom_tat[nhom])
+            thuc_hien = lay_mau + timedelta(minutes=max(5, int(tat_phut * rng.uniform(0.25, 0.6))))
+            tra = lay_mau + timedelta(minutes=tat_phut)
+
+            # Lọc theo hiện tại: chưa tới giờ thì chưa có mốc.
+            if thuc_hien > ANCHOR_NOW:
+                thuc_hien = None
+            if tra > ANCHOR_NOW:
+                tra = None
+            xong = tra is not None
+            trang_thai_xn = ("TT_XN_KQ" if xong
+                             else "TT_XN_TH" if thuc_hien else "TT_XN_LM")
             tat = int((tra - lay_mau).total_seconds() // 60) if tra else ""
 
             dinh_tinh = ma_xn in XN_DINH_TINH
@@ -631,7 +639,10 @@ def gen_cls(rng, dims):
                 "ma_bs_dieu_tri": rng.choice(bs_dt),
                 "ma_khoa_cd": rng.choice(NON_EMERGENCY),
                 "ma_trang_thai_cls": trang_thai_xn,
-                "date_key_chi_dinh": dkey(d), "date_key_tra_kq": dkey(d) if xong else "",
+                # date_key_tra_kq lấy theo NGÀY CỦA t_tra_kq, không phải ngày chỉ
+                # định: vi sinh nuôi cấy 24–72h nên hai ngày này khác nhau.
+                "date_key_chi_dinh": dkey(d),
+                "date_key_tra_kq": dkey(tra.date()) if xong else "",
                 # Ngày nhúng trong mã dùng ĐỦ 4 chữ số năm: loader tịnh tiến ngày
                 # cũng vá lại các mã này, và nó chỉ nhận diện được dạng YYYYMMDD.
                 "ma_mau": f"MAU{d.strftime('%Y%m%d')}{kq_id:04d}",
@@ -651,29 +662,32 @@ def gen_cls(rng, dims):
     cdha, id_cd = [], 1
     for off in range(KCB_DAYS - 1, -1, -1):
         d = ANCHOR - timedelta(days=off)
-        n_day = 26 if off == 0 else 17
-        for _ in range(n_day):
+        for _ in range(so_ca_ngay(rng, 20, d, off)):
             ma_dv, ten_dv, modality, tat_chuan = rng.choice(DICH_VU_CDHA)
             p = rng.choice(bn)
-            # Ca chưa trả KQ chính là nguồn của widget /radiology/orders — neo vào
-            # ANCHOR_NOW để "chờ đọc bao lâu" ra số thật.
-            xong = not (off == 0 and rng.random() < 0.3)
             if off == 0:
-                chi_dinh = ANCHOR_NOW - timedelta(
-                    minutes=rng.randint(200, 460) if xong else rng.randint(20, 120))
+                chi_dinh = ANCHOR_NOW - timedelta(minutes=rng.randint(15, 400))
             else:
                 chi_dinh = at(d, rng.randint(7, 18), rng.randint(0, 59))
-            thuc_hien = chi_dinh + timedelta(minutes=rng.randint(10, 60))
-            tra = thuc_hien + timedelta(minutes=rng.randint(20, 120)) if xong else None
-            trang_thai_ha = "TT_HA_KQ" if xong else rng.choice(["TT_HA_CD", "TT_HA_TH"])
-            if not xong and (trang_thai_ha == "TT_HA_CD" or thuc_hien > ANCHOR_NOW):
-                thuc_hien = None      # mới chỉ định, chưa lên máy
+            # TAT CĐHA đo từ CHỈ ĐỊNH (khác XN — xem radiology_kpis/repository.py),
+            # và rút quanh chuẩn của chính dịch vụ đó.
+            tat_phut = tat_quanh_chuan(rng, tat_chuan)
+            thuc_hien = chi_dinh + timedelta(minutes=max(5, int(tat_phut * rng.uniform(0.3, 0.7))))
+            tra = chi_dinh + timedelta(minutes=tat_phut)
+            if thuc_hien > ANCHOR_NOW:
+                thuc_hien = None
+            if tra > ANCHOR_NOW:
+                tra = None
+            xong = tra is not None
+            trang_thai_ha = ("TT_HA_KQ" if xong
+                             else "TT_HA_TH" if thuc_hien else "TT_HA_CD")
             cdha.append({
                 "id_cdha": id_cd, "ma_benh_nhan": p["ma_benh_nhan"],
                 "ma_dv_cdha": ma_dv, "ma_modality": modality,
                 "ma_bs_doc": rng.choice(bs_doc), "ma_khoa_cd": rng.choice(NON_EMERGENCY),
                 "ma_trang_thai": trang_thai_ha,
-                "date_key_chi_dinh": dkey(d), "date_key_tra_kq": dkey(d) if xong else "",
+                "date_key_chi_dinh": dkey(d),
+                "date_key_tra_kq": dkey(tra.date()) if xong else "",
                 "ma_phieu_cd": f"PCD{d.strftime('%Y%m%d')}{rng.randint(1, 400):03d}",
                 "accession_number": f"ACC{d.strftime('%Y%m%d')}{id_cd:05d}",
                 "t_chi_dinh": iso(chi_dinh), "t_thuc_hien": iso(thuc_hien),
@@ -682,13 +696,36 @@ def gen_cls(rng, dims):
             })
             id_cd += 1
 
-    # PACS: 10 ngày × 24 khung giờ, dung lượng tăng dần (biểu đồ xu hướng có dốc).
+    # Bảo đảm NGÀY NEO có ít nhất 3 ca nguy kịch. Để ngẫu nhiên thì bảng
+    # /lab/critical-values rỗng đúng vào ngày đang xem (đã xảy ra ở bản seed đầu:
+    # 5 ca nguy kịch rơi hết vào 25/07, 24/07, 20/07, 14/07).
+    ung_vien = [r for r in ket_qua
+                if r["t_tra_kq"] and datetime.fromisoformat(r["t_tra_kq"]).date() == ANCHOR
+                and r["ma_xn"] in crit_by_ma and r["ma_xn"] not in XN_DINH_TINH]
+    dang_co = [r for r in ung_vien if r["is_critical"] == "true"]
+    for r in ung_vien[: max(0, 3 - len(dang_co))]:
+        _, c_lo, c_hi, _ = crit_by_ma[r["ma_xn"]]
+        # Vượt ngưỡng nào có ngưỡng đó; ưu tiên ngưỡng TRÊN cho dễ đọc.
+        r["gia_tri_so"] = (round(c_hi * rng.uniform(1.05, 1.35), 2) if c_hi is not None
+                           else round(c_lo * rng.uniform(0.6, 0.9), 2))
+        r["is_critical"], r["is_abnormal"] = b(True), b(True)
+
+    # PACS: 10 ngày × 24 khung giờ. Tăng theo NHỊP NGÀY/ĐÊM — giờ hành chính máy
+    # chụp chạy liên tục, đêm gần như phẳng. Rút cùng một khoảng cho cả 24 giờ
+    # (bản seed đầu) thì đường dung lượng là một đoạn thẳng, không ai tin.
     pacs, tong = [], 20000.0
     da_dung = 12400.0
     for off in range(9, -1, -1):
         d = ANCHOR - timedelta(days=off)
+        cuoi_tuan = d.weekday() >= 5
         for h in range(24):
-            da_dung += rng.uniform(1.5, 6.0)
+            if 7 <= h <= 17:
+                them = rng.uniform(3.0, 8.0) * (0.45 if cuoi_tuan else 1.0)
+            elif 18 <= h <= 22:
+                them = rng.uniform(1.0, 3.0) * (0.6 if cuoi_tuan else 1.0)
+            else:
+                them = rng.uniform(0.1, 0.8)
+            da_dung += them
             pacs.append({
                 "date_key": dkey(d), "time_key": h * 100,
                 "dung_luong_da_dung_gb": round(da_dung, 2),
@@ -715,7 +752,8 @@ def gen_phau_thuat(rng, dims) -> list[dict]:
     rows = []
     for off in range(KCB_DAYS - 1, -1, -1):
         d = ANCHOR - timedelta(days=off)
-        n_day = 20 if off == 0 else 18
+        # Mổ phiên gần như không chạy cuối tuần → dáng ngày còn dốc hơn khám.
+        n_day = 20 if off == 0 else so_ca_ngay(rng, 21, d, off)
         for i in range(n_day):
             ma_dv, ten_dv, chuan = rng.choice(DICH_VU_PT)
             p = rng.choice(bn)
