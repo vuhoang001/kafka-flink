@@ -42,8 +42,10 @@ ANCHOR = date(2026, 7, 27)          # ngày neo; loader dịch mốc này về h
 # từ 05:00 tới nửa đêm thì cả khối vẫn nằm trong NGÀY hôm đó. Chỉ reset lúc rạng
 # sáng (00:00–05:00) mới đẩy một phần khối sang ngày hôm trước.
 ANCHOR_NOW = datetime(2026, 7, 27, 12, 0)
-KCB_DAYS = 14                       # cửa sổ lượt khám: ANCHOR-13 .. ANCHOR
-DIM_DATE_BACK, DIM_DATE_FWD = 29, 5  # dim_date phủ rộng hơn fact để join không hụt
+# Cửa sổ lượt khám: ANCHOR-89 .. ANCHOR. 90 ngày vì widget xu hướng của M03 có nút
+# 7/30/90 ngày — cửa sổ 14 ngày cũ làm hai nút sau chỉ vẽ được 14 điểm.
+KCB_DAYS = 90
+DIM_DATE_BACK, DIM_DATE_FWD = 95, 5  # dim_date phủ rộng hơn fact để join không hụt
 
 # ── Danh mục dùng chung (kế thừa từ spec M01 cũ) ──────────────────────────────
 DEPTS = [

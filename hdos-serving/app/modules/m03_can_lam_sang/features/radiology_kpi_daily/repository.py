@@ -1,9 +1,30 @@
-"""Truy vấn /radiology/kpi-daily — chuỗi ngày của mart CĐHA, để FE vẽ biểu đồ."""
+"""Truy vấn /radiology/kpi-daily — chuỗi ngày để FE vẽ biểu đồ xu hướng CĐHA.
+
+ĐỌC SILVER, KHÔNG đọc `mart_radiology_kpi` của partner nữa (đổi 27/07/2026) —
+cùng lý do đã ghi ở `lab_kpi_daily/repository.py`: mart partner đóng băng ở
+2026-06-03 nên biểu đồ đứng im, trong khi phần còn lại của màn hình đọc silver.
+
+GIỮ NGUYÊN TÊN CỘT (`date_key`, `so_ca_cdha`, `phut_tra_kq_tb`) — hợp đồng API
+không đổi.
+
+`phut_tra_kq_tb` đo từ CHỈ ĐỊNH → TRẢ KẾT QUẢ, khác TAT xét nghiệm (tính từ lúc
+lấy mẫu): với CĐHA thì hàng chờ tới lượt chụp chính là thứ phòng phải điều phối
+nên được tính vào. Giống hệt cách `radiology_kpis.tat_ct()` tính, để card và biểu
+đồ không nói hai con số khác nhau.
+"""
 
 from ...common.repository import BaseClsRepository
 
 
 class RadiologyKpiDailyRepository(BaseClsRepository):
     def daily(self, limit: int) -> list[dict]:
-        return self._daily(
-            "mart_radiology_kpi", "date_key, so_ca_cdha, phut_tra_kq_tb", limit)
+        return self._q(
+            f"SELECT date({self.ts('t_chi_dinh')}) AS date_key, "
+            f"       CAST(count(*) AS integer) AS so_ca_cdha, "
+            f"       round(avg(CASE WHEN t_tra_kq IS NOT NULL "
+            f"                      THEN date_diff('minute', {self.ts('t_chi_dinh')}, "
+            f"                                     {self.ts('t_tra_kq')}) END), 1) "
+            f"           AS phut_tra_kq_tb "
+            f"FROM {self.t('fact_cdha')} "
+            f"GROUP BY date({self.ts('t_chi_dinh')}) "
+            f"ORDER BY 1 DESC LIMIT {limit}", [])
