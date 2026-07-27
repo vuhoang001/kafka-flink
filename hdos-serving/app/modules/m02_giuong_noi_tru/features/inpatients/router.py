@@ -13,7 +13,7 @@ get_service = service_provider(InpatientsRepository, InpatientsService)
 
 @router.get("/inpatients", response_model=list[schemas.InpatientRow])
 def inpatients(
-    khoa: str | None = Query(None, description="Lọc theo tên khoa (khớp một phần)"),
+    khoa: str | None = Query(None, description="Lọc theo tên khoa (khớp đúng, không phân biệt hoa/thường)"),
     trang_thai: str | None = Query(None, description="Lọc theo trạng thái điều trị (khớp đúng)"),
     nguy_kich: bool | None = Query(None, description="Chỉ ca nguy kịch (true) / không nguy kịch (false)"),
     tu_ngay: str | None = Query(None, description="Nhập viện TỪ ngày (YYYY-MM-DD, tính cả ngày này)"),

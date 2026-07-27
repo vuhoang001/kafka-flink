@@ -23,9 +23,13 @@ class InpatientsService:
         rows = self.repo.inpatients_silver()
 
         if khoa:
-            # Khớp MỘT PHẦN, không phân biệt hoa/thường — gõ "nội" ra "Nội tổng hợp".
-            needle = khoa.strip().lower()
-            rows = [r for r in rows if needle in (r["ten_phong_ban"] or "").lower()]
+            # Khớp ĐÚNG (không phân biệt hoa/thường). Trước đây khớp MỘT PHẦN, nhưng
+            # người gọi duy nhất là dropdown "Khoa" của FE — nó luôn gửi TÊN ĐẦY ĐỦ
+            # lấy từ chính `dim_phong_ban`. Khớp một phần ở đó chỉ tạo bẫy: chọn
+            # "Nội tổng hợp" sẽ kéo theo cả "Nội tổng hợp 2" nếu HIS có khoa đó,
+            # và người dùng không có cách nào thu hẹp lại.
+            want = khoa.strip().lower()
+            rows = [r for r in rows if (r["ten_phong_ban"] or "").strip().lower() == want]
 
         if trang_thai:
             # Khớp ĐÚNG (không phân biệt hoa/thường) vì đây là danh mục đóng.
@@ -38,11 +42,16 @@ class InpatientsService:
         # Khoảng NGÀY NHẬP VIỆN. `time_nhap_vien_dt` là ISO-8601, cắt 10 ký tự đầu
         # ra 'YYYY-MM-DD' — so sánh chuỗi ISO đúng bằng so sánh ngày. den_ngay tính
         # CẢ ngày đó (>= tu_ngay và <= den_ngay).
+        #
+        # Dòng THIẾU ngày nhập viện bị loại khi có bất kỳ mốc nào — trước đây `""`
+        # bị chặn bởi `>= tu_ngay` nhưng lại lọt qua `<= den_ngay`, nên cùng một
+        # dòng lúc ẩn lúc hiện tuỳ người dùng kéo đầu nào của RangePicker.
         if tu_ngay:
             lo = tu_ngay.strip()[:10]
             rows = [r for r in rows if (r["time_nhap_vien_dt"] or "")[:10] >= lo]
         if den_ngay:
             hi = den_ngay.strip()[:10]
-            rows = [r for r in rows if (r["time_nhap_vien_dt"] or "")[:10] <= hi]
+            rows = [r for r in rows
+                    if r["time_nhap_vien_dt"] and r["time_nhap_vien_dt"][:10] <= hi]
 
         return rows
