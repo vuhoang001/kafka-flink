@@ -54,12 +54,39 @@ def resolve_table(table: str):
 
 @router.get("/tables")
 def tables():
-    """Danh mục bảng + trường bắt buộc — bên thứ ba tự tra trước khi tích hợp."""
+    """Danh mục bảng + trường bắt buộc + KHOÁ TỰ NHIÊN — bên thứ ba tự tra trước khi
+    tích hợp, và pipeline phía họ đọc khoá lúc CHẠY thay vì chép tay.
+
+    `key` / `key_parts` lấy thẳng từ `silver.TABLE_SPECS` — cùng cái mà máy upsert
+    dùng để `overwrite(df, In(key, …))`. Nhờ vậy chỉ có MỘT nguồn sự thật về khoá:
+    sửa TABLE_SPECS là bên kia thấy ngay ở lần gọi sau, không có bản sao nào để lệch.
+
+    HAI CỘT KHOÁ, ĐỌC CẢ HAI — đừng chỉ đọc `key`:
+
+      * `key`       — cột mà silver upsert theo. Bảng bình thường thì đây cũng chính
+                      là cột bên gửi phải điền.
+      * `key_parts` — KHÁC null khi `key` là cột TỔNG HỢP do phía ta tự sinh, không
+                      có trong payload. Hiện chỉ `fact_pacs_storage`: PK nghiệp vụ là
+                      GHÉP (date_key, time_key), máy upsert lại chỉ nhận khoá đơn nên
+                      `_compose_key()` nối chúng thành `snapshot_key = "<date>_<time>"`.
+                      Bên gửi KHÔNG gửi `snapshot_key`.
+
+    Nên quy tắc cho bên tiêu thụ: **khoá nghiệp vụ = `key_parts` nếu có, ngược lại là
+    `key`**. Chỉ đọc `key` thì với fact_pacs_storage sẽ đi khử trùng theo một cột
+    không tồn tại trong dữ liệu họ cầm — hỏng im lặng, đúng kiểu drift mà việc phơi
+    khoá ra đây sinh ra để chặn.
+
+    `key = null` nghĩa là bảng CHƯA khai trong TABLE_SPECS: raw vẫn nhận được nhưng
+    silver bỏ qua (`status: "skipped"`), nên không có bảng Iceberg nào để khử trùng.
+    """
     return [
         {
             "table": name,
             "kind": "fact" if name in FACT_TABLES else "dimension",
             "fields": table_fields(model),
+            # Khoá tự nhiên — nguồn sự thật là silver.TABLE_SPECS, không chép lại.
+            "key": (spec := silver.TABLE_SPECS.get(name, {})).get("key"),
+            "key_parts": list(spec["key_parts"]) if spec.get("key_parts") else None,
             "endpoint": f"/api/v1/ingest/{name}",
         }
         for name, model in INGEST_TABLES.items()
