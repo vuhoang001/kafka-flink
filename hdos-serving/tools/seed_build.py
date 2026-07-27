@@ -191,6 +191,52 @@ def at(d: date, h: int, m: int) -> datetime:
     return datetime(d.year, d.month, d.day, h, m)
 
 
+# ── Dáng dữ liệu theo ngày ────────────────────────────────────────────────────
+#
+# Hệ số theo THỨ. Không có cái này thì mọi biểu đồ xu hướng là một đường thẳng
+# tắp — Chủ Nhật bằng đúng thứ Ba, thứ mà không bệnh viện nào có. Đây đúng là lỗi
+# của bản seed đầu: số ca mỗi ngày là hằng số cứng (21 XN / 17 CĐHA / 18 mổ /
+# 18 khám, y hệt cả 13 ngày).
+HE_SO_THU = {0: 1.15, 1: 1.05, 2: 1.02, 3: 1.00, 4: 0.95, 5: 0.60, 6: 0.35}
+
+
+def so_ca_ngay(rng, nen: int, d: date, off: int) -> int:
+    """Số ca của một ngày = nền × hệ số thứ × xu hướng tăng nhẹ × nhiễu ±15%.
+
+    `off` = số ngày lùi so với ANCHOR. Xu hướng đi từ 0.9 (xa nhất) tới 1.1
+    (gần nhất) để đường biểu đồ có độ dốc thật chứ không chỉ dao động quanh
+    một mức phẳng.
+    """
+    xu_huong = 0.9 + 0.2 * (KCB_DAYS - 1 - off) / max(1, KCB_DAYS - 1)
+    n = nen * HE_SO_THU[d.weekday()] * xu_huong * rng.uniform(0.85, 1.15)
+    return max(3, round(n))
+
+
+def tat_quanh_chuan(rng, chuan: int | None) -> int:
+    """Thời lượng (phút) của một ca CLS, RÚT QUANH CHUẨN của chính nhóm đó.
+
+    Bản seed đầu rút mọi ca từ một khoảng cố định, không đọc `tat_tieu_chuan_phut`
+    — nên cả ba nhóm đều ~77 phút bất kể chuẩn là 60, 45 hay không có, và Sinh hóa
+    chỉ 13.7% ca đạt chuẩn: card TAT đỏ vĩnh viễn, không có ca nào để test nhánh
+    "đạt chuẩn".
+
+    Phân bố ở đây: ~70% đạt chuẩn, ~25% vượt vừa, ~5% đuôi chậm. Có cả xanh lẫn đỏ.
+
+    `chuan = None` là VI SINH: nuôi cấy 24–72 GIỜ, không phải phút. Chính vì mốc
+    trả kết quả của nó rơi sang ngày hôm sau mà `common/repository.py` phải neo
+    ngày báo cáo theo `t_chi_dinh` — seed cũ trả vi sinh trong 77 phút nên không
+    tái hiện được tình huống đó.
+    """
+    if chuan is None:
+        return rng.randint(24 * 60, 72 * 60)
+    r = rng.random()
+    if r < 0.70:
+        return max(5, int(chuan * rng.uniform(0.45, 1.00)))
+    if r < 0.95:
+        return int(chuan * rng.uniform(1.00, 1.60))
+    return int(chuan * rng.uniform(1.60, 2.60))
+
+
 # ── DIM ───────────────────────────────────────────────────────────────────────
 def gen_dims(rng) -> dict[str, list[dict]]:
     out: dict[str, list[dict]] = {}

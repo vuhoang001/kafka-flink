@@ -14,7 +14,7 @@
 # Cách dùng:  make up  →  make hdos-up  →  make trino
 # ─────────────────────────────────────────────────────────────
 
-.PHONY: up down hdos-up hdos-logs trino ps register-silver seed-reset seed-reset-dry
+.PHONY: up down hdos-up hdos-logs trino ps register-silver seed-reset seed-reset-dry contract-check contract-update
 
 # ── Hạ tầng ──
 up:
@@ -56,6 +56,20 @@ seed-reset:
 
 seed-reset-dry:
 	docker exec hdos-serving python tools/seed_reset.py --dry-run
+
+# HỢP ĐỒNG INGEST với bên dựng DAG — CHẠY TRƯỚC KHI MERGE mọi thay đổi ở
+# schemas.py / silver.py / ingest/router.py.
+#
+# Bên kia đọc /api/v1/ingest/tables lúc CHẠY (key · key_parts · fields) nên bảng
+# mới của ta tự chảy sang họ mà không ai sửa DAG. Đổi lại ta cam kết: khai đủ 2
+# chỗ, giữ 3 trường đó, và BÁO TRƯỚC khi đổi tên/xoá cột. Guard này biến cam kết
+# thành thứ máy kiểm được — thêm cột thì cho qua, đổi tên/xoá thì chặn.
+contract-check:
+	cd hdos-serving && python tools/check_ingest_contract.py
+
+# CHỈ chạy sau khi đã báo bên DAG và họ xác nhận. Commit cả code lẫn bản chụp.
+contract-update:
+	cd hdos-serving && python tools/check_ingest_contract.py --update
 
 # Mở Trino CLI tương tác (bảng đẹp, có header). Thoát: quit
 # -e LANG/LC_ALL=C.UTF-8: locale trong container mặc định là ASCII → Trino CLI
