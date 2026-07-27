@@ -22,8 +22,8 @@ QUY ƯỚC — hai điều quyết định cách đọc file này:
 
 Danh mục (mã khoa PB001.., trạng thái khám 1/2/3, trạng thái CLS TT_XN_*/TT_HA_*,
 sự kiện giường 1/2/3, tai biến & tử vong mã 0 = "Không") giữ ĐÚNG quy ước của các
-seed đã có — `tools/kcb_spec.py`, `tools/seed_cls_m03.py`, `tools/seed_noitru.py`,
-`tools/mockgen_m04.py` — để không widget nào phải sửa.
+seed rời trước đây (kcb_spec / seed_cls_m03 / seed_noitru / mockgen_m04 — nay đã gỡ,
+file này thay thế toàn bộ) — để không widget nào phải sửa.
 """
 
 import argparse
@@ -45,7 +45,7 @@ ANCHOR_NOW = datetime(2026, 7, 27, 12, 0)
 KCB_DAYS = 14                       # cửa sổ lượt khám: ANCHOR-13 .. ANCHOR
 DIM_DATE_BACK, DIM_DATE_FWD = 29, 5  # dim_date phủ rộng hơn fact để join không hụt
 
-# ── Danh mục dùng chung (khớp tools/kcb_spec.py) ──────────────────────────────
+# ── Danh mục dùng chung (kế thừa từ spec M01 cũ) ──────────────────────────────
 DEPTS = [
     ("PB001", "Cấp cứu", "Cấp cứu"),
     ("PB002", "Sản khoa", "Nội trú"),
@@ -93,7 +93,7 @@ def ten_nguoi(rng, nam: bool) -> str:
     return f"{rng.choice(HO)} {dem} {ten}"
 
 
-# ── Danh mục CLS (khớp tools/seed_cls_m03.py) ─────────────────────────────────
+# ── Danh mục CLS (kế thừa từ spec M03) ────────────────────────────────────────
 NHOM_XN = [("NHOM_HH", "Huyết học", 60), ("NHOM_SH", "Sinh hóa", 45),
            ("NHOM_VS", "Vi sinh", None)]
 XET_NGHIEM = [
@@ -130,7 +130,7 @@ TRANG_THAI_CLS = [
 ]
 KHUNG_GIO = [(0, "Ca đêm"), (6, "Ca sáng"), (12, "Ca chiều"), (18, "Ca tối")]
 
-# ── Danh mục nội trú (khớp tools/seed_noitru.py) ──────────────────────────────
+# ── Danh mục nội trú (kế thừa từ spec M02) ────────────────────────────────────
 WARD_BEDS = [("PB001", 6), ("PB002", 10), ("PB003", 8),
              ("PB004", 6), ("PB005", 6), ("PB007", 14)]        # tổng 50 giường
 TRANG_THAI_DT = [(0, "Xuất viện"), (1, "Đang điều trị")]
@@ -141,7 +141,7 @@ LY_DO_DOI = ["Chuyển buồng theo yêu cầu", "Nâng hạng giường dịch 
              "Cách ly theo dõi", "Chuyển sang giường hồi sức"]
 LUOT_BASE, EVENT_BASE = 900000, 770000
 
-# ── Danh mục phẫu thuật (khớp tools/mockgen_m04.py) ───────────────────────────
+# ── Danh mục phẫu thuật (kế thừa từ spec M04) ─────────────────────────────────
 PHONG_MO = [(f"OR_{i:02d}", f"Phòng mổ {i:02d}") for i in range(1, 9)]
 DICH_VU_PT = [
     ("DV_PT01", "Phẫu thuật nội soi tiêu hóa", 60),

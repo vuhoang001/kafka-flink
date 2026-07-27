@@ -8,7 +8,9 @@ toàn bộ bảng/biểu đồ của 21 module + Executive Dashboard, tổ chứ
 ```
 hdos-serving/
 ├── requirements.txt
-├── tools/mockdata.py           # sinh mock data bắn vào API ingest
+├── seed/*.csv                  # bộ seed cố định 31 bảng (M01→M04)
+├── tools/seed_reset.py         # XOÁ raw+silver rồi nạp lại seed — `make seed-reset`
+├── tools/seed_build.py         # sinh lại bộ seed/*.csv
 └── app/
     ├── main.py                 # FastAPI app, include tất cả router
     ├── shared/data.py          # Dữ liệu dùng chung (DEPTS, INPATIENTS, DRUGS, STAFF, EMS, ...)
@@ -149,33 +151,28 @@ trường lạ vẫn được giữ nguyên — raw phải bảo toàn payload g
 
 ### Sinh mock data
 
-`tools/mockdata.py` đóng vai bên thứ ba, sinh dữ liệu cho cả 6 bảng rồi bắn vào
-API — dùng để test đường ingest end-to-end khi bên gửi thật chưa tích hợp xong.
-Chỉ dùng stdlib, không cần cài thêm gì.
+Bộ seed **cố định** cho cả 31 bảng nằm ở `seed/*.csv`. Nạp bằng một lệnh:
 
 ```bash
-python tools/mockdata.py --dry-run                          # xem trước, không gọi API
-python tools/mockdata.py --base-url http://<host>:8000      # bắn thật
-python tools/mockdata.py --tables dim_benh_nhan --patients 5000
-
-# bảng fact: 30 ngày gần nhất, ~1200 lượt/ngày (cuối tuần tự giảm còn ~45%)
-python tools/mockdata.py --tables fact_kham_chua_benh --days 30 --visits-per-day 1200
+make seed-reset-dry     # xem trước sẽ xoá/nạp gì
+make seed-reset         # XOÁ SẠCH raw + silver (31 bảng) rồi nạp lại
 ```
 
-Timeline của bảng fact dựng đủ 10 mốc rồi **cắt tại thời điểm hiện tại**, và
-trạng thái (`trang_thai_kham_id`, `trang_thai_xn_id`, `ma_tt_thanh_toan`) SUY RA
-từ các mốc còn lại. Nhờ vậy không bao giờ có dòng "Đã khám" mà `time_bat_dau_kham`
-null, và ngày hôm nay tự động là ngày dở với đủ trạng thái đang chờ / đang khám /
-chờ kết quả XN — không cần luật riêng cho hôm nay.
+Ba tính chất đáng để ý:
 
-`benh_nhan_ten` là cột phi chuẩn hoá nên phải khớp `dim_benh_nhan` bên nhận. Mặc
-định dựng lại bằng seed; nếu bên nhận có dữ liệu không tái tạo được thì lấy thẳng
-danh sách của họ:
+* **Cố định** — hai lần chạy ra đúng cùng một bộ dữ liệu, nên bug tái hiện được.
+* **Tự dịch thời gian** — mốc neo trong CSV được dịch sao cho bằng lúc chạy, theo
+  GIỜ VN. Không có bước này thì hôm sau mọi màn hình lọc `current_date` trống
+  trơn và số phút chờ ra âm.
+* **Đi đúng đường dữ liệu thật** — POST qua `/api/v1/ingest/<bảng>` (validate
+  pydantic → raw NDJSON → upsert silver), không có nhánh code riêng nào cho seed.
 
-```bash
-python tools/mockdata.py --tables fact_kham_chua_benh \
-    --patient-pool pool.json      # [["BN26000001","Bùi Thị Linh"], ...]
-```
+Sinh lại chính bộ CSV đó: `tools/seed_build.py`.
+
+Các script sinh mock rời trước đây (`mockdata.py`, `mockdata_noitru.py`,
+`seed_kcb_50.py`, `seed_noitru.py`, `seed_emergency_unassigned.py`,
+`mockgen_m04.py`, `kcb_spec.py`, `reset_exam_silver.py`) **đã gỡ bỏ**: mỗi cái
+sinh một bộ khác nhau nên chạy lẫn là khoá ngoại không khớp giữa các module.
 
 Các bảng danh mục trạng thái sinh đúng tập giá trị đóng trong spec; phòng ban và
 nhân viên lấy từ `app/shared/data.py` (DEPTS, STAFF) nên khớp với dữ liệu 21

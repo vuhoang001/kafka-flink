@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-"""RESET dữ liệu mock: xoá sạch silver rồi nạp lại từ `seed/*.csv` — MỘT lệnh.
+"""RESET dữ liệu mock: xoá sạch RAW + SILVER rồi nạp lại từ `seed/*.csv` — MỘT lệnh.
 
-    python tools/seed_reset.py                                    # xoá + nạp lại
+    python tools/seed_reset.py                                    # xoá cả 2 tầng + nạp lại
     python tools/seed_reset.py --base-url http://192.168.100.60:8000
     python tools/seed_reset.py --dry-run                           # chỉ in kế hoạch
     python tools/seed_reset.py --only fact_kham_chua_benh          # một bảng
     python tools/seed_reset.py --skip-wipe                         # chỉ nạp (upsert)
+    python tools/seed_reset.py --keep-raw                          # giữ nhật ký raw
 
 Làm gì, theo thứ tự:
 
-  1. XOÁ  — `DELETE FROM <silver>.<bảng>` cho 31 bảng, fact trước dim. Bảng chưa
-     tồn tại thì bỏ qua (ingest sẽ tự tạo lúc nạp). KHÔNG đụng raw zone: NDJSON
-     ở `hdos-raw/` là nhật ký append-only để audit/replay — muốn xoá luôn thì
-     thêm `--purge-raw`.
+  1. XOÁ SILVER — `DELETE FROM <silver>.<bảng>` cho 31 bảng, fact trước dim. Bảng
+     chưa tồn tại thì bỏ qua (ingest sẽ tự tạo lúc nạp).
+  1b. XOÁ RAW   — xoá NDJSON dưới `hdos-raw/<bảng>/` của đúng 31 bảng đó.
+     MẶC ĐỊNH LÀ XOÁ. Giữ lại raw thì "reset" chỉ đúng một nửa: mỗi lần chạy raw
+     phình thêm một lô trong khi silver chỉ có bộ mới nhất, và người đi soi
+     `hdos-raw/` không còn cách nào biết lô nào còn hiệu lực. Muốn giữ nhật ký
+     append-only thì nói rõ bằng `--keep-raw`.
+     (`--skip-wipe` chặn cả hai bước 1 và 1b.)
   2. TỊNH TIẾN THỜI GIAN — CSV neo ở `seed_build.ANCHOR_NOW` (2026-07-27 12:00);
      mặc định dịch sao cho mốc neo = LÚC CHẠY, tính theo GIỜ VN (xem
      `bay_gio_dia_phuong`). Timestamp dịch cả ngày lẫn giờ, cột ngày/khoá ngày
@@ -31,7 +36,7 @@ sẽ sai hết.
 
 Chạy được cả từ host lẫn trong container. Không thêm dependency nào: POST bằng
 `urllib` (stdlib), xoá bằng `trino` (đã có sẵn), và KHÔNG import silver.py nên
-không cần pyarrow/pyiceberg. `--purge-raw` cần thêm boto3 (cũng đã có sẵn).
+không cần pyarrow/pyiceberg. Bước xoá raw cần thêm boto3 (cũng đã có sẵn).
 """
 
 import argparse
@@ -290,8 +295,14 @@ def main() -> int:
     ap.add_argument("--no-shift", action="store_true",
                     help="giữ nguyên ngày trong CSV, không dịch về hôm nay")
     ap.add_argument("--skip-wipe", action="store_true", help="không xoá, chỉ nạp đè")
-    ap.add_argument("--purge-raw", action="store_true",
-                    help="xoá luôn NDJSON trong raw zone (mất nhật ký audit)")
+    # RESET = XOÁ CẢ HAI TẦNG, mặc định. Trước đây raw được giữ lại (phải thêm
+    # --purge-raw mới xoá) với lý do nó là nhật ký append-only. Nhưng để lại raw
+    # thì "reset" chỉ đúng một nửa: lần chạy sau raw phình thêm một lô nữa trong
+    # khi silver chỉ có bộ mới nhất, và người đi soi `hdos-raw/` sẽ thấy dữ liệu
+    # của những lần seed đã bị xoá khỏi silver từ lâu — không có cách nào biết lô
+    # nào còn hiệu lực. Muốn giữ nhật ký thì nói rõ bằng --keep-raw.
+    ap.add_argument("--keep-raw", action="store_true",
+                    help="GIỮ NDJSON trong raw zone (mặc định là xoá cùng silver)")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -317,12 +328,14 @@ def main() -> int:
               f"{delta.seconds % 3600 // 60:02d}', cột ngày dịch {days:+d} ngày")
     print(f"Ingest API: {args.base_url}\n")
 
+    # `--skip-wipe` nghĩa là "chỉ nạp đè, đừng xoá gì" nên nó chặn CẢ raw lẫn
+    # silver — không thì cờ đó lại xoá mất raw đúng lúc người dùng bảo đừng xoá.
     if not args.skip_wipe:
         wipe(tables, args.dry_run)
         print()
-    if args.purge_raw:
-        purge_raw(tables, args.dry_run)
-        print()
+        if not args.keep_raw:
+            purge_raw(tables, args.dry_run)
+            print()
     return 1 if load(args.base_url, args.api_key, Path(args.seed_dir), tables,
                      days, delta, args.chunk, args.dry_run) else 0
 

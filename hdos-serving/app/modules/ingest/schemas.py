@@ -96,7 +96,7 @@ class FactKhamChuaBenh(RawDim):
     #
     # KHAI OPTIONAL (`= None`) CÓ CHỦ Ý, khác 2 cờ ở trên: đây là cột THÊM SAU khi
     # bên gửi đã tích hợp xong. Bỏ default đi là mọi payload cũ — partner chưa kịp
-    # cập nhật, `tools/mockdata.py`, file Excel seed cũ — lập tức 422 và ingest
+    # cập nhật, bộ seed cũ, file Excel seed cũ — lập tức 422 và ingest
     # đứng hẳn. Khi bên gửi đã bắn ổn định trường này, siết lại thành
     # `bool | int | None` (bỏ `= None`) để bắt lỗi thiếu key như các cột khác.
     trang_thai_nhap_vien: bool | int | None = None
@@ -127,7 +127,7 @@ class DimGiuongBenh(RawDim):
     #
     # KHAI OPTIONAL (`= None`) CÓ CHỦ Ý, giống `trang_thai_nhap_vien` của
     # fact_kham_chua_benh: cột THÊM SAU khi bên gửi đã tích hợp xong 3 cột trên.
-    # Bỏ default đi là mọi payload cũ — partner chưa cập nhật, `tools/mockdata_noitru.py`,
+    # Bỏ default đi là mọi payload cũ — partner chưa cập nhật, bộ seed nội trú cũ,
     # Excel seed cũ — lập tức 422 và ingest nội trú đứng hẳn. Khi bên gửi đã bắn
     # ổn định thì siết lại thành `bool | int | None` (bỏ `= None`).
     #
@@ -419,7 +419,8 @@ class FactPacsStorage(RawDim):
 
 # ── Phẫu thuật & gây mê (M04) ───────────────────────────────────────────────
 #
-# Cột lấy theo `tools/mockgen_m04.py` — bộ sinh mock của bên .66 đã ghi NDJSON
+# Cột chốt theo bộ sinh mock M04 của bên .66 (nay đã gỡ, thay bằng `seed/*.csv`),
+# vốn ghi NDJSON
 # THẲNG vào raw zone (không qua API này, vì lúc đó chưa có schema M04). Khai ở đây
 # để cùng bộ bảng đó ingest được qua endpoint bình thường; tên cột phải khớp TỪNG
 # CHỮ với mockgen, lệch một cái là Silver đọc ra NULL mà không có lỗi nào báo.

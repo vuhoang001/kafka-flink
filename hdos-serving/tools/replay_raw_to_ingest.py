@@ -6,11 +6,13 @@ VÌ SAO CẦN: bảng Iceberg silver được tạo LƯỜI — `silver._ensure_
 dù schema đã khai đủ trong `ingest/schemas.py`. Và raw KHÔNG tự chảy sang silver:
 không có job batch nào quét bucket, silver chỉ được ghi đồng bộ trong request.
 
-Nên có một lớp dữ liệu bị kẹt: `tools/mockgen_m04.py` ghi NDJSON THẲNG vào bucket
-(bỏ qua API, vì lúc đó API chưa có schema M04). File nằm ở `hdos-raw/<bảng>/` nhưng
+Chuyện này đã xảy ra thật: bộ sinh mock M04 của bên .66 ghi NDJSON THẲNG vào bucket
+(bỏ qua API, vì lúc đó API chưa có schema M04), nên file nằm ở `hdos-raw/<bảng>/` mà
 không bảng silver nào được tạo. Script này gỡ đúng chỗ kẹt đó — và nói chung là
-đường replay raw → silver mỗi khi silver hỏng mà raw vẫn còn (raw là nguồn sự thật,
-append-only, chính vì trường hợp này).
+đường replay raw → silver mỗi khi silver hỏng mà raw vẫn còn.
+
+LƯU Ý: `make seed-reset` nay XOÁ CẢ RAW, nên đường replay chỉ còn dùng được cho dữ
+liệu KHÔNG do seed sinh ra (bên thứ ba bắn thật, hoặc lô nạp ngoài quy trình seed).
 
 AN TOÀN KHI CHẠY LẠI: silver upsert theo khoá tự nhiên (`overwrite` + `In(key, …)`),
 bắn lại cùng khoá là CẬP NHẬT chứ không nhân đôi. Nhưng RAW thì append-only — mỗi

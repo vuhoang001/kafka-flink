@@ -13,43 +13,28 @@ không nhân đôi). Nhờ vậy "Chờ khám TB" / "Chờ tối đa" biến đ�
 
 Có HAI công cụ mock, dùng cho hai mục đích khác nhau — thường chạy nối tiếp:
 
-  1) tools/mockdata.py  → sinh dữ liệu LỊCH SỬ NHIỀU NGÀY (đổ nền 1 lần).
-  2) tools/simulator.py → giả "đang chạy" REALTIME cho HÔM NAY (vòng lặp).
+  1) make seed-reset     → nạp BỘ NỀN CỐ ĐỊNH cho cả 31 bảng (chạy 1 lần).
+  2) tools/simulator.py  → giả "đang chạy" REALTIME cho HÔM NAY (vòng lặp).
 
 Điều kiện trước khi chạy:
   • Serving API (hdos-serving) đang chạy — mặc định cổng 8000. Đổi địa chỉ qua
-    --base-url (mockdata) hoặc env SIM_API_BASE (simulator).
+    env SIM_API_BASE.
   • Dùng Python trong venv của project: dùng `.venv/bin/python` (đừng dùng
     `python` hệ thống — thiếu package `app.shared`, `trino`...).
   • Nếu server bật INGEST_API_KEY thì phải truyền key (xem bên dưới).
 
 ──────────────────────────────────────────────────────────────────────────────
-BƯỚC 1 — Đổ nền dữ liệu nhiều ngày bằng mockdata.py (chạy 1 lần)
+BƯỚC 1 — Đổ nền bằng bộ seed cố định (chạy 1 lần)
 ──────────────────────────────────────────────────────────────────────────────
-Sinh 6 bảng dim + fact_kham_chua_benh trải trên N ngày gần nhất, đủ mọi quy
-trình (đăng ký → khám → CLS → xét nghiệm → y lệnh → thanh toán → thuốc → xong),
-có ca cấp cứu (is_ca_cap_cuu). `--tables all` tự đẩy DIM trước rồi mới tới FACT.
+    make seed-reset-dry     # xem trước sẽ xoá/nạp gì
+    make seed-reset         # XOÁ SẠCH raw + silver (31 bảng) rồi nạp lại
 
-    cd kafka-flink/hdos-serving
+Nạp cả 23 dim + 8 fact của M01→M04 từ `seed/*.csv`, mốc thời gian tự dịch để
+ngày neo = hôm nay. Bộ này CỐ ĐỊNH nên hai lần chạy ra cùng kết quả.
 
-    # Xem trước, KHÔNG gọi API:
-    .venv/bin/python tools/mockdata.py --dry-run --days 30
-
-    # Bắn thật (bộ đầy đủ ~30 ngày):
-    .venv/bin/python tools/mockdata.py \
-        --base-url http://192.168.100.60:8000 \
-        --tables all --days 30 --visits-per-day 1200 --patients 1000
-
-    # Bộ nhẹ để test nhanh:
-    .venv/bin/python tools/mockdata.py --base-url http://localhost:8000 \
-        --tables all --days 7 --visits-per-day 200 --patients 300
-
-    # Nếu server bật khoá ghi:
-    .venv/bin/python tools/mockdata.py ... --api-key "$INGEST_API_KEY"
-
-Lưu ý: raw zone là APPEND-ONLY (chạy 2 lần = 2 file raw), nhưng silver UPSERT
-theo so_kham_benh_id — cùng --seed chạy lại sẽ ghi đè đúng dòng cũ, không nhân
-đôi ở tầng silver dùng cho dashboard.
+(Trước đây bước này là `tools/mockdata.py` + vài script seed rời. Chúng đã bị gỡ
+bỏ: mỗi cái sinh một bộ khác nhau nên chạy lẫn là khoá ngoại không khớp giữa các
+module, và không lần nào tái hiện lại được y hệt.)
 
 ──────────────────────────────────────────────────────────────────────────────
 BƯỚC 2 — Giả "đang chạy" realtime cho HÔM NAY bằng simulator.py (file này)
@@ -66,16 +51,36 @@ BƯỚC 2 — Giả "đang chạy" realtime cho HÔM NAY bằng simulator.py (fi
 
 Mọi bản ghi của simulator được đánh dấu để dọn dễ: source="simulator",
 so_kham_benh_id prefix "SIM-", ma_benh_nhan prefix "SIMBN". `--cleanup` xoá đúng
-các prefix này (không đụng dữ liệu mockdata prefix "SK26"/"BN26").
+các prefix này (không đụng dữ liệu của bộ seed).
+
+⚠️ `make seed-reset` XOÁ SẠCH 31 bảng nên nó cuốn theo cả dữ liệu simulator đang
+có. Thứ tự đúng là seed-reset TRƯỚC, rồi mới bật simulator.
+
+──────────────────────────────────────────────────────────────────────────────
+BƯỚC 2 — Giả "đang chạy" realtime cho HÔM NAY bằng simulator.py (file này)
+──────────────────────────────────────────────────────────────────────────────
+    cd kafka-flink/hdos-serving
+
+    .venv/bin/python tools/simulator.py            # vòng lặp ~30s/tick, Ctrl+C để dừng
+    .venv/bin/python tools/simulator.py --once     # chạy đúng 1 tick rồi thoát (test)
+    .venv/bin/python tools/simulator.py --cleanup  # xoá sạch dữ liệu do simulator tạo
+
+    # Đổi cấu hình bằng biến môi trường (xem phần HẰNG SỐ bên dưới), ví dụ:
+    SIM_API_BASE=http://192.168.100.60:8000 SIM_INTERVAL_SECONDS=10 \
+    SIM_EMERGENCY_PROB=0.15 .venv/bin/python tools/simulator.py
+
+Mọi bản ghi của simulator được đánh dấu để dọn dễ: source="simulator",
+so_kham_benh_id prefix "SIM-", ma_benh_nhan prefix "SIMBN". `--cleanup` xoá đúng
+các prefix này (không đụng dữ liệu của bộ seed, prefix "SK26"/"BN26").
 
 ──────────────────────────────────────────────────────────────────────────────
 KIỂM CHỨNG trên front-end
 ──────────────────────────────────────────────────────────────────────────────
 Cả hai công cụ ghi vào iceberg.hdos_silver → trang M01 (/clinical) sống ngay.
 Card "Tổng số ca cấp cứu trong ngày" + drawer khi bấm mũi tên đọc ca cấp cứu
-của current_date; mockdata/simulator đều sinh ca cấp cứu cho hôm nay nên bảng có
-dữ liệu. Muốn NHIỀU ca cấp cứu hơn để dễ thấy: mockdata mặc định ~5%/ngày;
-simulator tăng bằng SIM_EMERGENCY_PROB (vd 0.15 = 15%).
+của current_date; cả bộ seed lẫn simulator đều sinh ca cấp cứu cho hôm nay nên
+bảng có dữ liệu. Muốn NHIỀU ca cấp cứu hơn để dễ thấy: tăng SIM_EMERGENCY_PROB
+(vd 0.15 = 15%).
 
 NGUỒN DỮ LIỆU: ingest ghi vào iceberg.hdos_silver. Các KPI card (Tổng lượt khám,
 Chờ khám TB, Chờ tối đa, Tổng số BN) đọc iceberg → SỐNG ĐỘNG NGAY. Muốn các drawer

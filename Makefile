@@ -41,9 +41,13 @@ hdos-logs:
 	docker compose logs -f hdos-serving
 
 # ── Bộ dữ liệu mock ──
-# Reset dữ liệu demo về đúng bộ CSV trong hdos-serving/seed/: XOÁ SẠCH 31 bảng
-# hdos_silver rồi nạp lại, mốc thời gian tự dịch để ngày neo = hôm nay. Raw zone
-# giữ nguyên (thêm --purge-raw nếu muốn xoá cả nhật ký).
+# Reset dữ liệu demo về đúng bộ CSV trong hdos-serving/seed/: XOÁ SẠCH 31 bảng ở
+# CẢ HAI TẦNG — silver (Iceberg) lẫn raw (NDJSON trên MinIO) — rồi nạp lại, mốc
+# thời gian tự dịch để ngày neo = hôm nay.
+#
+# Xoá cả raw là CÓ CHỦ Ý: giữ raw lại thì mỗi lần reset nó phình thêm một lô
+# trong khi silver chỉ có bộ mới nhất, và không ai còn phân biệt được lô nào còn
+# hiệu lực. Muốn giữ nhật ký append-only: thêm --keep-raw.
 #
 # ⚠️ XOÁ THẬT. Xem trước bằng `make seed-reset-dry`.
 # Chạy trong container đang phục vụ để gọi được API qua localhost.

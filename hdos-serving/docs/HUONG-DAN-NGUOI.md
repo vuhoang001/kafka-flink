@@ -96,9 +96,9 @@ các endpoint rơi về mock.
 Xem hướng dẫn đầy đủ trong docstring `tools/simulator.py`. Tóm tắt:
 
 ```bash
-# Dữ liệu nhiều ngày (đủ quy trình + ca cấp cứu):
-.venv/bin/python tools/mockdata.py --base-url http://localhost:8000 \
-    --tables all --days 30 --visits-per-day 1200 --patients 1000
+# Bộ dữ liệu cố định cho cả 31 bảng (XOÁ SẠCH raw + silver rồi nạp lại):
+make seed-reset-dry     # xem trước
+make seed-reset
 
 # Giả "đang chạy" realtime cho hôm nay:
 .venv/bin/python tools/simulator.py            # Ctrl+C để dừng

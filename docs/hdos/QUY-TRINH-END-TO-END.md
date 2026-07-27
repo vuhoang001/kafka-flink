@@ -80,7 +80,16 @@ Ba cách bơm dữ liệu, cùng đi qua đúng endpoint này:
 |---|---|---|
 | `curl` / HTTP client | xem trên | bên thứ ba tích hợp thật |
 | File Excel (1 sheet = 1 bảng) | `tools/ingest_excel.py --file ../data/*.xlsx` | có sẵn file dữ liệu |
-| Mock generator | `tools/mockdata.py --tables all --days 30` | chưa có nguồn thật, cần test |
+| Bộ seed cố định | `make seed-reset` (xem trước: `make seed-reset-dry`) | chưa có nguồn thật, cần test |
+
+Bộ seed đọc từ `hdos-serving/seed/*.csv` — 31 bảng, dữ liệu CỐ ĐỊNH nên hai lần
+chạy ra cùng kết quả. Muốn sinh lại bộ CSV thì dùng `tools/seed_build.py`.
+⚠️ `make seed-reset` **XOÁ SẠCH** 31 bảng silver rồi nạp lại.
+
+Các script sinh mock rời trước đây (`mockdata.py`, `seed_kcb_50.py`,
+`seed_noitru.py`, `mockgen_m04.py`, …) đã bị **gỡ bỏ**: mỗi cái sinh một bộ dữ
+liệu khác nhau nên chạy lẫn lộn là khoá ngoại không khớp giữa các module, và
+không lần nào tái hiện lại được y hệt lần trước.
 
 **Thứ tự bắt buộc: dim trước, fact sau** (fact tham chiếu khoá ngoại sang dim).
 
@@ -419,9 +428,9 @@ make hdos-up              # API → http://localhost:8000/docs
 make trino                # CLI soi dữ liệu
 make hdos-logs            # log API
 
-# đổ dữ liệu mẫu
-cd hdos-serving
-.venv/bin/python tools/mockdata.py --base-url http://localhost:8000 --tables all --days 30
+# đổ dữ liệu mẫu (XOÁ SẠCH 31 bảng rồi nạp lại từ seed/*.csv)
+make seed-reset-dry       # xem trước sẽ làm gì
+make seed-reset
 
 # FRONT-END
 cd front-end-cua-dang-db/hdos-v3

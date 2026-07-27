@@ -149,18 +149,23 @@ Yêu cầu file Excel:
 
 | Tool | Sinh gì |
 |---|---|
-| `tools/mockdata.py` | 6 dim + `fact_kham_chua_benh` (nhiều ngày, đủ quy trình khám) |
-| `tools/mockdata_noitru.py` | 4 dim + 3 fact **nội trú/giường** (khớp FK, snapshot suy từ chặng nằm) |
+| `make seed-reset` (`tools/seed_reset.py`) | **Cả 31 bảng** (23 dim + 8 fact, M01→M04) từ `seed/*.csv` |
+| `tools/seed_build.py` | Sinh lại chính bộ `seed/*.csv` đó |
 | `tools/simulator.py` | Giả "đang chạy" realtime cho hàng đợi khám hôm nay |
-| `tools/seed_emergency_unassigned.py` | Ca cấp cứu chưa phân công bác sĩ |
 
-Ví dụ:
 ```bash
-.venv/bin/python tools/mockdata.py --base-url http://192.168.100.60:8000 --tables all --days 30
-.venv/bin/python tools/mockdata_noitru.py --base-url http://192.168.100.60:8000 --beds 60 --admissions 300
+make seed-reset-dry     # xem trước sẽ xoá/nạp gì
+make seed-reset         # XOÁ SẠCH raw + silver rồi nạp lại
 ```
-Chi tiết từng tool: đọc docstring đầu file (đặc biệt `tools/simulator.py` có hướng
-dẫn 2 bước đầy đủ).
+
+Bộ seed là dữ liệu **cố định**: hai lần chạy ra cùng kết quả, và mốc thời gian tự
+dịch để ngày neo = hôm nay (nếu không thì hôm sau mọi màn hình lọc `current_date`
+sẽ trống trơn).
+
+Các script sinh mock rời trước đây (`mockdata.py`, `mockdata_noitru.py`,
+`seed_kcb_50.py`, `seed_noitru.py`, `seed_emergency_unassigned.py`,
+`mockgen_m04.py`) **đã bị gỡ bỏ**: mỗi cái sinh một bộ khác nhau nên chạy lẫn là
+khoá ngoại không khớp giữa các module, và không lần nào tái hiện lại được y hệt.
 
 ---
 
@@ -264,10 +269,13 @@ DELETE FROM iceberg.hdos_silver.fact_kham_chua_benh WHERE so_kham_benh_id LIKE '
 DROP TABLE iceberg.hdos_silver.<table>;                      -- bỏ hẳn bảng
 ```
 > `DROP TABLE` gỡ bảng khỏi catalog VÀ xoá file trên MinIO; `DELETE` chỉ xoá dòng.
-> (Có `tools/reset_exam_silver.py` để xoá nhanh 7 bảng khám chữa bệnh.)
 
-**Raw** là append-only: bắn lại là thêm file mới. Muốn dọn raw thì xoá prefix trên
-MinIO: `s3://hdos-warehouse/hdos-raw/<table>/`.
+**Raw** là append-only: bắn lại là thêm file mới, nên nó phình dần trong khi silver
+chỉ giữ bản mới nhất của mỗi khoá.
+
+Muốn dọn sạch cả hai tầng cùng lúc thì dùng `make seed-reset` — nó xoá 31 bảng ở
+**cả raw lẫn silver** rồi nạp lại bộ CSV. Giữ nhật ký raw thì thêm `--keep-raw`.
+Xoá tay một bảng: xoá prefix `s3://hdos-warehouse/hdos-raw/<table>/`.
 
 ---
 
