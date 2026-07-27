@@ -11,6 +11,10 @@ COPY app ./app
 # của app (vd register_silver_to_polaris.py cần credential Polaris và cấu hình S3
 # y hệt luồng ingest). Không có nó thì `make register-silver` không chạy được.
 COPY tools ./tools
+# seed/ là BỘ DỮ LIỆU MOCK CỐ ĐỊNH (CSV) mà tools/seed_reset.py nạp lại mỗi lần
+# reset. Vài trăm KB, đi kèm image để `make seed-reset` chạy được ngay trong
+# container mà không phải mount thêm volume.
+COPY seed ./seed
 
 EXPOSE 8000
 

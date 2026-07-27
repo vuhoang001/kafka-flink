@@ -1,0 +1,5 @@
+ma_xn,critical_low,critical_high,don_vi
+XN_K,2.5,6.5,mmol/L
+XN_GLU,2.2,25.0,mmol/L
+XN_TRO,,0.5,ng/mL
+XN_HGB,70.0,,g/L

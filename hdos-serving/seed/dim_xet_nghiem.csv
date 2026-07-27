@@ -1,0 +1,11 @@
+ma_dv_xn,ten_xn,ma_nhom_xn,don_vi,ref_low,ref_high
+XN_CBC,Tổng phân tích tế bào máu,NHOM_HH,10^9/L,4.0,10.0
+XN_HGB,Huyết sắc tố,NHOM_HH,g/L,120.0,160.0
+XN_PLT,Tiểu cầu,NHOM_HH,10^9/L,150.0,400.0
+XN_GLU,Glucose máu,NHOM_SH,mmol/L,3.9,6.4
+XN_K,Kali máu,NHOM_SH,mmol/L,3.5,5.0
+XN_NA,Natri máu,NHOM_SH,mmol/L,135.0,145.0
+XN_CRE,Creatinin,NHOM_SH,umol/L,62.0,106.0
+XN_TRO,Troponin I,NHOM_SH,ng/mL,0.0,0.04
+XN_CUL,Cấy máu,NHOM_VS,,,
+XN_URI,Cấy nước tiểu,NHOM_VS,,,

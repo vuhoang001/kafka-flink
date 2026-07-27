@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+"""RESET dữ liệu mock: xoá sạch silver rồi nạp lại từ `seed/*.csv` — MỘT lệnh.
+
+    python tools/seed_reset.py                                    # xoá + nạp lại
+    python tools/seed_reset.py --base-url http://192.168.100.60:8000
+    python tools/seed_reset.py --dry-run                           # chỉ in kế hoạch
+    python tools/seed_reset.py --only fact_kham_chua_benh          # một bảng
+    python tools/seed_reset.py --skip-wipe                         # chỉ nạp (upsert)
+
+Làm gì, theo thứ tự:
+
+  1. XOÁ  — `DELETE FROM <silver>.<bảng>` cho 31 bảng, fact trước dim. Bảng chưa
+     tồn tại thì bỏ qua (ingest sẽ tự tạo lúc nạp). KHÔNG đụng raw zone: NDJSON
+     ở `hdos-raw/` là nhật ký append-only để audit/replay — muốn xoá luôn thì
+     thêm `--purge-raw`.
+  2. TỊNH TIẾN NGÀY — CSV neo ở `seed_build.ANCHOR`; mặc định dịch toàn bộ mốc
+     thời gian sao cho ANCHOR = HÔM NAY. Không có bước này thì hôm sau mọi màn
+     hình lọc `current_date` (KPI chờ khám, /emergency-unassigned, phòng mổ đang
+     chạy…) sẽ trống trơn. Tắt bằng `--no-shift` nếu muốn đúng ngày trong CSV.
+  3. NẠP  — POST từng bảng lên `/api/v1/ingest/<bảng>`, dim trước fact. Đây là
+     ĐÚNG đường dữ liệu thật vẫn đi (validate pydantic → raw NDJSON → upsert
+     silver), nên seed không cần đặc quyền gì riêng và không thêm nhánh code nào
+     vào app.
+
+Ô TRỐNG TRONG CSV = NULL. Bắt buộc phải đổi "" thành null trước khi POST: cột
+kiểu `str | None` mà nhận chuỗi rỗng thì silver ghi '' chứ không phải NULL, và
+mọi điều kiện `IS NULL` (ca chưa phân công bác sĩ, ca đang mổ, giường đang nằm)
+sẽ sai hết.
+
+Chạy được cả từ host lẫn trong container. Không thêm dependency nào: POST bằng
+`urllib` (stdlib), xoá bằng `trino` (đã có sẵn), và KHÔNG import silver.py nên
+không cần pyarrow/pyiceberg. `--purge-raw` cần thêm boto3 (cũng đã có sẵn).
+"""
+
+import argparse
+import csv
+import os
+import re
+import sys
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from seed_build import ANCHOR, ANCHOR_NOW, COLUMNS  # noqa: E402  (cùng thư mục tools/)
+
+# Cột ngày dạng số YYYYMMDD — tịnh tiến phải parse rồi format lại, không cộng thẳng.
+DATE_KEY_COLS = {"ngay_key", "date_key_chi_dinh", "date_key_tra_kq", "date_key"}
+# Ngày sinh KHÔNG dịch — dịch thì tuổi bệnh nhân trôi theo mỗi lần reset.
+NO_SHIFT_COLS = {"ngay_sinh"}
+# Mã nghiệp vụ có nhúng ngày YYYYMMDD; vá luôn cho mã khớp ngày sau khi dịch.
+ID_DATE_COLS = {"so_kham_benh_id", "ca_phau_thuat_id", "ma_mau", "ma_phieu_cd",
+                "accession_number"}
+# Khoá ngày SUY RA TỪ timestamp cùng hàng. Vì timestamp dịch cả phần giờ nên nó
+# có thể qua nửa đêm, trong khi cột ngày chỉ dịch theo ngày — lệch nhau là join
+# sang dim_date ra sai ngày. Tính lại từ timestamp đã dịch thì luôn khớp.
+DERIVED_DATE_KEYS = {
+    "fact_ket_qua_xn": {"date_key_chi_dinh": "t_chi_dinh", "date_key_tra_kq": "t_tra_kq"},
+    "fact_cdha": {"date_key_chi_dinh": "t_chi_dinh", "date_key_tra_kq": "t_tra_kq"},
+    "fact_phau_thuat": {"ngay_key": "time_bat_dau_phau_thuat"},
+}
+
+_TS = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_DKEY = re.compile(r"^\d{8}$")
+_EMBEDDED = re.compile(r"(?<!\d)(\d{8})(?!\d)")
+
+THU_VN = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"]
+NGAY_LE = {(1, 1), (4, 30), (5, 1), (9, 2)}
+
+# Thứ tự nạp: dim trước fact (COLUMNS đã khai đúng thứ tự đó).
+LOAD_ORDER = list(COLUMNS)
+
+
+def shift_value(col: str, val: str, days: int, delta: timedelta) -> object:
+    """Một ô CSV → giá trị JSON, đã tịnh tiến nếu cần. "" → None.
+
+    Hai bước nhảy KHÁC NHAU, cố ý:
+      · timestamp dịch nguyên `delta` (ngày + giờ) — để "đang chờ 42 phút" vẫn là
+        42 phút thật tại thời điểm reset, chứ không thành số âm hay vài trăm phút.
+      · cột ngày / khoá ngày chỉ dịch theo SỐ NGÀY — chúng là hạt ngày, cộng thêm
+        phần giờ vào là vô nghĩa.
+    """
+    if val == "":
+        return None
+    if col in NO_SHIFT_COLS or (days == 0 and not delta):
+        return val
+    if col in DATE_KEY_COLS and _DKEY.match(val):
+        d = datetime.strptime(val, "%Y%m%d").date() + timedelta(days=days)
+        return d.strftime("%Y%m%d")
+    if _TS.match(val):
+        return (datetime.fromisoformat(val) + delta).strftime("%Y-%m-%dT%H:%M:%S")
+    if _DATE.match(val):
+        return (date.fromisoformat(val) + timedelta(days=days)).isoformat()
+    if days == 0:
+        return val
+    if col in ID_DATE_COLS:
+        def _fix(m):
+            try:
+                d = datetime.strptime(m.group(1), "%Y%m%d").date() + timedelta(days=days)
+            except ValueError:
+                return m.group(1)
+            return d.strftime("%Y%m%d")
+        return _EMBEDDED.sub(_fix, val)
+    return val
+
+
+def fix_dim_date(row: dict) -> dict:
+    """dim_date có cột DẪN XUẤT từ ngày — dịch xong phải tính lại, không dịch được."""
+    d = date.fromisoformat(row["ngay_day_du"])
+    row["ngay_key"] = d.strftime("%Y%m%d")
+    row["ngay"], row["thang"], row["nam"] = d.day, d.month, d.year
+    row["quy"] = (d.month - 1) // 3 + 1
+    row["thu_trong_tuan"] = THU_VN[d.weekday()]
+    row["is_cuoi_tuan"] = "true" if d.weekday() >= 5 else "false"
+    row["is_ngay_le"] = "true" if (d.month, d.day) in NGAY_LE else "false"
+    return row
+
+
+def read_table(seed_dir: Path, table: str, days: int,
+               delta: timedelta = timedelta(0)) -> list[dict]:
+    path = seed_dir / f"{table}.csv"
+    if not path.exists():
+        raise SystemExit(f"Thiếu file seed: {path}")
+    with path.open(encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        want = COLUMNS[table]
+        if reader.fieldnames != want:
+            raise SystemExit(
+                f"{table}.csv lệch header.\n  cần : {want}\n  thấy: {reader.fieldnames}")
+        rows = [{c: shift_value(c, r[c], days, delta) for c in want} for r in reader]
+    if table == "dim_date":
+        rows = [fix_dim_date(r) for r in rows]
+    for key_col, ts_col in DERIVED_DATE_KEYS.get(table, {}).items():
+        for r in rows:
+            if r.get(ts_col):
+                r[key_col] = datetime.fromisoformat(r[ts_col]).strftime("%Y%m%d")
+    return rows
+
+
+# ── Xoá silver qua Trino ──────────────────────────────────────────────────────
+def wipe(tables: list[str], dry: bool) -> None:
+    import trino
+
+    schema_full = os.environ.get("HDOS_SILVER_SCHEMA", "hdos_silver.hdos_silver")
+    catalog, schema = schema_full.split(".", 1)
+    host = os.environ.get("TRINO_HOST", "192.168.100.60")
+    port = int(os.environ.get("TRINO_PORT", "8080"))
+    print(f"[xoá] {catalog}.{schema} qua Trino {host}:{port}")
+
+    cur = trino.dbapi.connect(host=host, port=port,
+                              user=os.environ.get("TRINO_USER", "hdos"),
+                              catalog=catalog, schema=schema).cursor()
+    cur.execute(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = ?",
+        (schema,))
+    ton_tai = {r[0] for r in cur.fetchall()}
+
+    # Fact trước dim — dim là danh mục, xoá sau cho gọn ý nghĩa.
+    for t in reversed(tables):
+        if t not in ton_tai:
+            print(f"  - {t:38s} chưa có bảng, bỏ qua")
+            continue
+        cur.execute(f"SELECT count(*) FROM {catalog}.{schema}.{t}")
+        truoc = cur.fetchall()[0][0]
+        if dry:
+            print(f"  - {t:38s} {truoc:6d} dòng (dry-run)")
+            continue
+        cur.execute(f"DELETE FROM {catalog}.{schema}.{t}")
+        cur.fetchall()
+        print(f"  - {t:38s} {truoc:6d} → 0")
+
+
+def purge_raw(tables: list[str], dry: bool) -> None:
+    """Xoá luôn NDJSON trong raw zone — chỉ khi người dùng yêu cầu rõ."""
+    import boto3
+    from botocore.config import Config
+
+    bucket = os.environ.get("MINIO_BUCKET_HDOS", "hdos-warehouse")
+    prefix = os.environ.get("HDOS_RAW_PREFIX", "hdos-raw")
+    s3 = boto3.client(
+        "s3", endpoint_url=os.environ.get("MINIO_ENDPOINT", "http://192.168.100.66:9001"),
+        aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID", ""),
+        aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", ""),
+        region_name=os.environ.get("AWS_REGION", "us-east-1"),
+        config=Config(s3={"addressing_style": "path"}))
+    print(f"[xoá raw] s3://{bucket}/{prefix}/")
+    for t in tables:
+        keys, token = [], None
+        while True:
+            kw = {"Bucket": bucket, "Prefix": f"{prefix}/{t}/"}
+            if token:
+                kw["ContinuationToken"] = token
+            resp = s3.list_objects_v2(**kw)
+            keys += [o["Key"] for o in resp.get("Contents", [])]
+            if not resp.get("IsTruncated"):
+                break
+            token = resp["NextContinuationToken"]
+        if not keys:
+            continue
+        if dry:
+            print(f"  - {t:38s} {len(keys):5d} object (dry-run)")
+            continue
+        for i in range(0, len(keys), 1000):
+            s3.delete_objects(Bucket=bucket,
+                              Delete={"Objects": [{"Key": k} for k in keys[i:i + 1000]]})
+        print(f"  - {t:38s} {len(keys):5d} object đã xoá")
+
+
+# ── Nạp qua ingest API ────────────────────────────────────────────────────────
+def post_rows(base_url: str, table: str, rows: list[dict], api_key: str | None) -> dict:
+    """POST một lô lên ingest API. Dùng urllib để KHÔNG thêm dependency nào —
+    image hdos-serving không cài `requests`."""
+    import json
+    import urllib.error
+    import urllib.request
+
+    body = json.dumps({"rows": rows, "source": "seed_reset"}, ensure_ascii=False).encode()
+    req = urllib.request.Request(f"{base_url}/api/v1/ingest/{table}", data=body,
+                                 method="POST")
+    req.add_header("Content-Type", "application/json")
+    if api_key:
+        req.add_header("X-API-Key", api_key)
+    try:
+        with urllib.request.urlopen(req, timeout=300) as resp:
+            return {"code": resp.status, "body": json.loads(resp.read().decode())}
+    except urllib.error.HTTPError as e:
+        return {"code": e.code, "body": e.read().decode()[:400]}
+    except Exception as e:                       # API chưa lên / sai host
+        return {"code": 0, "body": str(e)[:400]}
+
+
+def load(base_url: str, api_key: str | None, seed_dir: Path, tables: list[str],
+         days: int, delta: timedelta, chunk: int, dry: bool) -> int:
+    tong, loi = 0, 0
+    for t in tables:
+        rows = read_table(seed_dir, t, days, delta)
+        if dry:
+            print(f"  + {t:38s} {len(rows):5d} dòng (dry-run)")
+            tong += len(rows)
+            continue
+        ok = 0
+        for i in range(0, len(rows), chunk):
+            lo = rows[i:i + chunk]
+            r = post_rows(base_url, t, lo, api_key)
+            if r["code"] != 201:
+                print(f"  ✗ {t}: HTTP {r['code']} — {str(r['body'])[:400]}")
+                loi += 1
+                break
+            silver = r["body"].get("silver", {})
+            if silver.get("status") not in (None, "ok", "disabled"):
+                print(f"  ! {t}: raw OK nhưng silver lỗi — {str(silver)[:300]}")
+                loi += 1
+            ok += len(lo)
+        print(f"  + {t:38s} {ok:5d} dòng")
+        tong += ok
+    print(f"\nĐã nạp {tong} dòng / {len(tables)} bảng." + (f"  ({loi} bảng có lỗi)" if loi else ""))
+    return loi
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--base-url", default=os.environ.get("SEED_BASE_URL", "http://localhost:8000"))
+    ap.add_argument("--api-key", default=os.environ.get("INGEST_API_KEY"))
+    ap.add_argument("--seed-dir", default=str(Path(__file__).resolve().parents[1] / "seed"))
+    ap.add_argument("--only", action="append", help="chỉ xử lý bảng này (lặp được)")
+    ap.add_argument("--chunk", type=int, default=2000, help="số dòng mỗi lần POST")
+    ap.add_argument("--no-shift", action="store_true",
+                    help="giữ nguyên ngày trong CSV, không dịch về hôm nay")
+    ap.add_argument("--skip-wipe", action="store_true", help="không xoá, chỉ nạp đè")
+    ap.add_argument("--purge-raw", action="store_true",
+                    help="xoá luôn NDJSON trong raw zone (mất nhật ký audit)")
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+
+    tables = LOAD_ORDER
+    if args.only:
+        la = set(args.only)
+        if la - set(LOAD_ORDER):
+            raise SystemExit(f"Bảng không có trong bộ seed: {sorted(la - set(LOAD_ORDER))}")
+        tables = [t for t in LOAD_ORDER if t in la]
+
+    bay_gio = datetime.now().replace(second=0, microsecond=0)
+    if args.no_shift:
+        days, delta = 0, timedelta(0)
+    else:
+        delta = bay_gio - ANCHOR_NOW          # ngày + giờ, cho các cột timestamp
+        days = (bay_gio.date() - ANCHOR).days  # chỉ ngày, cho cột ngày/khoá ngày
+    print(f"Bộ seed: {args.seed_dir}")
+    if args.no_shift:
+        print("Tịnh tiến: KHÔNG (--no-shift) — giữ nguyên ngày giờ trong CSV")
+    else:
+        print(f"Mốc neo {ANCHOR_NOW:%Y-%m-%d %H:%M} → bây giờ {bay_gio:%Y-%m-%d %H:%M}: "
+              f"timestamp dịch {delta.days:+d} ngày {delta.seconds // 3600:+d}h"
+              f"{delta.seconds % 3600 // 60:02d}', cột ngày dịch {days:+d} ngày")
+    print(f"Ingest API: {args.base_url}\n")
+
+    if not args.skip_wipe:
+        wipe(tables, args.dry_run)
+        print()
+    if args.purge_raw:
+        purge_raw(tables, args.dry_run)
+        print()
+    return 1 if load(args.base_url, args.api_key, Path(args.seed_dir), tables,
+                     days, delta, args.chunk, args.dry_run) else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

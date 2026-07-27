@@ -1,0 +1,8 @@
+ma_dv_cdha,ten_dv_cdha,ma_modality,tat_tieu_chuan_phut
+CT_SO_NAO,CT sọ não không cản quang,MOD_CT,60
+CT_NGUC,CT ngực có cản quang,MOD_CT,90
+CT_BUNG,CT bụng tổng quát,MOD_CT,90
+MRI_SO_NAO,MRI sọ não,MOD_MRI,120
+MRI_COT_SONG,MRI cột sống thắt lưng,MOD_MRI,120
+XQ_NGUC,X-quang ngực thẳng,MOD_XQ,30
+XQ_CHI,X-quang chi,MOD_XQ,30

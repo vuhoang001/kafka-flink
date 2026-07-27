@@ -14,7 +14,7 @@
 # Cách dùng:  make up  →  make hdos-up  →  make trino
 # ─────────────────────────────────────────────────────────────
 
-.PHONY: up down hdos-up hdos-logs trino ps register-silver
+.PHONY: up down hdos-up hdos-logs trino ps register-silver seed-reset seed-reset-dry
 
 # ── Hạ tầng ──
 up:
@@ -39,6 +39,19 @@ hdos-up:
 
 hdos-logs:
 	docker compose logs -f hdos-serving
+
+# ── Bộ dữ liệu mock ──
+# Reset dữ liệu demo về đúng bộ CSV trong hdos-serving/seed/: XOÁ SẠCH 31 bảng
+# hdos_silver rồi nạp lại, mốc thời gian tự dịch để ngày neo = hôm nay. Raw zone
+# giữ nguyên (thêm --purge-raw nếu muốn xoá cả nhật ký).
+#
+# ⚠️ XOÁ THẬT. Xem trước bằng `make seed-reset-dry`.
+# Chạy trong container đang phục vụ để gọi được API qua localhost.
+seed-reset:
+	docker exec hdos-serving python tools/seed_reset.py
+
+seed-reset-dry:
+	docker exec hdos-serving python tools/seed_reset.py --dry-run
 
 # Mở Trino CLI tương tác (bảng đẹp, có header). Thoát: quit
 # -e LANG/LC_ALL=C.UTF-8: locale trong container mặc định là ASCII → Trino CLI
