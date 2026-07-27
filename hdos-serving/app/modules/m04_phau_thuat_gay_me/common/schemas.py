@@ -32,6 +32,11 @@ class CaMoRow(ApiModel):
 
     id: str                          # ca_phau_thuat_id (rowKey phía FE)
     ngay_thuc_hien: str | None = None   # ISO datetime, mốc BẮT ĐẦU mổ
+    time_ket_thuc: str | None = None    # ISO datetime; NULL = ca CHƯA đóng
+    # "Đang mổ" / "Đã kết thúc" — suy từ `time_ket_thuc_phau_thuat`, KHÔNG lấy
+    # `ma_trang_thai_phong_mo` (bẫy #4 ở common/repository.py: mã đó là ảnh chụp
+    # lúc ghi ca, còn ca chưa đóng mới là sự thật hiện tại).
+    trang_thai: str = "Đã kết thúc"
     ma_benh_nhan: str
     ten_benh_nhan: str
     ten_dich_vu: str

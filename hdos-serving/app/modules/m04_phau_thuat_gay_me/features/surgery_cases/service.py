@@ -2,8 +2,13 @@
 
 Spec mô tả BA lần click, và cả ba mở ra cùng một bảng với cùng bộ cột:
   · card "Ca mổ hôm nay" → danh sách ca mổ trong ngày
-  · card "Tai biến"      → chỉ ca có ghi nhận tai biến   (+ bộ lọc Thời gian)
-  · card "Tử vong"       → chỉ ca tử vong sau phẫu thuật (+ bộ lọc Thời gian)
+  · card "Tai biến"      → chỉ ca có ghi nhận tai biến
+  · card "Tử vong"       → chỉ ca tử vong sau phẫu thuật
+
+CẢ BA đều nhận bộ lọc Thời gian và bộ lọc Trạng thái. Trước đây chỉ tai biến/tử
+vong có lọc thời gian, còn "Ca mổ hôm nay" thì không — nhưng một danh sách ca mổ
+không xem lại được hôm qua thì mất hẳn khả năng đối chiếu, và backend vốn đã hỗ
+trợ khoảng ngày cho cả ba nên đó chỉ là thiếu sót phía giao diện.
 
 Nên đây là MỘT nghiệp vụ với tham số `loai`, không phải ba. Tách thành ba endpoint
 gần giống nhau thì ba bảng sẽ trôi khác nhau dần — thêm cột kíp mổ ở một chỗ, quên
@@ -18,6 +23,10 @@ from app.shared.trino_client import dmy
 
 from .repository import LOC_TAI_BIEN, LOC_TAT_CA, LOC_TU_VONG, SurgeryCasesRepository
 
+# Nhãn trạng thái ca mổ hiện trên bảng.
+NHAN_DANG_MO = "Đang mổ"
+NHAN_DA_KET_THUC = "Đã kết thúc"
+
 NHAN_LOAI = {
     LOC_TAT_CA: "ca mổ",
     LOC_TAI_BIEN: "ca có tai biến",
@@ -30,8 +39,9 @@ class SurgeryCasesService:
         self.repo = repo
 
     def cases(self, loai: str, limit: int,
-              tu_ngay: str | None = None, den_ngay: str | None = None) -> dict:
-        rows = self.repo.ca_mo(loai, limit, tu_ngay, den_ngay)
+              tu_ngay: str | None = None, den_ngay: str | None = None,
+              trang_thai: str | None = None) -> dict:
+        rows = self.repo.ca_mo(loai, limit, tu_ngay, den_ngay, trang_thai)
         ngay = self.repo.ngay_bao_cao()
         return {
             "items": [self._ca(r) for r in rows] if rows else [],
@@ -46,6 +56,10 @@ class SurgeryCasesService:
         return {
             "id": r["ca_phau_thuat_id"],
             "ngay_thuc_hien": r.get("ngay_thuc_hien"),
+            "time_ket_thuc": r.get("time_ket_thuc"),
+            # Chưa có mốc kết thúc = ca CHƯA đóng = đang mổ. Xem bẫy #4 ở
+            # common/repository.py — đừng đọc `ma_trang_thai_phong_mo` thay cho nó.
+            "trang_thai": NHAN_DA_KET_THUC if r.get("time_ket_thuc") else NHAN_DANG_MO,
             "ma_benh_nhan": r["ma_benh_nhan"],
             "ten_benh_nhan": r["ten_benh_nhan"],
             "ten_dich_vu": r.get("ten_dich_vu") or "—",

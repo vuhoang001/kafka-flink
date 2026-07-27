@@ -15,10 +15,22 @@ _DIEU_KIEN = {
     LOC_TU_VONG: "f.ma_tinh_trang_tv <> 0",
 }
 
+# Trạng thái CA MỔ — suy từ mốc kết thúc, KHÔNG từ `ma_trang_thai_phong_mo`
+# (bẫy #4 ở common/repository.py). Mã trạng thái phòng là ảnh chụp lúc ghi ca và
+# lệch khỏi sự thật khi điều dưỡng quên bấm kết thúc; cột `time_ket_thuc` thì không.
+TT_DANG_MO = "dang_mo"
+TT_DA_KET_THUC = "da_ket_thuc"
+
+_DIEU_KIEN_TRANG_THAI = {
+    TT_DANG_MO: "f.time_ket_thuc_phau_thuat IS NULL",
+    TT_DA_KET_THUC: "f.time_ket_thuc_phau_thuat IS NOT NULL",
+}
+
 
 class SurgeryCasesRepository(BasePhauThuatRepository):
     def ca_mo(self, loc: str, limit: int,
-              tu_ngay: str | None = None, den_ngay: str | None = None) -> list[dict] | None:
+              tu_ngay: str | None = None, den_ngay: str | None = None,
+              trang_thai: str | None = None) -> list[dict] | None:
         """Ca mổ trong khoảng ngày, theo bộ lọc.
 
         KHOẢNG NGÀY mặc định = ngày báo cáo (spec: "hôm nay"). Truyền `tu_ngay` /
@@ -29,6 +41,10 @@ class SurgeryCasesRepository(BasePhauThuatRepository):
         Ngày lọc theo mốc BẮT ĐẦU mổ, không phải kết thúc: ca đang mổ chưa có mốc
         kết thúc, lọc theo kết thúc là mất đúng những ca đang diễn ra.
 
+        `trang_thai` lọc theo mốc KẾT THÚC (đang mổ = chưa đóng). Đây là bộ lọc
+        riêng, độc lập với `loc` — xem ba ca tai biến nào còn đang mổ là câu hỏi
+        hợp lệ, nên hai chiều lọc phải cộng được với nhau chứ không loại trừ nhau.
+
         `date` của Trino nhận chuỗi ISO qua literal DATE '...' — tham số đã được
         router validate bằng `datetime.date` nên tới đây luôn là YYYY-MM-DD, không
         có đường nào nhét chuỗi tự do vào câu SQL.
@@ -37,10 +53,16 @@ class SurgeryCasesRepository(BasePhauThuatRepository):
         them = _DIEU_KIEN.get(loc)
         if them:
             dieu_kien.append(them)
+        # Giá trị đã được router ép qua Enum nên chỉ có 2 khoá hợp lệ tới được đây.
+        loc_tt = _DIEU_KIEN_TRANG_THAI.get(trang_thai) if trang_thai else None
+        if loc_tt:
+            dieu_kien.append(loc_tt)
 
         return self._q(
             f"SELECT f.ca_phau_thuat_id, "
             f"       CAST({self.ts('f.time_bat_dau_phau_thuat')} AS varchar) AS ngay_thuc_hien, "
+            # NULL = ca chưa đóng; service suy `trang_thai` từ đúng cột này.
+            f"       CAST({self.ts('f.time_ket_thuc_phau_thuat')} AS varchar) AS time_ket_thuc, "
             f"       f.benh_nhan_ma AS ma_benh_nhan, "
             f"       f.benh_nhan_ten AS ten_benh_nhan, "
             f"       f.ten_dich_vu, "
