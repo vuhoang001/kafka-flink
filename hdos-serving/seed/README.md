@@ -119,3 +119,10 @@ python tools/seed_build.py --check    # đối chiếu header với silver.TABLE
 Sinh lại chỉ cần khi **đổi cấu trúc bảng** hoặc muốn bộ số khác. Sửa vài dòng dữ
 liệu thì cứ sửa thẳng CSV — file mới là nguồn sự thật, `seed_build.py` chỉ là bộ
 dựng ban đầu.
+
+## Tự nhập dữ liệu thay cho bộ mock này
+
+Muốn dựng một bộ dữ liệu **do mình gõ** (để test đúng nghiệp vụ mong muốn) thì
+dùng `../seed-template/` — 33 file CSV chỉ có header, kèm từ điển trường và các
+bất biến nghiệp vụ phải giữ. Sinh lại bộ mẫu: `python tools/seed_template.py`.
+Nạp: `python tools/seed_reset.py --seed-dir seed-template [--no-shift]`.

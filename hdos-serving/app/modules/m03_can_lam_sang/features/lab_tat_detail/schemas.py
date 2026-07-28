@@ -30,10 +30,6 @@ class TatCase(ApiModel):
     # này nó luôn là "Trả kết quả" vì tập ca đã bị giới hạn ở `t_tra_kq IS NOT NULL`
     # — hiện ra để đọc, KHÔNG làm bộ lọc (một lựa chọn thì lọc gì).
     ten_trang_thai: str
-    # ĐÁNH GIÁ TAT so với ngưỡng nhóm: Quá chuẩn / Đạt chuẩn / Chưa có chuẩn. Do ta
-    # TÍNH ra, không có trong danh mục nào — nên KHÔNG được gọi là "trạng thái".
-    # Trước 28/07/2026 field này tên `trang_thai` và mạo danh danh mục của HIS.
-    danh_gia_tat: str
     ngay_tra_kq: str | None = None
     t_lay_mau: str | None = None
     t_tra_kq: str | None = None
@@ -58,11 +54,12 @@ class TatDetailPage(ApiModel):
     so_ca_qua_chuan: int = 0
 
     nhom: str | None = None          # nhóm XN đang lọc
-    danh_gia_tat: str | None = None  # đánh giá TAT đang lọc
+    trang_thai: str | None = None    # trạng thái XN đang lọc
     ngay: str | None = None          # ngày trả kết quả đang xem
     ngay_bao_cao: str | None = None
     nhom_options: list[str] = []
-    # Chỉ gồm giá trị CÓ THẬT trong tập đang xem (sau khi lọc nhóm của card), nên
+    # Chỉ gồm trạng thái CÓ THẬT trong tập đang xem (sau khi lọc nhóm của card), nên
     # mọi lựa chọn hiện ra đều chắc chắn còn dòng — cùng quy ước với
-    # `/lab/pending-samples`.
-    danh_gia_tat_options: list[str] = []
+    # `/lab/pending-samples`. Ở drawer này thực tế luôn chỉ có 1 phần tử
+    # "Trả kết quả"; xem giải thích ở đầu `service.py`.
+    trang_thai_options: list[str] = []

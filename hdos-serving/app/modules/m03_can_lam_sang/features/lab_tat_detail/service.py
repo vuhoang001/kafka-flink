@@ -15,8 +15,7 @@ theo lô nên hôm nay có thể chưa có dòng nào.
 
 Phần tổng hợp (`tat_trung_binh` / `so_ca` / `so_ca_qua_chuan`) tính SAU mọi bộ lọc,
 tức nó luôn mô tả đúng tập đang hiện trong bảng. Lúc mới mở drawer chưa lọc gì thì
-đó chính là con số trên card; người dùng tự chọn "Quá chuẩn" rồi thấy trung bình
-đổi là đúng ý họ vừa hỏi ("mấy ca trễ đó trung bình bao lâu"), không phải sai lệch.
+đó chính là con số trên card.
 """
 
 import re
@@ -31,32 +30,22 @@ NGAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 PLACEHOLDER = "—"
 TRANG_THAI_KHONG_RO = "Không rõ trạng thái"
 
-# ĐÂY KHÔNG PHẢI "TRẠNG THÁI". Trạng thái XN là `dim_trang_thai_cls` (Đã chỉ định /
-# Đã lấy mẫu / Chưa thực hiện / Đang thực hiện / Trả kết quả) và nó được trả riêng
-# ở field `ten_trang_thai`. Ba giá trị dưới đây là ĐÁNH GIÁ TAT so với ngưỡng nhóm
-# — một khái niệm khác hẳn, do ta tính chứ không có trong danh mục nào.
+# BỘ LỌC LÀ TRẠNG THÁI XN THẬT (`dim_trang_thai_cls`, `loai = 'XN'`), theo yêu cầu
+# ngày 28/07/2026.
 #
-# Trước 28/07/2026 chúng bị đặt tên là `trang_thai` và hiện dưới cột "Trạng thái",
-# tức là mạo danh danh mục của HIS. Đổi tên thành `danh_gia_tat` cho hết nhập nhằng.
+# BIẾT TRƯỚC VÀ CHẤP NHẬN: bảng này chỉ chứa ca đã trả kết quả
+# (`t_tra_kq IS NOT NULL`) nên `ten_trang_thai` là "Trả kết quả" cho 100% dòng —
+# kiểm trên seed 1733/1733. Dropdown vì thế chỉ có một lựa chọn và không loại được
+# dòng nào. Đây KHÔNG phải lỗi cấu hình, đừng "sửa" bằng cách nới điều kiện WHERE
+# để có thêm trạng thái: bỏ `t_tra_kq IS NOT NULL` thì ca chưa trả kết quả lọt vào
+# và TAT của chúng không tính được, con số trung bình sẽ lệch hẳn con số trên card.
 #
-# Vì sao vẫn giữ chúng làm bộ lọc: bảng này chỉ chứa ca đã trả kết quả
-# (`t_tra_kq IS NOT NULL`), nên `ten_trang_thai` ở đây luôn là "Trả kết quả" cho
-# 100% dòng — lọc theo nó không loại được dòng nào. Thứ thật sự thay đổi giữa các
-# dòng là ca đó có vượt ngưỡng hay không.
-DG_QUA_CHUAN = "Quá chuẩn"
-DG_DAT_CHUAN = "Đạt chuẩn"
-# Nhóm chưa chốt ngưỡng là trạng thái RIÊNG, không gộp vào "Đạt chuẩn": không có
-# chuẩn thì không kết luận được là đạt.
+# Bộ lọc theo trạng thái CÓ tác dụng thật ở `/lab/pending-samples` (Đã lấy mẫu /
+# Đang thực hiện) — đó mới là drawer mà spec M03 gắn bộ lọc trạng thái vào.
 #
-# Từ 28/07/2026 cả 3 nhóm trong seed đều đã có ngưỡng (Vi sinh 2880′) nên nhánh
-# này KHÔNG còn dòng nào chạy vào với dữ liệu demo. GIỮ NGUYÊN, đừng dọn: ngưỡng
-# là cột `Int | None` bên hợp đồng ingest, bên gửi hoàn toàn có thể đẩy null cho
-# một nhóm mới. Bỏ nhánh này thì lúc đó `qua_chuan` sẽ so với None và mọi ca của
-# nhóm đó thành "quá chuẩn" — sai im lặng, không có lỗi nào báo.
-DG_CHUA_CO_CHUAN = "Chưa có chuẩn"
-
-# Thứ tự cố định để dropdown không nhảy lung tung giữa các ngày; nặng nhất lên đầu.
-DG_THU_TU = (DG_QUA_CHUAN, DG_DAT_CHUAN, DG_CHUA_CO_CHUAN)
+# ĐÃ BỎ bộ lọc "Đánh giá TAT" (Quá chuẩn / Đạt chuẩn / Chưa có chuẩn) cùng ngày
+# theo yêu cầu. Phần đánh giá vẫn còn ở chỗ khác của drawer: `qua_chuan` /
+# `chenh_lech` từng dòng và `so_ca_qua_chuan` ở phần tổng hợp.
 
 
 class TatDetailService:
@@ -66,7 +55,7 @@ class TatDetailService:
     def tat_detail(
         self,
         nhom: str | None = None,
-        danh_gia_tat: str | None = None,
+        trang_thai: str | None = None,
         ngay: str | None = None,
         page: int = 1,
         page_size: int = 20,
@@ -80,7 +69,7 @@ class TatDetailService:
         if rows is None:
             # Không đọc được kho — envelope rỗng, KHÔNG giả vờ "không có ca nào".
             return self._page([], page, page_size, ngay_xem or ngay_bao_cao,
-                              ngay_bao_cao, nhom, danh_gia_tat, [], [])
+                              ngay_bao_cao, nhom, trang_thai, [], [])
 
         rows = [self._row(r) for r in rows]
         # Ngày thực sự đang xem: repo đã tự dùng ngày báo cáo khi không truyền, nên
@@ -94,18 +83,17 @@ class TatDetailService:
             want = nhom.strip().lower()
             rows = [r for r in rows if r["ten_nhom_xn"].lower() == want]
 
-        # SAU khi lọc nhóm: drawer luôn mở kèm nhóm của card, nên danh mục đánh giá
-        # phải nói về đúng tập đang xem. Lấy trước khi lọc đánh giá thì người dùng
-        # mới đổi qua lại được giữa các lựa chọn.
-        danh_gia_options = [t for t in DG_THU_TU
-                            if any(r["danh_gia_tat"] == t for r in rows)]
+        # SAU khi lọc nhóm: drawer luôn mở kèm nhóm của card, nên danh mục trạng
+        # thái phải nói về đúng tập đang xem. Lấy trước khi lọc trạng thái thì
+        # người dùng mới đổi qua lại được giữa các lựa chọn.
+        trang_thai_options = sorted({r["ten_trang_thai"] for r in rows})
 
-        if danh_gia_tat:
-            want = danh_gia_tat.strip().lower()
-            rows = [r for r in rows if r["danh_gia_tat"].lower() == want]
+        if trang_thai:
+            want = trang_thai.strip().lower()
+            rows = [r for r in rows if r["ten_trang_thai"].lower() == want]
 
         return self._page(rows, page, page_size, ngay_hien, ngay_bao_cao,
-                          nhom, danh_gia_tat, nhom_options, danh_gia_options)
+                          nhom, trang_thai, nhom_options, trang_thai_options)
 
     @staticmethod
     def _row(r: dict) -> dict:
@@ -113,8 +101,6 @@ class TatDetailService:
         chuan = r.get("tat_tieu_chuan_phut")
         qua_chuan = None if chuan is None else tat > chuan
         return {
-            "danh_gia_tat": (DG_CHUA_CO_CHUAN if qua_chuan is None
-                             else DG_QUA_CHUAN if qua_chuan else DG_DAT_CHUAN),
             # Trạng thái XN THẬT theo `dim_trang_thai_cls`. NULL nghĩa là mã trạng
             # thái của dòng không tra được trong danh mục — nói thẳng ra chứ đừng
             # đoán "Trả kết quả", vì dòng như vậy CHÍNH LÀ dấu hiệu danh mục thiếu.
@@ -138,7 +124,7 @@ class TatDetailService:
 
     @classmethod
     def _page(cls, rows, page, page_size, ngay, ngay_bao_cao,
-              nhom, danh_gia_tat, nhom_options, danh_gia_options) -> dict:
+              nhom, trang_thai, nhom_options, trang_thai_options) -> dict:
         total = len(rows)
         start = (page - 1) * page_size
         return {
@@ -156,11 +142,11 @@ class TatDetailService:
                  if r["tat_tieu_chuan_phut"] is not None), None),
             "so_ca_qua_chuan": sum(1 for r in rows if r["qua_chuan"]),
             "nhom": nhom,
-            "danh_gia_tat": danh_gia_tat,
+            "trang_thai": trang_thai,
             "ngay": ngay,
             "ngay_bao_cao": ngay_bao_cao,
             "nhom_options": nhom_options,
-            "danh_gia_tat_options": danh_gia_options,
+            "trang_thai_options": trang_thai_options,
         }
 
     @staticmethod
