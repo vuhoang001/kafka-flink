@@ -29,14 +29,22 @@ from .repository import TatDetailRepository
 NGAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 PLACEHOLDER = "—"
+TRANG_THAI_KHONG_RO = "Không rõ trạng thái"
 
-# TRẠNG THÁI Ở ĐÂY LÀ TAT SO VỚI NGƯỠNG, KHÔNG PHẢI `ma_trang_thai_cls` CỦA HIS.
-# Bảng này chỉ chứa ca đã trả kết quả (`t_tra_kq IS NOT NULL`), nên trạng thái quy
-# trình của HIS chỉ còn đúng một giá trị "Trả kết quả" — một dropdown một lựa chọn
-# không lọc được gì. Thứ thật sự thay đổi giữa các dòng, và cũng là lý do người ta
-# mở drawer này, là ca đó có vượt ngưỡng của nhóm hay không.
-TT_QUA_CHUAN = "Quá chuẩn"
-TT_DAT_CHUAN = "Đạt chuẩn"
+# ĐÂY KHÔNG PHẢI "TRẠNG THÁI". Trạng thái XN là `dim_trang_thai_cls` (Đã chỉ định /
+# Đã lấy mẫu / Chưa thực hiện / Đang thực hiện / Trả kết quả) và nó được trả riêng
+# ở field `ten_trang_thai`. Ba giá trị dưới đây là ĐÁNH GIÁ TAT so với ngưỡng nhóm
+# — một khái niệm khác hẳn, do ta tính chứ không có trong danh mục nào.
+#
+# Trước 28/07/2026 chúng bị đặt tên là `trang_thai` và hiện dưới cột "Trạng thái",
+# tức là mạo danh danh mục của HIS. Đổi tên thành `danh_gia_tat` cho hết nhập nhằng.
+#
+# Vì sao vẫn giữ chúng làm bộ lọc: bảng này chỉ chứa ca đã trả kết quả
+# (`t_tra_kq IS NOT NULL`), nên `ten_trang_thai` ở đây luôn là "Trả kết quả" cho
+# 100% dòng — lọc theo nó không loại được dòng nào. Thứ thật sự thay đổi giữa các
+# dòng là ca đó có vượt ngưỡng hay không.
+DG_QUA_CHUAN = "Quá chuẩn"
+DG_DAT_CHUAN = "Đạt chuẩn"
 # Nhóm chưa chốt ngưỡng là trạng thái RIÊNG, không gộp vào "Đạt chuẩn": không có
 # chuẩn thì không kết luận được là đạt.
 #
@@ -45,10 +53,10 @@ TT_DAT_CHUAN = "Đạt chuẩn"
 # là cột `Int | None` bên hợp đồng ingest, bên gửi hoàn toàn có thể đẩy null cho
 # một nhóm mới. Bỏ nhánh này thì lúc đó `qua_chuan` sẽ so với None và mọi ca của
 # nhóm đó thành "quá chuẩn" — sai im lặng, không có lỗi nào báo.
-TT_CHUA_CO_CHUAN = "Chưa có chuẩn"
+DG_CHUA_CO_CHUAN = "Chưa có chuẩn"
 
 # Thứ tự cố định để dropdown không nhảy lung tung giữa các ngày; nặng nhất lên đầu.
-TT_THU_TU = (TT_QUA_CHUAN, TT_DAT_CHUAN, TT_CHUA_CO_CHUAN)
+DG_THU_TU = (DG_QUA_CHUAN, DG_DAT_CHUAN, DG_CHUA_CO_CHUAN)
 
 
 class TatDetailService:
@@ -58,7 +66,7 @@ class TatDetailService:
     def tat_detail(
         self,
         nhom: str | None = None,
-        trang_thai: str | None = None,
+        danh_gia_tat: str | None = None,
         ngay: str | None = None,
         page: int = 1,
         page_size: int = 20,
@@ -72,7 +80,7 @@ class TatDetailService:
         if rows is None:
             # Không đọc được kho — envelope rỗng, KHÔNG giả vờ "không có ca nào".
             return self._page([], page, page_size, ngay_xem or ngay_bao_cao,
-                              ngay_bao_cao, nhom, trang_thai, [], [])
+                              ngay_bao_cao, nhom, danh_gia_tat, [], [])
 
         rows = [self._row(r) for r in rows]
         # Ngày thực sự đang xem: repo đã tự dùng ngày báo cáo khi không truyền, nên
@@ -86,18 +94,18 @@ class TatDetailService:
             want = nhom.strip().lower()
             rows = [r for r in rows if r["ten_nhom_xn"].lower() == want]
 
-        # SAU khi lọc nhóm: drawer luôn mở kèm nhóm của card, nên danh mục trạng
-        # thái phải nói về đúng tập đang xem. Lấy trước khi lọc trạng thái thì
-        # người dùng mới đổi qua lại được giữa các lựa chọn.
-        trang_thai_options = [t for t in TT_THU_TU
-                              if any(r["trang_thai"] == t for r in rows)]
+        # SAU khi lọc nhóm: drawer luôn mở kèm nhóm của card, nên danh mục đánh giá
+        # phải nói về đúng tập đang xem. Lấy trước khi lọc đánh giá thì người dùng
+        # mới đổi qua lại được giữa các lựa chọn.
+        danh_gia_options = [t for t in DG_THU_TU
+                            if any(r["danh_gia_tat"] == t for r in rows)]
 
-        if trang_thai:
-            want = trang_thai.strip().lower()
-            rows = [r for r in rows if r["trang_thai"].lower() == want]
+        if danh_gia_tat:
+            want = danh_gia_tat.strip().lower()
+            rows = [r for r in rows if r["danh_gia_tat"].lower() == want]
 
         return self._page(rows, page, page_size, ngay_hien, ngay_bao_cao,
-                          nhom, trang_thai, nhom_options, trang_thai_options)
+                          nhom, danh_gia_tat, nhom_options, danh_gia_options)
 
     @staticmethod
     def _row(r: dict) -> dict:
@@ -105,8 +113,12 @@ class TatDetailService:
         chuan = r.get("tat_tieu_chuan_phut")
         qua_chuan = None if chuan is None else tat > chuan
         return {
-            "trang_thai": (TT_CHUA_CO_CHUAN if qua_chuan is None
-                           else TT_QUA_CHUAN if qua_chuan else TT_DAT_CHUAN),
+            "danh_gia_tat": (DG_CHUA_CO_CHUAN if qua_chuan is None
+                             else DG_QUA_CHUAN if qua_chuan else DG_DAT_CHUAN),
+            # Trạng thái XN THẬT theo `dim_trang_thai_cls`. NULL nghĩa là mã trạng
+            # thái của dòng không tra được trong danh mục — nói thẳng ra chứ đừng
+            # đoán "Trả kết quả", vì dòng như vậy CHÍNH LÀ dấu hiệu danh mục thiếu.
+            "ten_trang_thai": r.get("ten_trang_thai") or TRANG_THAI_KHONG_RO,
             "id": r["id"],
             "ma_benh_nhan": r["ma_benh_nhan"],
             "ten_benh_nhan": r["ten_benh_nhan"] or r["ma_benh_nhan"],
@@ -126,7 +138,7 @@ class TatDetailService:
 
     @classmethod
     def _page(cls, rows, page, page_size, ngay, ngay_bao_cao,
-              nhom, trang_thai, nhom_options, trang_thai_options) -> dict:
+              nhom, danh_gia_tat, nhom_options, danh_gia_options) -> dict:
         total = len(rows)
         start = (page - 1) * page_size
         return {
@@ -144,11 +156,11 @@ class TatDetailService:
                  if r["tat_tieu_chuan_phut"] is not None), None),
             "so_ca_qua_chuan": sum(1 for r in rows if r["qua_chuan"]),
             "nhom": nhom,
-            "trang_thai": trang_thai,
+            "danh_gia_tat": danh_gia_tat,
             "ngay": ngay,
             "ngay_bao_cao": ngay_bao_cao,
             "nhom_options": nhom_options,
-            "trang_thai_options": trang_thai_options,
+            "danh_gia_tat_options": danh_gia_options,
         }
 
     @staticmethod

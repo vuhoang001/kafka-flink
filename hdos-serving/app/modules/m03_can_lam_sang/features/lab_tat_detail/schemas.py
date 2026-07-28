@@ -25,11 +25,15 @@ class TatCase(ApiModel):
     tat_tieu_chuan_phut: int | None = None
     chenh_lech: int | None = None
     qua_chuan: bool | None = None
-    # Nhãn đọc được của `qua_chuan`, để FE hiện cột + lọc mà không phải tự đặt tên
-    # cho ba trạng thái ở phía nó. KHÔNG phải `ma_trang_thai_cls` của HIS: mọi dòng
-    # ở đây đều đã trả kết quả (`t_tra_kq IS NOT NULL`) nên cột đó chỉ có đúng một
-    # giá trị "Trả kết quả" — lọc theo nó không loại được dòng nào.
-    trang_thai: str
+    # TRẠNG THÁI XN THẬT, lấy từ `dim_trang_thai_cls` (Đã chỉ định / Đã lấy mẫu /
+    # Chưa thực hiện / Đang thực hiện / Trả kết quả, lọc `loai = 'XN'`). Trong bảng
+    # này nó luôn là "Trả kết quả" vì tập ca đã bị giới hạn ở `t_tra_kq IS NOT NULL`
+    # — hiện ra để đọc, KHÔNG làm bộ lọc (một lựa chọn thì lọc gì).
+    ten_trang_thai: str
+    # ĐÁNH GIÁ TAT so với ngưỡng nhóm: Quá chuẩn / Đạt chuẩn / Chưa có chuẩn. Do ta
+    # TÍNH ra, không có trong danh mục nào — nên KHÔNG được gọi là "trạng thái".
+    # Trước 28/07/2026 field này tên `trang_thai` và mạo danh danh mục của HIS.
+    danh_gia_tat: str
     ngay_tra_kq: str | None = None
     t_lay_mau: str | None = None
     t_tra_kq: str | None = None
@@ -54,11 +58,11 @@ class TatDetailPage(ApiModel):
     so_ca_qua_chuan: int = 0
 
     nhom: str | None = None          # nhóm XN đang lọc
-    trang_thai: str | None = None    # trạng thái TAT đang lọc
+    danh_gia_tat: str | None = None  # đánh giá TAT đang lọc
     ngay: str | None = None          # ngày trả kết quả đang xem
     ngay_bao_cao: str | None = None
     nhom_options: list[str] = []
-    # Chỉ gồm trạng thái CÓ THẬT trong tập đang xem (sau khi lọc nhóm của card),
-    # nên mọi lựa chọn hiện ra đều chắc chắn còn dòng — cùng quy ước với
+    # Chỉ gồm giá trị CÓ THẬT trong tập đang xem (sau khi lọc nhóm của card), nên
+    # mọi lựa chọn hiện ra đều chắc chắn còn dòng — cùng quy ước với
     # `/lab/pending-samples`.
-    trang_thai_options: list[str] = []
+    danh_gia_tat_options: list[str] = []
