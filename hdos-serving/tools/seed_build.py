@@ -96,8 +96,23 @@ def ten_nguoi(rng, nam: bool) -> str:
 
 
 # ── Danh mục CLS (kế thừa từ spec M03) ────────────────────────────────────────
+# TAT tiêu chuẩn theo NHÓM, đơn vị PHÚT. Cả 3 số đều là GIÁ TRỊ TẠM, chưa phải
+# chuẩn đã chốt: spec M03 đánh dấu phần ngưỡng là "No", còn chờ tra quy định Bộ Y
+# tế theo hạng bệnh viện (xem `lab_kpis/service.py`).
+#
+# Vi sinh trước đây để None và màn hình hiện "Chưa có chuẩn"; đổi thành 2880 phút
+# (48 giờ) ngày 28/07/2026 theo yêu cầu. Chọn 48h vì nhóm này là nuôi cấy — thời
+# gian ủ tính bằng NGÀY chứ không phải phút như 2 nhóm kia, nên không mượn được
+# ngưỡng 45–60 của họ; ca `Cấy nước tiểu` trong seed mất 39,7 giờ.
+#
+# ⚠️ Một số cho cả nhóm vẫn là CẤP SAI đối với Vi sinh: `XN_CUL` (Cấy máu) và
+# `XN_URI` (Cấy nước tiểu) khác protocol ủ nên đúng ra phải có ngưỡng riêng từng
+# dịch vụ — đúng cách CĐHA đang làm ở `dim_dich_vu_cdha` (CT sọ não 60′, CT ngực
+# 90′, X-quang 30′). Điền 2880 vào đây chỉ gỡ được cái NULL, KHÔNG gỡ được chuyện
+# mô hình hoá sai cấp. Muốn đúng thì thêm cột ngưỡng vào `dim_xet_nghiem` và lấy
+# ngưỡng nhóm làm fallback — việc đó phải sửa hợp đồng ingest nên cần báo trước.
 NHOM_XN = [("NHOM_HH", "Huyết học", 60), ("NHOM_SH", "Sinh hóa", 45),
-           ("NHOM_VS", "Vi sinh", None)]
+           ("NHOM_VS", "Vi sinh", 2880)]
 XET_NGHIEM = [
     ("XN_CBC", "Tổng phân tích tế bào máu", "NHOM_HH", "10^9/L", 4.0, 10.0),
     ("XN_HGB", "Huyết sắc tố", "NHOM_HH", "g/L", 120.0, 160.0),

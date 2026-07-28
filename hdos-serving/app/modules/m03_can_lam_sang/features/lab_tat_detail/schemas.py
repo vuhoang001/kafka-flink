@@ -15,12 +15,21 @@ class TatCase(ApiModel):
     ten_xn: str
     ten_nhom_xn: str
     tat_phut: int
-    # Ngưỡng của nhóm (dim_nhom_xn). NULL = nhóm chưa được chốt ngưỡng — Vi sinh
-    # đang như vậy. Khi NULL thì `chenh_lech`/`qua_chuan` cũng NULL: không có chuẩn
-    # thì không có "đạt hay không đạt", đừng lấy 0 làm chuẩn.
+    # Ngưỡng của nhóm (dim_nhom_xn). NULL = nhóm chưa được chốt ngưỡng. Khi NULL
+    # thì `chenh_lech`/`qua_chuan` cũng NULL: không có chuẩn thì không có "đạt hay
+    # không đạt", đừng lấy 0 làm chuẩn.
+    #
+    # Từ 28/07/2026 cả 3 nhóm trong seed đều có ngưỡng, nhưng cột vẫn để nullable:
+    # hợp đồng ingest khai `Int | None` nên nhóm mới bên gửi đẩy sang vẫn có thể
+    # trống.
     tat_tieu_chuan_phut: int | None = None
     chenh_lech: int | None = None
     qua_chuan: bool | None = None
+    # TRẠNG THÁI XN THẬT, lấy từ `dim_trang_thai_cls` (Đã chỉ định / Đã lấy mẫu /
+    # Chưa thực hiện / Đang thực hiện / Trả kết quả, lọc `loai = 'XN'`). Trong bảng
+    # này nó luôn là "Trả kết quả" vì tập ca đã bị giới hạn ở `t_tra_kq IS NOT NULL`
+    # — hiện ra để đọc, KHÔNG làm bộ lọc (một lựa chọn thì lọc gì).
+    ten_trang_thai: str
     ngay_tra_kq: str | None = None
     t_lay_mau: str | None = None
     t_tra_kq: str | None = None
@@ -45,6 +54,12 @@ class TatDetailPage(ApiModel):
     so_ca_qua_chuan: int = 0
 
     nhom: str | None = None          # nhóm XN đang lọc
+    trang_thai: str | None = None    # trạng thái XN đang lọc
     ngay: str | None = None          # ngày trả kết quả đang xem
     ngay_bao_cao: str | None = None
     nhom_options: list[str] = []
+    # Chỉ gồm trạng thái CÓ THẬT trong tập đang xem (sau khi lọc nhóm của card), nên
+    # mọi lựa chọn hiện ra đều chắc chắn còn dòng — cùng quy ước với
+    # `/lab/pending-samples`. Ở drawer này thực tế luôn chỉ có 1 phần tử
+    # "Trả kết quả"; xem giải thích ở đầu `service.py`.
+    trang_thai_options: list[str] = []
