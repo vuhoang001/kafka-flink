@@ -1,8 +1,14 @@
-"""Business logic /lab/kpis — 3 card theo spec M03.
+"""Business logic /lab/kpis — 4 card theo spec M03.
 
     [0] Mẫu đang xử lý     (tổng, trend tách HH/SH/VS)
     [1] TAT Huyết học TB   (phút, tại ngày báo cáo)
     [2] TAT Sinh hóa TB    (phút, tại ngày báo cáo)
+    [3] TAT Vi sinh TB     (phút, tại ngày báo cáo)
+
+Card Vi sinh THÊM 28/07/2026. Trước đó chỉ có HH/SH trong khi card "Mẫu đang xử lý"
+vẫn tách trend cả 3 nhóm (`NHOM_HIEN_TREND`) — Vi sinh có mẫu chạy, có ca trả kết
+quả, nhưng TAT của nó không ở đâu trên màn hình. `tat_theo_nhom_xn()` vốn đã
+GROUP BY toàn bộ nhóm nên không tốn thêm query nào.
 
 ĐÃ BỎ card thứ 4 "Critical Values đợi ack" của bản mock: spec đánh dấu No — không
 theo dõi được vì HIS không lưu mốc bác sĩ xác nhận (acknowledge), nên con số đó
@@ -54,14 +60,20 @@ class LabKpisService:
         return {**card, "value": tong, "trend": chi_tiet or "chưa có mẫu nào đang xử lý"}
 
     def _cards_tat(self) -> list[dict]:
-        """2 card TAT, lấy từ CÙNG câu query với biểu đồ /lab/tat để không lệch nhau."""
+        """3 card TAT, lấy từ CÙNG câu query với biểu đồ /lab/tat để không lệch nhau.
+
+        Vi sinh CHƯA có `dim_nhom_xn.tat_tieu_chuan_phut`, nên card của nó hiện TAT
+        thực tế mà không có ngưỡng để so — đúng như 2 card kia, vốn cũng đã bỏ phần
+        tô cảnh báo vì spec chưa chốt ngưỡng. Drawer drill-down nói rõ chuyện thiếu
+        ngưỡng này, ở đây không cần lặp lại.
+        """
         rows = self.repo.tat_theo_nhom_xn()
         ngay = self.repo.ngay_bao_cao("fact_ket_qua_xn")
         moc = f"ngày {dmy(ngay)}" if ngay else None
 
         theo_nhom = {r["nhom"]: r for r in rows} if rows else {}
         cards = []
-        for ten in (NHOM_HUYET_HOC, NHOM_SINH_HOA):
+        for ten in (NHOM_HUYET_HOC, NHOM_SINH_HOA, NHOM_VI_SINH):
             card = {"label": f"TAT {ten} TB", "value": 0, "unit": "phút", "status": "info"}
             if rows is None:
                 cards.append({**card, "trend": CHUA_DOC_DUOC})

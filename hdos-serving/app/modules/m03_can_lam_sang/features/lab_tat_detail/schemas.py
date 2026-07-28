@@ -21,6 +21,11 @@ class TatCase(ApiModel):
     tat_tieu_chuan_phut: int | None = None
     chenh_lech: int | None = None
     qua_chuan: bool | None = None
+    # Nhãn đọc được của `qua_chuan`, để FE hiện cột + lọc mà không phải tự đặt tên
+    # cho ba trạng thái ở phía nó. KHÔNG phải `ma_trang_thai_cls` của HIS: mọi dòng
+    # ở đây đều đã trả kết quả (`t_tra_kq IS NOT NULL`) nên cột đó chỉ có đúng một
+    # giá trị "Trả kết quả" — lọc theo nó không loại được dòng nào.
+    trang_thai: str
     ngay_tra_kq: str | None = None
     t_lay_mau: str | None = None
     t_tra_kq: str | None = None
@@ -45,6 +50,11 @@ class TatDetailPage(ApiModel):
     so_ca_qua_chuan: int = 0
 
     nhom: str | None = None          # nhóm XN đang lọc
+    trang_thai: str | None = None    # trạng thái TAT đang lọc
     ngay: str | None = None          # ngày trả kết quả đang xem
     ngay_bao_cao: str | None = None
     nhom_options: list[str] = []
+    # Chỉ gồm trạng thái CÓ THẬT trong tập đang xem (sau khi lọc nhóm của card),
+    # nên mọi lựa chọn hiện ra đều chắc chắn còn dòng — cùng quy ước với
+    # `/lab/pending-samples`.
+    trang_thai_options: list[str] = []
