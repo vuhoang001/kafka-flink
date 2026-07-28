@@ -71,6 +71,58 @@ POST /api/v1/ingest/<table>
 31 bảng, mỗi bảng một lần gọi, đọc từng dòng trong file JSONL tương ứng. Sau khi đẩy xong,
 DAG `hdos_dm` (`@continuous`) sẽ tự nạp vào bronze → silver → `_latest` ở lần chạy kế tiếp.
 
+### Quy trình đầy đủ (28/07/2026)
+
+Hai script trong `hdos-serving/tools/`, cố ý TÁCH RỜI — xoá là việc dùng lại được cho
+mọi nguồn, còn nạp thì gắn với định dạng của từng bộ sinh:
+
+```bash
+# 1. sinh + tự kiểm 27 bất biến
+cd dan_work
+python3 seed_connected_50.py --out seed_out_connected
+python3 check_connected_50.py seed_out_connected
+
+# 2. XOÁ — silver (Trino) + NDJSON mock trong raw zone (MinIO .66)
+docker exec hdos-serving python tools/data_wipe.py --dry-run   # xem trước
+docker exec hdos-serving python tools/data_wipe.py
+
+# 3. NẠP
+docker cp dan_work/seed_out_connected hdos-serving:/tmp/danwork_out
+docker exec -e INGEST_API_KEY=... hdos-serving \
+    python tools/danwork_load.py --in /tmp/danwork_out --base-url http://localhost:8000
+```
+
+`data_wipe.py` chỉ đụng prefix `hdos-raw-seed/`; `hdos-raw/` (dữ liệu thật bên thứ ba
+bắn sang) không công cụ nào của ta được xoá. Bộ sinh khai `_source = "seed_connected_50"`,
+tên này phải có trong `storage.SEED_SOURCES` thì lô mới vào đúng prefix mock —
+`danwork_load.py` kiểm lúc khởi động và từ chối chạy nếu lệch.
+
+**HAI BẢNG BỘ SINH CHƯA LÀM** — `dim_vat_tu` và `dim_trang_thai_phong_mo`. Sau khi wipe
+chúng rỗng, và vì M04 LEFT JOIN vào chúng nên bảng vật tư vẫn có dòng nhưng cột tên
+trống. Tạm nạp từ CSV cũ:
+
+```bash
+docker exec -e INGEST_API_KEY=... hdos-serving python tools/seed_reset.py \
+    --skip-wipe --no-shift --only dim_vat_tu --only dim_trang_thai_phong_mo \
+    --base-url http://localhost:8000
+```
+
+Khoá của hai bảng này khớp đúng thứ fact của bộ sinh tham chiếu (VT001/2/3/9, DVT01–03),
+nhưng nên đưa hẳn vào `seed_connected_50.py` để bỏ nốt phụ thuộc CSV.
+
+### Cảnh báo: không có bước tịnh tiến thời gian
+
+`DAY = date(2026, 7, 28)` là hằng số cứng và giờ trong ngày cũng cố định. Bộ CSV cũ có
+bước dịch mốc neo về "lúc chạy" (`seed_reset.py`), bộ này thì không. Hai hệ quả:
+
+* **Trong ngày** — các KPI đo bằng `localtimestamp − mốc` cứ tăng dần. "Chờ khám TB" của
+  M01 ghi 34 phút ở mục 5 chỉ đúng tại thời điểm sinh; nạp lúc 09:40 thì đo ra 109 phút.
+  Truy vấn KHÔNG sai — kiểm lại từ chính JSONL cho ra đúng con số API trả về.
+* **Sang ngày hôm sau** — M01 lọc `date(time_dang_ky_kham) = current_date` nên toàn bộ
+  KPI về 0. M03/M04 thì vẫn chạy vì chúng neo theo ngày mới nhất có dữ liệu.
+
+Nghĩa là phải sinh + nạp lại mỗi ngày, hoặc thêm bước tịnh tiến vào bộ sinh.
+
 **Lưu ý về ngày:** repository của m03 và m04 neo theo **NGÀY MỚI NHẤT CÓ DỮ LIỆU**, không phải
 `current_date` (đúng như comment trong `m03/common/repository.py`). Vì vậy toàn bộ hoạt động
 trong ngày phải nằm trên **một ngày duy nhất** — nếu trộn nhiều ngày thì màn hình chỉ hiển thị
