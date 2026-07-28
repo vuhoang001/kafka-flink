@@ -15,9 +15,13 @@ class TatCase(ApiModel):
     ten_xn: str
     ten_nhom_xn: str
     tat_phut: int
-    # Ngưỡng của nhóm (dim_nhom_xn). NULL = nhóm chưa được chốt ngưỡng — Vi sinh
-    # đang như vậy. Khi NULL thì `chenh_lech`/`qua_chuan` cũng NULL: không có chuẩn
-    # thì không có "đạt hay không đạt", đừng lấy 0 làm chuẩn.
+    # Ngưỡng của nhóm (dim_nhom_xn). NULL = nhóm chưa được chốt ngưỡng. Khi NULL
+    # thì `chenh_lech`/`qua_chuan` cũng NULL: không có chuẩn thì không có "đạt hay
+    # không đạt", đừng lấy 0 làm chuẩn.
+    #
+    # Từ 28/07/2026 cả 3 nhóm trong seed đều có ngưỡng, nhưng cột vẫn để nullable:
+    # hợp đồng ingest khai `Int | None` nên nhóm mới bên gửi đẩy sang vẫn có thể
+    # trống.
     tat_tieu_chuan_phut: int | None = None
     chenh_lech: int | None = None
     qua_chuan: bool | None = None

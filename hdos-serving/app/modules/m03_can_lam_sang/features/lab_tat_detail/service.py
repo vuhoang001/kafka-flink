@@ -37,8 +37,14 @@ PLACEHOLDER = "—"
 # mở drawer này, là ca đó có vượt ngưỡng của nhóm hay không.
 TT_QUA_CHUAN = "Quá chuẩn"
 TT_DAT_CHUAN = "Đạt chuẩn"
-# Nhóm chưa chốt ngưỡng (Vi sinh đang vậy) là trạng thái RIÊNG, không gộp vào "Đạt
-# chuẩn": không có chuẩn thì không kết luận được là đạt.
+# Nhóm chưa chốt ngưỡng là trạng thái RIÊNG, không gộp vào "Đạt chuẩn": không có
+# chuẩn thì không kết luận được là đạt.
+#
+# Từ 28/07/2026 cả 3 nhóm trong seed đều đã có ngưỡng (Vi sinh 2880′) nên nhánh
+# này KHÔNG còn dòng nào chạy vào với dữ liệu demo. GIỮ NGUYÊN, đừng dọn: ngưỡng
+# là cột `Int | None` bên hợp đồng ingest, bên gửi hoàn toàn có thể đẩy null cho
+# một nhóm mới. Bỏ nhánh này thì lúc đó `qua_chuan` sẽ so với None và mọi ca của
+# nhóm đó thành "quá chuẩn" — sai im lặng, không có lỗi nào báo.
 TT_CHUA_CO_CHUAN = "Chưa có chuẩn"
 
 # Thứ tự cố định để dropdown không nhảy lung tung giữa các ngày; nặng nhất lên đầu.
@@ -109,8 +115,8 @@ class TatDetailService:
             "ten_nhom_xn": r["ten_nhom_xn"],
             "tat_phut": tat,
             "tat_tieu_chuan_phut": chuan,
-            # Nhóm chưa chốt ngưỡng (Vi sinh đang vậy) thì KHÔNG có "đạt/không đạt".
-            # Để None chứ đừng lấy 0 làm chuẩn — mọi ca sẽ thành "quá chuẩn".
+            # Nhóm chưa chốt ngưỡng thì KHÔNG có "đạt/không đạt". Để None chứ đừng
+            # lấy 0 làm chuẩn — mọi ca sẽ thành "quá chuẩn".
             "chenh_lech": None if chuan is None else tat - chuan,
             "qua_chuan": qua_chuan,
             "ngay_tra_kq": r.get("ngay_tra_kq"),
