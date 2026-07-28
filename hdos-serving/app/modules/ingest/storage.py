@@ -58,7 +58,13 @@ RAW_SEED_PREFIX = os.environ.get("HDOS_RAW_SEED_PREFIX", "hdos-raw-seed")
 # nó xoá sạch prefix seed. Đó là lựa chọn có chủ ý — simulator vốn là dữ liệu sinh
 # ra được lại bất cứ lúc nào, còn cái giá của việc để nó lẫn vào vùng không dọn
 # được thì vừa phải trả bằng một sự cố mất ~10.500 dòng/chu kỳ.
-SEED_SOURCES = frozenset({"seed_reset", "seed_build", "simulator", "excel-seed"})
+# `seed_connected_50` THÊM 28/07/2026 — bộ sinh mới ở `dan_work/`, nạp bằng
+# `tools/danwork_load.py`. Chính bộ sinh khai `_source` bằng tên này (hằng `SOURCE`
+# trong `dan_work/seed_connected_50.py`); đổi tên ở một trong hai chỗ mà quên chỗ
+# kia thì lô rơi vào `hdos-raw/` và `data_wipe.py` không dọn được nữa —
+# `danwork_load.py` kiểm tra ngay lúc khởi động và từ chối chạy nếu lệch.
+SEED_SOURCES = frozenset({"seed_reset", "seed_build", "simulator", "excel-seed",
+                          "seed_connected_50"})
 
 
 def prefix_for(source: str | None) -> str:
