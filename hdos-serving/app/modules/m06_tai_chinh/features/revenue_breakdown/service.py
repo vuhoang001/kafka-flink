@@ -12,7 +12,7 @@ cả bốn đối tượng chi tiết.
 
 import calendar
 
-from ...common.tien import nhan_tien
+from app.shared.tien import nhan_tien
 from .repository import RevenueBreakdownRepository
 
 CHUA_DOC_DUOC = "chưa đọc được kho dữ liệu"

@@ -15,8 +15,7 @@ phải tự tra quy trình, và mỗi người tra ra một cách xử lý khác
 """
 
 from app.shared import gold
-
-from ...common.tien import nhan_tien
+from app.shared.tien import nhan_tien
 from .repository import BillingAlertsRepository
 
 TRANG_MAC_DINH, TRANG_TRAN = 20, 100

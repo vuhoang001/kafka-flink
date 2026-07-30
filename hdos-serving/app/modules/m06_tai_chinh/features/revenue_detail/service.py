@@ -14,9 +14,9 @@ hoàn ứng / miễn giảm thì tắt cờ đó — lúc ấy tổng sẽ KHÁC
 import calendar
 
 from app.shared import gold
+from app.shared.tien import nhan_tien
 
 from ...common.repository import LOAI_PHIEU
-from ...common.tien import nhan_tien
 from .repository import RevenueDetailRepository
 
 TRANG_MAC_DINH, TRANG_TRAN = 20, 200

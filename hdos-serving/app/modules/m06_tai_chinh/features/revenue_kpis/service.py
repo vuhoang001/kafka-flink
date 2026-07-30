@@ -21,7 +21,7 @@ vẫn đúng như spec định nghĩa.
 """
 
 from ...common.repository import MUC_TIEU_DENIAL
-from ...common.tien import nhan_tien, tien
+from app.shared.tien import nhan_tien, tien
 from ..kpi_detail.repository import (
     CARD_DOI_SOAT,
     CARD_DT_NGAY,

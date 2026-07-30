@@ -41,7 +41,7 @@ Trả mảng, shape đồng nhất, render thẳng thành tile:
 ```json
 [
   {"label":"Lượt khám hôm nay","value":3,"trend":"▼ 99% so hôm trước · ngày 11/06","status":"info"},
-  {"label":"Doanh thu","value":0.0,"unit":"tỷ","trend":"ngày 12/06","status":"warning"},
+  {"label":"Doanh thu","value":66.02,"unit":"tỷ","trend":"kỳ dữ liệu 17/01–12/06","status":"info"},
   {"label":"BN nội trú","value":546,"trend":"13 khoa nội trú · census 03/06","status":"info"},
   {"label":"BOR toàn viện","value":71,"unit":"%","trend":"cao nhất Khoa Nội nhi tổng hợp 100%","status":"warning"},
   {"label":"Cảnh báo active","value":7,"trend":"2 L3 cần xử lý","status":"critical"},
@@ -63,6 +63,13 @@ Trả mảng, shape đồng nhất, render thẳng thành tile:
 `status` ∈ `info | success | warning | critical` → map sang màu.
 `unit` có thể **không tồn tại** → phải xử lý `undefined`.
 Số card **có thể là 6** nếu warehouse chưa dựng bảng CDC → đừng hardcode 7.
+
+⚠️ **`unit` của card Doanh thu KHÔNG cố định là "tỷ" nữa (30/07/2026)** — nó là
+`"đ"` / `"triệu"` / `"tỷ"` tuỳ độ lớn. Lý do: khi tile đọc doanh thu MỘT NGÀY từ
+luồng ingest (bệnh viện 50 giường, cỡ mươi triệu), ép về tỷ cho ra `0.01` và
+người xem đọc thành "hệ thống không chạy". Cùng quy tắc với card của M06, nên hai
+màn không còn hiện cùng một số theo hai kiểu. **Đọc `unit` từ payload, đừng ghim
+chữ "tỷ" ở FE.**
 
 ### `GET /bed-occupancy` → 13 khoa · **CÓ FILTER**
 
@@ -234,6 +241,11 @@ Tám endpoint mới, **8/8 là số THẬT**:
    Bệnh viện trong bộ dữ liệu có 50 giường, doanh thu ngày cỡ mươi triệu; ép về
    "tỷ" thì mọi card hiện `0.01`. **Đừng hard-code đơn vị**, đọc từ `unit`. Card có
    thêm `so_tien` là số VNĐ thô nếu FE muốn tự định dạng.
+
+   ⚠️ **Tile "Doanh thu" của Executive Dashboard cũng đổi theo (30/07/2026)** —
+   trước đây nó luôn `unit: "tỷ"` nên FE có thể đã ghim cứng chữ "tỷ" ở đó. Giờ
+   nó dùng chung quy tắc này: đọc `unit` từ payload. Cùng một con số 14.316.200đ
+   thì cả hai màn đều hiện "14,3 triệu", không còn màn này 14,3 màn kia 0,01.
 2. **Mỗi card mang MỐC RIÊNG trong `trend`, không có nhãn chung cho cả trang.** Thu
    ngân chạy realtime, RPA quét theo mẻ, BHXH trả lời theo tuần — ba mốc không bao
    giờ trùng. Gộp thành một dòng "hôm nay" ở đầu trang là hứa một điều không đúng.

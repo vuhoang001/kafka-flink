@@ -22,14 +22,12 @@ hoạch), nên không có chuyện số mock đi qua mà không ai biết.
 """
 
 from app.shared import gold
+from app.shared.tien import TY, tien
 from app.shared.trino_client import dmy
 
 from ... import data
 from ...common.status import bor_status, growth_status, plan_status
 from .repository import KpisRepository
-
-# 1 tỷ VND — card doanh thu hiển thị theo tỷ (spec: "Doanh thu của bệnh viện").
-TY = 1e9
 
 
 class KpisService:
@@ -75,13 +73,24 @@ class KpisService:
         if dt is None:
             return
 
-        ty = dt["doanh_thu"] / TY
+        # ĐƠN VỊ THÍCH ỨNG, KHÔNG ÉP VỀ "TỶ" — sửa 30/07/2026.
+        #
+        # Bản cũ luôn làm `round(doanh_thu / 1e9, 2)` với đơn vị "tỷ". Với nguồn
+        # gold (cộng dồn cả kỳ, 66 tỷ) thì đúng, nhưng với nguồn SILVER — doanh
+        # thu MỘT NGÀY của một bệnh viện 50 giường, cỡ mươi triệu — nó cho ra
+        # `0.01 tỷ`, và người xem đọc thành "hệ thống không chạy". Đúng cái bẫy
+        # đã thấy ở màn M06 cũ: 50.861đ hiện thành `0.0 tỷ`.
+        #
+        # `tien()` chọn đ / triệu / tỷ theo độ lớn nên số LUÔN hiện ra. Dùng chung
+        # helper với M06 (`app/shared/tien.py`) để hai màn không hiện cùng một số
+        # theo hai kiểu.
+        gia_tri, don_vi = tien(dt["doanh_thu"])
 
         if dt["nguon"] != "silver":
             # Cộng dồn cả kỳ: nói thẳng kỳ nào, không gán tone theo kế hoạch.
             ky = (f"kỳ dữ liệu {dmy(dt['tu'])}–{dmy(dt['den'])}"
                   if dt.get("tu") and dt.get("den") else "kỳ dữ liệu mart")
-            cards[1] = {**cards[1], "value": round(ty, 2), "unit": "tỷ",
+            cards[1] = {**cards[1], "value": gia_tri, "unit": don_vi,
                         "trend": ky, "status": "info"}
             return
 
@@ -91,11 +100,13 @@ class KpisService:
             nhan_kh = f"{pct:.0f}% KH ngày"
         else:
             # Chưa có bảng kế hoạch → so với kế hoạch mock, và NÓI RÕ là mock.
+            # Kế hoạch mock khai bằng TỶ nên phải quy đổi doanh thu về tỷ để chia,
+            # không dùng `gia_tri` (đơn vị của nó đổi theo độ lớn).
             ke_hoach_mock = data.REVENUE_SUMMARY["plan_billion"]
-            pct = ty / ke_hoach_mock * 100 if ke_hoach_mock else None
+            pct = (dt["doanh_thu"] / TY) / ke_hoach_mock * 100 if ke_hoach_mock else None
             nhan_kh = f"{pct:.0f}% KH ngày (KH mock)" if pct is not None else "chưa có kế hoạch"
 
-        cards[1] = {**cards[1], "value": round(ty, 2), "unit": "tỷ",
+        cards[1] = {**cards[1], "value": gia_tri, "unit": don_vi,
                     "trend": nhan_kh, "status": plan_status(pct)}
 
     # ── Card 2: BN nội trú + số nhập viện trong ngày (spec 5–6) ──────────────

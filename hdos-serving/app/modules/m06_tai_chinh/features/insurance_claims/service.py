@@ -23,8 +23,7 @@ không phải thiếu dữ liệu.
 """
 
 from app.shared import gold
-
-from ...common.tien import nhan_tien
+from app.shared.tien import nhan_tien
 from .repository import InsuranceClaimsRepository
 
 TRANG_MAC_DINH, TRANG_TRAN = 20, 100

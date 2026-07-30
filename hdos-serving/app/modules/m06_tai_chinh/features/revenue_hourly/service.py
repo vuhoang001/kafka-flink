@@ -11,7 +11,7 @@ nghĩa khi đọc được cả hai chiều: cột cho thấy giờ nào đông,
 ngày đã đi được bao xa so với kế hoạch.
 """
 
-from ...common.tien import nhan_tien
+from app.shared.tien import nhan_tien
 from .repository import RevenueHourlyRepository
 
 CHUA_DOC_DUOC = "chưa đọc được kho dữ liệu"
