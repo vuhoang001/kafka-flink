@@ -1,83 +1,58 @@
-from fastapi import APIRouter, Query
+"""M07 Chuỗi cung ứng — ROUTER TỔNG (aggregator).
 
-from app.shared import data as shared
-from . import data
-from app.shared.trino_client import query_or
+Không còn chứa endpoint nào trực tiếp: mỗi NGHIỆP VỤ là một vertical slice trong
+`features/<ten>/` gồm router/service/schemas/repository riêng. File này chỉ gom
+các sub-router lại dưới cùng prefix /api/v1/m07.
 
-router = APIRouter(prefix="/api/v1/m07", tags=["M07 · Chuỗi cung ứng"])
+Thêm nghiệp vụ mới = tạo 1 folder trong features/ rồi include router của nó ở đây.
+Phần dùng chung: `common/` (schemas chia sẻ, base repository), `dependencies.py`
+(wiring). Nguồn dữ liệu: app/core/sources.py (ChuoiCungUngSources).
 
+TÌNH TRẠNG NGUỒN — 3 NHÓM, ĐỪNG LẪN:
 
-@router.get("/kpis")
-def kpis():
-    """3 card kho thuốc = số thật từ dim_medicine + fact_inventory_snapshot; FEFO giữ mock."""
-    cards = [dict(c) for c in data.KPIS]
-    tot = query_or("SELECT count(*) AS n FROM dim_medicine", None)
-    if tot:
-        cards[0] = {**cards[0], "value": tot[0]["n"], "trend": "mã trong danh mục thuốc"}
-    stock = query_or(
-        "SELECT count_if(ton <= 0) AS het, count_if(ton > 0 AND ton < 10) AS sap "
-        "FROM (SELECT medicineid, sum(soluongtonkho) AS ton "
-        "      FROM fact_inventory_snapshot GROUP BY medicineid) t", None)
-    if stock:
-        cards[1] = {**cards[1], "label": "Hết kho", "value": stock[0]["het"],
-                    "trend": "tồn ≤ 0 trên mọi kho"}
-        cards[2] = {**cards[2], "label": "Sắp hết (<10)", "value": stock[0]["sap"],
-                    "trend": "ngưỡng tạm 10 đơn vị"}
-    return cards
+  [1] SỐ THẬT từ SILVER luồng ingest (fact_ton_kho_snapshot + 4 dim kho):
+        /kpis · /inventory · /inventory/{ma_thuoc_vtyt}
+      Đây là phần dựng theo spec kho thuốc/VTYT, grain lô × kho × ngày.
 
+  [2] SỐ THẬT từ MART DƯỢC CỦA PARTNER (polaris.hdos_dw):
+        /inventory-real · /pharmacy-revenue · /consumption
+      ⚠️ KHÔNG join được với [1] — khoá mặt hàng lệch hẳn (`medicineid` số vs
+      `ma_thuoc_vtyt`). Số tồn ở /inventory-real KHÁC /inventory là chuyện bình
+      thường: hai nguồn, hai danh mục, hai kỳ chốt.
 
-@router.get("/inventory")
-def inventory(status: str | None = Query(None, description="OUT / LOW / OK")):
-    """Danh sách tồn kho thuốc (ABC-VED, FEFO)."""
-    drugs = shared.DRUGS
-    if status:
-        drugs = [d for d in drugs if d["status"] == status.upper()]
-    return drugs
+  [3] DỮ LIỆU MẪU, mỗi dòng mang `_mock: true`:
+        /purchase-orders · /vendors · /cold-chain · /tenders
+      Bốn widget mua sắm & cold-chain chưa có nguồn nào trong HDOS. Giữ lại theo
+      quyết định của chủ dự án (m03/m04 thì đã bỏ sạch mock) — bù lại phải gắn cờ,
+      vì trên giao diện số bịa trông y hệt số thật.
 
+ĐÃ BỎ `/kpis` BẢN CŨ. Nó đọc `dim_medicine` + `fact_inventory_snapshot` của
+partner rồi đắp lên 4 card mock: card 1 và 2 là số thật, card 3 dùng NGƯỠNG BỊA
+("sắp hết < 10 đơn vị" — cùng một ngưỡng cho cả nghìn viên paracetamol lẫn chục
+lọ albumin), card 4 giữ nguyên số mock 5. Bốn card trông giống nhau nhưng ba mức
+độ tin cậy khác nhau, không có gì trên màn hình nói ra điều đó. Bản mới đọc
+`sl_ton_min` — định mức do chính bệnh viện đặt cho từng mã.
 
-@router.get("/purchase-orders")
-def purchase_orders():
-    """Đơn hàng (PO) đang xử lý."""
-    return data.PURCHASE_ORDERS
+`data.py` VẪN CÒN, khác m03/m04, và chỉ còn phục vụ nhóm [3]. Hằng `KPIS` trong
+đó đã thành rác — không nhóm nào được rơi về số mẫu: đọc không được thì trả rỗng
+kèm nhãn "chưa đọc được kho dữ liệu".
 
+THỨ TỰ INCLUDE CÓ Ý NGHĨA: `stock_list` (/inventory) trước `stock_detail`
+(/inventory/{ma}). Hai path này không thực sự đụng nhau, nhưng thêm bất kỳ route
+tĩnh nào dạng /inventory/<chữ> về sau thì nó BẮT BUỘC phải đứng trước route bắt
+tham số, không thì FastAPI nuốt nó vào `{ma_thuoc_vtyt}`.
+"""
 
-@router.get("/vendors")
-def vendors():
-    """Vendor Scorecard — top nhà cung cấp."""
-    return data.VENDORS
+from fastapi import APIRouter
 
+from .features.kpi_detail.router import router as kpi_detail
+from .features.legacy_widgets.router import router as legacy_widgets
+from .features.partner_marts.router import router as partner_marts
+from .features.stock_detail.router import router as stock_detail
+from .features.stock_kpis.router import router as stock_kpis
+from .features.stock_list.router import router as stock_list
 
-@router.get("/cold-chain")
-def cold_chain():
-    """Cold Chain IoT — sensor nhiệt độ."""
-    return data.COLD_CHAIN
+router = APIRouter(prefix="/api/v1/m07")
 
-
-@router.get("/tenders")
-def tenders():
-    """Gói thầu đang mở."""
-    return data.TENDERS
-
-
-@router.get("/inventory-real")
-def inventory_real():
-    """Tồn kho thuốc thật — gold mart."""
-    return query_or(
-        "SELECT ten_thuoc, don_vi_tinh, ton_kho "
-        "FROM mart_inventory_status", [])
-
-
-@router.get("/pharmacy-revenue")
-def pharmacy_revenue():
-    """Doanh thu thuốc theo ngày — gold mart thật."""
-    return query_or(
-        "SELECT date_key, year, month, so_phieu, doanh_thu_thuoc "
-        "FROM mart_pharmacy_revenue ORDER BY date_key DESC LIMIT 30", [])
-
-
-@router.get("/consumption")
-def consumption():
-    """Tiêu thụ thuốc (top theo tiền) — gold mart thật."""
-    return query_or(
-        "SELECT ten_thuoc, hoat_chat, tong_so_luong, tong_tien "
-        "FROM mart_drug_consumption", [])
+for _sub in (stock_kpis, kpi_detail, stock_list, stock_detail, partner_marts, legacy_widgets):
+    router.include_router(_sub, tags=["M07 · Chuỗi cung ứng"])

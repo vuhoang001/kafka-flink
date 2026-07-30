@@ -20,6 +20,7 @@ tỷ lệ tai biến: chuẩn <3% là con số tham khảo, chưa phải quy đ�
 
 from app.shared.trino_client import dmy
 
+from ...common.repository import TT_MAC_DINH
 from .repository import OrKpisRepository
 
 CHUA_DOC_DUOC = "chưa đọc được kho dữ liệu"
@@ -51,7 +52,19 @@ class OrKpisService:
         rows = self.repo.trang_thai_phong()
         if rows is None:
             return {**card, "value": tong, "trend": CHUA_DOC_DUOC}
-        theo_tt = {r["trang_thai"]: r["so_phong"] or 0 for r in rows}
+
+        # Phòng KHÔNG CÓ CA NÀO trong ngày báo cáo trả về `trang_thai = NULL`:
+        # không có dòng fact nào để đọc trạng thái. Phải quy về `TT_MAC_DINH`
+        # ĐÚNG NHƯ /operating-rooms đang làm (or_rooms/service.py), nếu không thì
+        # nhóm NULL bị rơi khỏi chuỗi trend và tổng các nhóm KHÔNG bằng số phòng:
+        # card từng hiện "8" kèm "đang mổ: 2 · vệ sinh: 2 · sẵn sàng: 2" (= 6),
+        # trong khi bảng bên dưới đếm 4 phòng sẵn sàng. Hai widget cùng mô tả một
+        # thứ mà lệch nhau thì cả hai đều mất tin cậy — đúng điều docstring của
+        # `trang_thai_phong()` đã dặn phải tránh.
+        theo_tt: dict[str, int] = {}
+        for r in rows:
+            ten = r["trang_thai"] or TT_MAC_DINH
+            theo_tt[ten] = theo_tt.get(ten, 0) + (r["so_phong"] or 0)
         # Chỉ liệt kê trạng thái CÓ phòng — "Đang mổ:0 · Vệ sinh:0" chiếm chỗ mà
         # không nói gì (cùng quy ước với trend card mẫu XN của m03).
         chi_tiet = " · ".join(

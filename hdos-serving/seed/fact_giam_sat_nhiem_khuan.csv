@@ -1,0 +1,55 @@
+ma_ky,ma_chi_tieu_ksnk,ma_phong_ban,so_ca_nhiem_khuan,so_ngay_nguy_co,ty_le,nguong_ap_dung,dat_nguong,diem_danh_gia,ghi_chu
+2026-M02,CLABSI,PB001,2,1217,1.643,1.2,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M02,CLABSI,PB005,2,923,2.167,1.2,false,2.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M02,CAUTI,PB001,5,1566,3.193,,false,2.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M02,CAUTI,PB007,3,1239,2.421,,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M02,VAP,PB001,5,728,6.868,4.0,false,2.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M02,SSI,PB002,9,410,2.195,2.0,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M02,SSI,PB004,5,180,2.778,2.0,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M02,HAI_CHUNG,TOAN_VIEN,18,4054,4.44,5.0,true,4.0,
+2026-M02,VST,TOAN_VIEN,1451,1996,72.695,85.0,false,3.0,Dưới ngưỡng — tăng cường tập huấn vệ sinh tay
+2026-M03,CLABSI,PB001,3,1314,2.283,1.2,false,2.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M03,CLABSI,PB005,1,774,1.292,1.2,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M03,CAUTI,PB001,4,1461,2.738,,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M03,CAUTI,PB007,2,1036,1.931,,true,4.0,
+2026-M03,VAP,PB001,4,743,5.384,4.0,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M03,SSI,PB002,10,427,2.342,2.0,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M03,SSI,PB004,3,148,2.027,2.0,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M03,HAI_CHUNG,TOAN_VIEN,18,3845,4.681,5.0,true,4.0,
+2026-M03,VST,TOAN_VIEN,1261,1868,67.505,85.0,false,3.0,Dưới ngưỡng — tăng cường tập huấn vệ sinh tay
+2026-M04,CLABSI,PB001,2,1362,1.468,1.2,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M04,CLABSI,PB005,1,786,1.272,1.2,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M04,CAUTI,PB001,3,1580,1.899,,true,4.0,
+2026-M04,CAUTI,PB007,3,1122,2.674,,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M04,VAP,PB001,4,713,5.61,4.0,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M04,SSI,PB002,8,407,1.966,2.0,true,4.0,
+2026-M04,SSI,PB004,3,167,1.796,2.0,true,4.0,
+2026-M04,HAI_CHUNG,TOAN_VIEN,17,3984,4.267,5.0,true,4.0,
+2026-M04,VST,TOAN_VIEN,1797,2302,78.063,85.0,false,3.0,Dưới ngưỡng — tăng cường tập huấn vệ sinh tay
+2026-M05,CLABSI,PB001,2,1288,1.553,1.2,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M05,CLABSI,PB005,1,883,1.133,1.2,true,4.0,
+2026-M05,CAUTI,PB001,3,1457,2.059,,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M05,CAUTI,PB007,2,1042,1.919,,true,4.0,
+2026-M05,VAP,PB001,3,661,4.539,4.0,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M05,SSI,PB002,8,392,2.041,2.0,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M05,SSI,PB004,3,176,1.705,2.0,true,4.0,
+2026-M05,HAI_CHUNG,TOAN_VIEN,12,3845,3.121,5.0,true,4.5,
+2026-M05,VST,TOAN_VIEN,1718,1890,90.899,85.0,true,4.0,
+2026-M06,CLABSI,PB001,1,1205,0.83,1.2,true,4.5,
+2026-M06,CLABSI,PB005,1,919,1.088,1.2,true,4.0,
+2026-M06,CAUTI,PB001,3,1655,1.813,,true,4.0,
+2026-M06,CAUTI,PB007,2,1005,1.99,,true,4.0,
+2026-M06,VAP,PB001,3,669,4.484,4.0,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M06,SSI,PB002,8,456,1.754,2.0,true,4.0,
+2026-M06,SSI,PB004,3,179,1.676,2.0,true,4.0,
+2026-M06,HAI_CHUNG,TOAN_VIEN,13,3995,3.254,5.0,true,4.5,
+2026-M06,VST,TOAN_VIEN,1432,1937,73.929,85.0,false,3.0,Dưới ngưỡng — tăng cường tập huấn vệ sinh tay
+2026-M07,CLABSI,PB001,2,1297,1.542,1.2,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M07,CLABSI,PB005,1,898,1.114,1.2,true,4.0,
+2026-M07,CAUTI,PB001,3,1457,2.059,,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M07,CAUTI,PB007,2,1251,1.599,,true,4.0,
+2026-M07,VAP,PB001,3,690,4.348,4.0,false,3.0,Vượt ngưỡng — đã mở đợt giám sát tăng cường
+2026-M07,SSI,PB002,5,402,1.244,2.0,true,4.5,
+2026-M07,SSI,PB004,2,179,1.117,2.0,true,4.5,
+2026-M07,HAI_CHUNG,TOAN_VIEN,12,4097,2.929,5.0,true,4.5,
+2026-M07,VST,TOAN_VIEN,2045,2314,88.375,85.0,true,4.0,

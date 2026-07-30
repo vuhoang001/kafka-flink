@@ -1,0 +1,37 @@
+"""HTTP /billing-alerts."""
+
+from fastapi import APIRouter, Depends, Query
+
+from ...dependencies import service_provider
+from . import schemas
+from .repository import BillingAlertsRepository
+from .service import BillingAlertsService
+
+router = APIRouter()
+get_service = service_provider(BillingAlertsRepository, BillingAlertsService)
+
+
+@router.get("/billing-alerts", response_model=schemas.BillingAlertPage,
+            response_model_exclude_none=True)
+def billing_alerts(
+    ngay: str | None = Query(
+        None, description="Ngày đối soát YYYY-MM-DD; bỏ trống = ngày mới nhất CÓ LỖI"),
+    ma_phong_ban: str | None = Query(None, description="Lọc khoa, vd PB005"),
+    limit: int | None = Query(None, description="Cỡ trang (mặc định 20, tối đa 100)"),
+    offset: int | None = Query(None, description="Vị trí bắt đầu của trang"),
+    svc: BillingAlertsService = Depends(get_service),
+):
+    """Cảnh báo sai lệch chỉ định/thanh toán — hồ sơ RPA rà ra lỗi, sắp theo tiền rủi ro.
+
+    ĐÍCH ĐẾN CỦA CARD "Sai lệch RPA phát hiện": bấm card là mở bảng này với đúng bộ
+    lọc của card (ngày đối soát mới nhất có lỗi), nên `tong_rui_ro` bằng đúng con
+    số trên card.
+
+    Neo theo NGÀY MỚI NHẤT CÓ LỖI, không phải ngày đối soát bất kỳ: RPA cũng quét
+    những ngày sạch bong, neo vào một ngày như thế thì bảng rỗng trong khi vẫn còn
+    hồ sơ chưa xử lý của hôm trước.
+
+    Cột "Action" của spec không có ở đây — spec đánh Display = No (chức năng phát
+    triển sau).
+    """
+    return svc.alerts(ngay, ma_phong_ban, limit, offset)

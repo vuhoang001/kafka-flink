@@ -29,7 +29,7 @@ class OrKpisRepository(BasePhauThuatRepository):
             f"                              ORDER BY {self.ts('f.time_bat_dau_phau_thuat')} DESC) AS rn, "
             f"           count_if(f.time_ket_thuc_phau_thuat IS NULL) "
             f"               OVER (PARTITION BY f.ma_phong_mo) AS so_ca_mo_do "
-            f"    FROM {self.t('fact_phau_thuat')} f "
+            f"    FROM {self.bang_ca()} f "
             f"    WHERE {self._trong_ngay_bao_cao()}"
             f"), phong AS ("
             f"    SELECT p.ma_phong_mo, "
@@ -60,7 +60,7 @@ class OrKpisRepository(BasePhauThuatRepository):
             f"SELECT CAST(count_if(f.time_ket_thuc_phau_thuat IS NOT NULL) AS integer) AS da_thuc_hien, "
             f"       CAST(count_if(f.time_ket_thuc_phau_thuat IS NULL) AS integer) AS dang_mo, "
             f"       CAST(count(*) AS integer) AS tong_ca "
-            f"FROM {self.t('fact_phau_thuat')} f "
+            f"FROM {self.bang_ca()} f "
             f"WHERE {self._trong_ngay_bao_cao()}", None)
         return rows[0] if rows else None
 
@@ -75,6 +75,6 @@ class OrKpisRepository(BasePhauThuatRepository):
             f"SELECT CAST(count_if(f.ma_tt_tai_bien <> 0) AS integer) AS tai_bien, "
             f"       CAST(count_if(f.ma_tinh_trang_tv <> 0) AS integer) AS tu_vong, "
             f"       CAST(count(*) AS integer) AS tong_ca "
-            f"FROM {self.t('fact_phau_thuat')} f "
+            f"FROM {self.bang_ca()} f "
             f"WHERE {self._trong_ngay_bao_cao()}", None)
         return rows[0] if rows else None

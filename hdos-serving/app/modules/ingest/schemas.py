@@ -609,7 +609,25 @@ class DimTuVong(RawDim):
 
 
 class FactPhauThuat(RawDim):
-    """GRAIN = 1 ca phẫu thuật.
+    """GRAIN = 1 DÒNG VẬT TƯ × 1 CA PHẪU THUẬT (bảng phẳng).
+
+    ⚠️⚠️ ĐỔI HẠT 28/07/2026 theo yêu cầu chủ dự án: mọi thông tin ca mổ **và** vật
+    tư tiêu hao ghim thẳng vào MỘT bản ghi, không tách bảng con. Trước đó hạt là
+    1 ca mổ và vật tư nằm ở `fact_vat_tu_phau_thuat`.
+
+    HỆ QUẢ PHẢI NHỚ — `ca_phau_thuat_id` KHÔNG CÒN DUY NHẤT:
+      · một ca dùng 6 loại vật tư ⇒ 6 dòng, 22 cột cấp ca LẶP LẠI y hệt;
+      · `count(*)` KHÔNG phải số ca mổ — phải `count(DISTINCT ca_phau_thuat_id)`;
+      · `sum()`/`avg()` trên cột cấp ca (thời gian mổ…) bị NHÂN theo số vật tư;
+      · lọc `ma_tt_tai_bien <> 0` rồi đếm dòng ⇒ đếm thừa gấp mấy lần.
+    Repository của m04 xử lý bằng CTE `ca_mo` gộp về cấp ca trước khi đếm — xem
+    `m04/common/repository.py`.
+
+    Khoá upsert là GHÉP `(ca_phau_thuat_id, ma_vtth_phong_mo)`; `key_parts` bên
+    `silver.py` tự dựng cột `ca_vtth_id`, BÊN GỬI KHÔNG CẦN GỬI.
+
+    Ca mổ KHÔNG dùng vật tư nào thì vẫn gửi 1 dòng với 3 cột vật tư để trống —
+    nếu không thì ca đó biến mất khỏi mọi thống kê.
 
     ⚠️ FK LỆCH TÊN với dim: fact gọi `ma_dich_vu` / `ten_dich_vu`, còn
     `dim_dich_vu` khai PK là `ma_dv_phau_thuat` / `ten_dv_phau_thuat`. Cùng giá trị
@@ -660,6 +678,12 @@ class FactPhauThuat(RawDim):
     ma_tinh_trang_tv: Int | None             # -> dim_tu_vong (0 = không)
     ngay_key: Int                            # -> dim_date.ngay_key (YYYYMMDD)
 
+    # ── Vật tư tiêu hao phòng mổ — phần làm bảng này thành PHẲNG ─────────────
+    # Ba cột SỐ ÍT nhưng một ca có nhiều vật tư ⇒ chính chúng nhân dòng lên.
+    ma_vtth_phong_mo: Str | None             # -> dim_vat_tu / dim_thuoc_vtyt (M07)
+    dvt: Str | None                          # -> dim_dvt.dvt_ma
+    so_luong_vtth: Float | None              # số lượng đã dùng trong ca
+
 
 class DimVatTu(RawDim):
     """Danh mục vật tư dùng trong phòng mổ.
@@ -699,6 +723,708 @@ class FactVatTuPhauThuat(RawDim):
     dvt_ma: Str | None                       # -> dim_dvt.dvt_ma (snapshot đơn vị)
 
 
+# ── Kho thuốc & VTYT (M07) ──────────────────────────────────────────────────
+#
+# Danh mục KHO ĐẦY ĐỦ, khác hẳn `dim_vat_tu` của M04: bên kia chỉ là những thứ
+# THẤY TRONG CA MỔ (tiêu hao theo ca, không có tồn/hạn/lô). Ở đây là nhập–xuất–tồn
+# của cả bệnh viện: thuốc + vật tư y tế + hoá chất, có lô, có hạn dùng, có định
+# mức tồn tối thiểu. Hai bảng nối nhau bằng MÃ (`ma_vat_tu` ⊂ `ma_thuoc_vtyt`),
+# không nối bằng tên — đúng ý đồ đã ghi ở docstring `DimVatTu`.
+#
+# BỐN KHÁC BIỆT SO VỚI FILE SPEC — cố ý, không phải sót:
+#
+# 1. BỎ 4 KHOÁ THAY THẾ (`thuoc_vtyt_key`, `nhom_ABC_id`, `nhom_VEN_id`, `kho_id`).
+#    Spec ghi chúng là "khoá định danh TỰ TĂNG". Luồng này không có chỗ nào tự
+#    tăng được: bảng silver là Iceberg upsert theo khoá do BÊN GỬI mang sang, nên
+#    một surrogate tự tăng sẽ phải do bên gửi tự cấp — và hai lần gửi lại cùng một
+#    mặt hàng là hai số khác nhau, tức khoá thay thế TRÔI so với khoá nghiệp vụ.
+#    Mọi công thức KPI trong spec đều join bằng `ma_*`, không cái nào dùng
+#    surrogate, nên bỏ hẳn thay vì để 4 cột NULL vĩnh viễn. Tầng gold sau này muốn
+#    có surrogate thì tự sinh lúc build — đó mới là chỗ của nó.
+#
+# 2. `fact_ton_kho_snapshot` ĐƯỢC THÊM `ngay_key`. Spec không có cột ngày nào,
+#    trong khi chính công thức KPI của spec đòi "tại ngày chốt mới nhất" và
+#    "DATEDIFF(han_su_dung, ngày chốt)". Không có cột ngày thì bảng chỉ giữ được
+#    ĐÚNG MỘT lát cắt (lô sau đè lô trước) — mất luôn khả năng so kỳ, và hai dim
+#    `dim_date`/`dim_time` mà spec liệt kê sẽ không có FK nào trỏ tới. Khuôn đã có
+#    sẵn trong hệ thống: `fact_giuong_hang_ngay_snapshot` (grain = 1 giường × 1
+#    ngày). Ở đây grain = 1 mặt hàng × 1 lô × 1 kho × 1 NGÀY.
+#
+# 3. KHÔNG thêm `time_key`. Kho chốt một lần mỗi ngày; thêm cột luôn mang đúng một
+#    giá trị là cột chết, mà lại kéo theo `dim_time` vào khoá ghép. Cần chốt nhiều
+#    lần trong ngày thì thêm sau — thêm cột là thay đổi được phép (điều 3 hợp đồng).
+#
+# 4. GIỮ NGUYÊN CÁCH VIẾT HOA `ma_nhom_ABC` / `ma_nhom_VEN` theo spec, y như
+#    `is_phan_cong_KCB` của M01. Đã kiểm trên Trino .60: Iceberg giữ tên gốc nhưng
+#    Trino trả về đã HẠ CHỮ THƯỜNG (`SHOW COLUMNS` cho ra `is_phan_cong_kcb`), nên
+#    SQL phía repository phải viết `ma_nhom_abc` KHÔNG có nháy kép. Viết
+#    `f.ma_nhom_ABC` trong SQL thì Trino tự hạ về thường và vẫn chạy; viết
+#    `"ma_nhom_ABC"` CÓ nháy kép mới là thứ hỏng.
+#
+# ⚠️ VED hay VEN: tiêu đề màn hình spec ghi "ABC-VED", nhưng chính bảng phân nhóm
+# của spec định nghĩa V|E|N (N = Non-essential). Dữ liệu theo VEN — đó là thứ có
+# định nghĩa; "VED" chỉ là nhãn trên giao diện.
+
+
+class DimPhanNhomAbc(RawDim):
+    """Phân nhóm ABC — giá trị tiêu thụ. Danh mục ĐÓNG 3 mã: A | B | C.
+
+    Cùng với VEN, đây là hai cột mà spec đánh dấu "HIS không định nghĩa": bệnh
+    viện phải tự phân loại rồi bắn sang. Vì thế chúng khai `| None` ở
+    `dim_thuoc_vtyt` — mặt hàng CHƯA phân loại là trạng thái thật, không phải lỗi.
+    """
+
+    ma_nhom_ABC: Str                         # PK: A | B | C
+    mo_ta_nhom_ABC: str
+
+
+class DimPhanNhomVen(RawDim):
+    """Phân nhóm VEN — mức thiết yếu. Danh mục ĐÓNG 3 mã: V | E | N."""
+
+    ma_nhom_VEN: Str                         # PK: V | E | N
+    mo_ta_nhom_VEN: str
+
+
+class DimKho(RawDim):
+    """Kho vật lý. Một mặt hàng nằm ở nhiều kho ⇒ tồn của mặt hàng là TỔNG các kho."""
+
+    ma_kho: Str                              # PK, vd KHO01
+    ten_kho: str
+
+
+class DimThuocVtyt(RawDim):
+    """Danh mục thuốc / vật tư y tế / hoá chất — 1 dòng = 1 mã (SKU).
+
+    `don_vi_tinh` là CHUỖI ("Viên", "Chai", "Ống", "Cái") chứ không phải FK sang
+    `dim_dvt`: dim đó là danh mục ĐÓNG 3 mã của phòng mổ (Cái/Bộ/Chiếc), không phủ
+    nổi đơn vị của kho dược. Trỏ FK sang đó thì 3/4 mặt hàng treo khoá.
+
+    `sl_ton_min` là NGƯỠNG cảnh báo, không phải số đo — cùng vai trò với
+    `time_tieu_chuan_phau_thuat` bên M04. So với tồn thực tế mới ra "sắp hết";
+    đừng cộng hai thứ vào nhau.
+
+    Nhóm cột đấu thầu (`co_dau_thau`, `so_qd_thau`, `so_luong_thau`,
+    `don_gia_thau`) KHÔNG có KPI nào trong spec dùng tới. Khai vì spec có, và vì
+    `don_gia_thau` là thứ duy nhất cho phép tính GIÁ TRỊ tồn kho về sau — nhưng
+    hôm nay chưa endpoint nào đọc, đừng tưởng màn hình đang hiển thị chúng.
+    """
+
+    ma_thuoc_vtyt: Str                       # PK, vd T0001 / VT0402
+    ten_thuoc_vtyt: str                      # tên thương mại / tên vật tư
+    ten_hoat_chat: str | None                # chỉ thuốc mới có; VTYT/hoá chất = NULL
+    ma_duong_dung: Str | None                # mã BYT, vd "1.01"
+    duong_dung: str | None                   # Uống / Tiêm tĩnh mạch / …
+    ham_luong: str | None                    # "500mg", "10mg/ml"
+    so_dang_ky: Str | None                   # SĐK lưu hành / GPNK, vd VN-12345-20
+    don_vi_tinh: str                         # Viên / Chai / Ống / Cái
+    ma_nhom_byt: Str | None                  # nhóm đấu thầu theo BYT: "Nhóm 1"…
+    phan_loai: str                           # Thuốc nội trú / VTYT hao phí / Hoá chất
+    # Spec khai TINYINT 1/0. Nhận cả `1`, `"1"`, `true` (xem phần ép kiểu đầu file)
+    # nhưng CHUẨN HOÁ về bool — mọi cờ khác trong luồng này đều là bool, và
+    # `WHERE co_dau_thau` đọc rõ hơn `= 1`.
+    co_dau_thau: Bool | None
+    so_qd_thau: str | None                   # vd "QĐ/SNQN/145"
+    so_luong_thau: Float | None
+    don_gia_thau: Float | None               # VNĐ
+    sl_ton_min: Float | None                 # định mức tồn tối thiểu (ngưỡng cảnh báo)
+    ma_nhom_ABC: Str | None                  # -> dim_phan_nhom_abc (NULL = chưa phân loại)
+    ma_nhom_VEN: Str | None                  # -> dim_phan_nhom_ven (NULL = chưa phân loại)
+
+
+class FactTonKhoSnapshot(RawDim):
+    """GRAIN = 1 mặt hàng × 1 LÔ × 1 KHO × 1 NGÀY chốt.
+
+    ⚠️ KHOÁ GHÉP (ngay_key, ma_kho, ma_thuoc_vtyt, so_lo) — bảng thứ hai trong
+    luồng có PK nhiều cột, sau `fact_pacs_storage`. `TABLE_SPECS` tự sinh cột
+    `id_ton_kho` từ 4 cột đó (`key_parts`); BÊN GỬI KHÔNG CẦN GỬI `id_ton_kho`.
+
+    ⚠️ TỒN CỦA MỘT MẶT HÀNG LÀ TỔNG CÁC DÒNG, không phải giá trị một dòng. Một mã
+    thuốc có nhiều lô, mỗi lô có thể nằm ở nhiều kho. Viết `WHERE sl_ton_kho <= 0`
+    để tìm hàng hết kho là SAI: mặt hàng còn 900 viên ở lô B vẫn bị đếm là hết chỉ
+    vì lô A đã cạn. Phải gộp về mã trước rồi mới so ngưỡng — xem
+    `m07/common/repository.py`.
+
+    `han_su_dung` gắn với LÔ, nên hạn dùng "của một mặt hàng" là hạn SỚM NHẤT
+    trong các lô CÒN TỒN (nguyên tắc FEFO). Lô đã hết (`sl_ton_kho <= 0`) mà vẫn
+    tính hạn thì màn hình báo cận date cho thứ không còn trong kho.
+    """
+
+    ngay_key: Int                            # -> dim_date.ngay_key (YYYYMMDD), ngày chốt
+    ma_thuoc_vtyt: Str                       # -> dim_thuoc_vtyt
+    ma_kho: Str                              # -> dim_kho
+    so_lo: Str                               # số lô của nhà sản xuất
+    han_su_dung: str | None                  # ISO 'YYYY-MM-DD'; NULL = hàng không hạn
+    sl_ton_kho: Float | None                 # số lượng tồn của (lô × kho) tại ngày chốt
+
+
+# ── Chất lượng & An toàn người bệnh (M10) ───────────────────────────────────
+#
+# BA NGHIỆP VỤ RỜI NHAU, dùng chung bộ dim kỳ đánh giá — đừng gộp:
+#   * 83 tiêu chí chất lượng BYT (QĐ 6858/QĐ-BYT 2016) — chấm theo QUÝ, phòng QLCL nộp.
+#   * Giám sát nhiễm khuẩn bệnh viện (KSNK) — theo THÁNG, phòng KSNK nộp.
+#   * Sự cố y khoa / near-miss — ghi nhận theo THỜI ĐIỂM, không theo kỳ.
+#
+# NĂM QUYẾT ĐỊNH KHÁC FILE SPEC — cố ý, không phải sót:
+#
+# 1. KHOÁ UPSERT LÀ MÃ NGHIỆP VỤ, KHÔNG PHẢI SURROGATE. Spec khai `id_tieu_chi`,
+#    `id_ky_danh_gia`, `id_chi_tieu_ksnk`, `id_loai_su_co`, `id_phan_tieu_chi` là
+#    "khoá định danh TỰ TĂNG". Luồng này upsert theo khoá do BÊN GỬI mang sang, mà
+#    số tự tăng thì mỗi lần nạp lại là một số khác ⇒ nạp hai lần ra hai dòng. Nên
+#    khoá là `ma_*` (chính spec cũng ghi `ma_tieu_chi` là "khoá đối chiếu khi
+#    import"). Cột `id_*` VẪN GIỮ để không mất dữ liệu bên gửi có sẵn, nhưng nó chỉ
+#    là số tham chiếu — không cột nào trong hệ thống join bằng nó.
+#    (Khác M07: ở đó 4 surrogate bị BỎ HẲN. Ở đây spec dùng chúng trong công thức
+#    KPI nên giữ lại cột, chỉ chuyển vai trò khoá.)
+#
+# 2. `fact_danh_gia_tieu_chi_chat_luong` — TÊN THEO MẪU FILE IMPORT, không phải
+#    `fact_ket_qu_danh_gia_83` như bảng Fact ghi (chốt với chủ dự án 29/07/2026).
+#    Hai chỗ trong spec đặt hai tên và hai bộ cột cho CÙNG một bảng; mẫu file
+#    import là thứ phòng QLCL thật sự nộp nên nó thắng. Bộ cột là HỢP NHẤT của hai
+#    bản: bảng Fact có `ma_phan`/`co_du_lieu`/`ban_ghi_hieu_luc`, mẫu import có
+#    `ma_phong_ban`/`nguon_du_lieu`/`ghi_chu` — thiếu `ma_phong_ban` thì chính công
+#    thức KPI của spec ("id_phong_ban = -1 Toàn viện") không viết được.
+#
+# 3. HAI FACT DÙNG KHOÁ GHÉP (`key_parts`), như `fact_ton_kho_snapshot`. Mẫu file
+#    import KHÔNG có cột id — bắt phòng QLCL/KSNK tự cấp id là chắc chắn sai. Khoá
+#    ghép dựng từ đúng GRAIN mà spec tuyên bố:
+#       83 tiêu chí : (ma_ky, ma_tieu_chi, ma_phong_ban)
+#       KSNK        : (ma_ky, ma_chi_tieu_ksnk, ma_phong_ban)
+#
+# 4. KHÔNG CHÉP `ten_tieu_chi` XUỐNG FACT dù mẫu import có cột đó. Trong file
+#    import nó là chỗ cho người điền nhìn cho đỡ nhầm; nguồn sự thật là
+#    `dim_tieu_chi_chat_luong`. Chép xuống fact thì sửa tên tiêu chí ở dim là hai
+#    bên trôi khác nhau. (Khác `ten_dich_vu` bên M04 — cái đó là SNAPSHOT tên tại
+#    thời điểm mổ, có lý do lịch sử; điểm chấm theo kỳ không cần snapshot tên.)
+#
+# 5. TÊN KHOÁ NGOẠI LỆCH GIỮA DIM VÀ FACT — giữ nguyên theo spec, và đây là BẪY:
+#       dim_trang_thai_rca.ma_trang_thai  ⟵  fact_su_co_y_khoa.ma_trang_thai_RCA
+#    Đúng kiểu lệch `ma_xn` ↔ `ma_dv_xn` (M03) và `ma_dich_vu` ↔ `ma_dv_phau_thuat`
+#    (M04) đã vấp hai lần. Viết `ON d.ma_trang_thai_RCA = f.ma_trang_thai_RCA` là
+#    join vào cột không tồn tại. Trino hạ tên về chữ thường nên SQL viết
+#    `f.ma_trang_thai_rca` (KHÔNG bọc nháy kép — xem ghi chú `ma_nhom_ABC` ở trên).
+
+
+class DimLoaiSuCo(RawDim):
+    """Mức độ nghiêm trọng sự cố y khoa theo thang NC của Bộ Y tế.
+
+    Danh mục ĐÓNG 4 mã. NC0 là near-miss (sự cố suýt xảy ra, chưa tới người
+    bệnh); NC1–NC3 là sự cố đã xảy ra, nặng dần. `phan_loai_su_co` trên fact được
+    suy từ đúng ranh giới này — xem `FactSuCoYKhoa`.
+    """
+
+    id_loai_su_co: Int | None                # số tham chiếu bên gửi, KHÔNG phải khoá
+    ma_loai_su_co: Str                       # KHOÁ: NC0 | NC1 | NC2 | NC3
+    loai_su_co_decs: str                     # spec ghi "decs" (typo của "desc") — giữ nguyên
+
+
+class DimTrangThaiRca(RawDim):
+    """Trạng thái phân tích nguyên nhân gốc (Root Cause Analysis) của một sự cố.
+
+    ⚠️ PK ở đây tên `ma_trang_thai`, còn FK bên `fact_su_co_y_khoa` tên
+    `ma_trang_thai_RCA`. Lệch tên cho cùng một khoá — giữ theo spec, join phải
+    viết tay (bẫy #5 ở đầu khối).
+
+    Danh mục ĐÓNG 4 trạng thái theo spec: đang điều tra · đã hoàn thành phân tích ·
+    có hành động khắc phục · đã đóng hồ sơ. `la_da_dong` đánh dấu trạng thái CUỐI —
+    có nó thì màn hình khỏi so chuỗi tiếng Việt để biết hồ sơ đã đóng hay chưa,
+    và đổi cách diễn đạt mô tả không làm hỏng logic deadline.
+    """
+
+    ma_trang_thai: Str                       # KHOÁ: RCA_DTRA | RCA_PTICH | RCA_KPHUC | RCA_DONG
+    mo_ta_trang_thai_RCA: str
+    la_da_dong: Bool | None                  # True = hồ sơ đã đóng (trạng thái cuối)
+
+
+class DimPhanTieuChiCl(RawDim):
+    """5 PHẦN của bộ tiêu chí chất lượng BV: A(19) B(14) C(35) D(11) E(4) = 83."""
+
+    id_phan_tieu_chi: Int | None             # số tham chiếu bên gửi, KHÔNG phải khoá
+    ma_phan: Str                             # KHOÁ: A | B | C | D | E
+    ten_phan: str
+    so_tieu_chi: Int | None                  # số tiêu chí của phần (19/14/35/11/4)
+
+
+class DimTieuChiChatLuong(RawDim):
+    """83 tiêu chí của "Bộ tiêu chí chất lượng bệnh viện Việt Nam" phiên bản 2.0.
+
+    `diem_toi_da` là THANG ĐIỂM của tiêu chí (5 với bộ 2.0). Đọc từ đây, KHÔNG
+    hard-code 5 trên giao diện: phiên bản sau đổi thang là mọi màn hình sai một
+    lượt mà không có gì báo. (Spec ghi tên cột này hai kiểu — `diem_toi_da` ở bảng
+    Dimension, `so_muc_diem_toi_da` ở công thức KPI; lấy tên của bảng Dimension.)
+
+    `la_tieu_chi_dac_thu` = 1 với 4 tiêu chí phần E (sản khoa, nhi khoa). Bệnh
+    viện không có chuyên khoa đó thì KHÔNG áp dụng — và lúc đó chia cho 83 sẽ kéo
+    điểm trung bình xuống sai. Cách chặn không nằm ở cột này mà ở `co_du_lieu` của
+    fact: điểm trung bình chỉ tính dòng `co_du_lieu = 1`.
+    """
+
+    id_tieu_chi: Int | None                  # số tham chiếu bên gửi, KHÔNG phải khoá
+    ma_tieu_chi: Str                         # KHOÁ: A1.1 / C10.2 / E2.1
+    ten_tieu_chi: str
+    ma_phan: Str                             # -> dim_phan_tieu_chi_cl
+    ma_chuong: Str | None                    # A1 / C10 — nhóm giữa PHẦN và TIÊU CHÍ
+    ten_chuong: str | None
+    diem_toi_da: Int | None                  # thang điểm (5 với bộ 2.0)
+    phien_ban_bo_tieu_chi: Str | None        # "2.0/QĐ6858-2016"
+    la_tieu_chi_dac_thu: Bool | None         # True = phần E (đặc thù chuyên khoa)
+
+
+class DimKyDanhGia(RawDim):
+    """Kỳ đánh giá — DÙNG CHUNG cho cả 83 tiêu chí (quý) lẫn KSNK (tháng).
+
+    `ma_ky` phải duy nhất TOÀN BẢNG vì hai loại kỳ ở chung một danh mục:
+    "2026-Q2" (quý) và "2026-M07" (tháng) không bao giờ đụng nhau.
+
+    ⚠️ KHÔNG CÓ CỘT "KỲ TRƯỚC" dù công thức KPI của spec nhắc tới
+    `dim_ky_danh_gia.id_ky_truoc` (chốt với chủ dự án 29/07/2026). Kỳ liền trước
+    SUY RA ĐƯỢC từ (`loai_ky`, `nam`, `so_ky`) — thêm cột là thêm chỗ để bên gửi
+    điền sai, mà điền sai thì card so lệch kỳ và không có gì báo.
+
+    `so_ky` là số thứ tự TRONG NĂM (quý 1–4, tháng 1–12). Có nó thì sắp xếp kỳ là
+    phép so số, không phải cắt chuỗi `ma_ky` — cắt chuỗi thì "2026-Q10" hay đổi
+    quy ước đặt mã một lần là hỏng thứ tự.
+    """
+
+    id_ky_danh_gia: Int | None               # số tham chiếu bên gửi, KHÔNG phải khoá
+    ma_ky: Str                               # KHOÁ: 2026-Q2 | 2026-M07
+    ten_ky: str                              # "Quý 2/2026" | "Tháng 7/2026"
+    loai_ky: Str                             # THANG | QUY | NUA_NAM | NAM
+    nam: Int
+    so_ky: Int | None                        # thứ tự trong năm: quý 1–4, tháng 1–12
+    ngay_bat_dau: str | None                 # ISO 'YYYY-MM-DD' — mốc đầu kỳ
+    ngay_ket_thuc: str | None                # ISO 'YYYY-MM-DD' — mốc cuối kỳ
+
+
+class DimChiTieuKsnk(RawDim):
+    """Chỉ tiêu giám sát nhiễm khuẩn bệnh viện — danh mục 6 mã theo spec.
+
+    BA CỘT QUYẾT ĐỊNH TÍNH ĐÚNG/SAI, đừng bỏ trống:
+
+    * `he_so_quy_doi` — tỷ lệ = tử/mẫu × hệ số. 1000 với chỉ tiêu theo ngày-thiết
+      bị (CLABSI/CAUTI/VAP), 100 với chỉ tiêu theo lượt (SSI, vệ sinh tay). Trộn
+      hai hệ số vào một phép cộng là con số vô nghĩa.
+    * `chieu_tot` — THAP_TOT với tỷ lệ nhiễm khuẩn, CAO_TOT với tuân thủ vệ sinh
+      tay. Thiếu cột này thì giao diện tô màu ngược: vệ sinh tay 87% (tốt) bị báo
+      đỏ vì "vượt ngưỡng 80".
+    * `nhom_chi_tieu` — THIET_BI | PHAU_THUAT | TUAN_THU. HAI Rate tổng hợp chỉ
+      gộp hai nhóm đầu; gộp cả TUAN_THU vào là cộng 1.842 lượt rửa tay vào tử số
+      nhiễm khuẩn.
+
+    `nguong_noi_bo` ưu tiên hơn `nguong_khuyen_cao_who` khi có — bệnh viện tự đặt
+    đích chặt hơn WHO là chuyện thường.
+    """
+
+    id_chi_tieu_ksnk: Int | None             # số tham chiếu bên gửi, KHÔNG phải khoá
+    ma_chi_tieu_ksnk: Str                    # KHOÁ: CLABSI|CAUTI|VAP|SSI|HAI_CHUNG|VST
+    ten_chi_tieu_ksnk: str
+    nhom_chi_tieu: Str | None                # THIET_BI | PHAU_THUAT | TUAN_THU
+    ten_tu_so: str | None                    # "Số ca nhiễm khuẩn huyết liên quan catheter"
+    ten_mau_so: str | None                   # "Số ngày catheter TMTT"
+    he_so_quy_doi: Int | None                # 1000 | 100
+    don_vi_tinh: str | None                  # "ca/1000 ngày-thiết bị"
+    nguong_khuyen_cao_who: Float | None
+    nguong_noi_bo: Float | None              # ưu tiên hơn ngưỡng WHO nếu có
+    chieu_tot: Str | None                    # THAP_TOT | CAO_TOT — BẮT BUỘC trên thực tế
+
+
+class FactSuCoYKhoa(RawDim):
+    """GRAIN = 1 SỰ CỐ / near-miss được báo cáo.
+
+    `phan_loai_su_co` ("Sự cố" / "Near-miss") LÀ CỘT DẪN XUẤT từ `ma_loai_su_co`
+    (NC0 → Near-miss, còn lại → Sự cố). Giữ cột dù suy được, đúng như spec: đây là
+    thứ hiện trên bảng và trong báo cáo gửi Sở, để bên gửi khai tường minh thì
+    lệch quy ước là thấy ngay chứ không giấu trong một câu CASE. Bù lại phải kiểm
+    nhất quán — `tools/seed_check.py` có bất biến cho đúng cặp này.
+
+    `time_deadline_xu_ly` là HẠN CHÓT xử lý RCA, không phải mốc đã xử lý. Quá hạn
+    hay chưa thì so với `time_ghi_nhan_su_co`… KHÔNG — so với BÂY GIỜ, và chỉ có
+    nghĩa khi hồ sơ CHƯA đóng. Hồ sơ đã đóng thì deadline hết vai trò (màn hình
+    hiện "DONE"), bất kể đóng trước hay sau hạn.
+
+    KHÔNG CÓ `ma_benh_nhan`: spec cố ý không gắn sự cố với bệnh nhân cụ thể —
+    báo cáo an toàn người bệnh là kênh phi trừng phạt, gắn định danh vào thì
+    không ai dám báo cáo nữa. Đó là lý do nghiệp vụ, đừng "bổ sung cho đầy đủ".
+    """
+
+    id_su_co: Str                            # PK degenerate, vd "SC-26-0041" (hiện trên bảng)
+    phan_loai_su_co: str                     # "Sự cố" | "Near-miss" — dẫn xuất từ NC
+    ma_loai_su_co: Str                       # -> dim_loai_su_co (NC0..NC3)
+    ma_trang_thai_RCA: Str | None            # -> dim_trang_thai_rca.ma_trang_thai (LỆCH TÊN)
+    ma_phong_ban: Str                        # -> dim_phong_ban (khoa phát sinh sự cố)
+    mo_ta_su_co: str                         # diễn giải sự cố — KHÁC dim.loai_su_co_decs
+    time_ghi_nhan_su_co: str | None          # ISO 'YYYY-MM-DDTHH:MM:SS'
+    time_deadline_xu_ly: str | None          # hạn chót hoàn thành RCA
+
+
+class FactDanhGiaTieuChiChatLuong(RawDim):
+    """GRAIN = 1 tiêu chí × 1 kỳ × 1 đơn vị chấm (khoa hoặc TOÀN VIỆN).
+
+    ⚠️ KHOÁ GHÉP (ma_ky, ma_tieu_chi, ma_phong_ban) — `id_ket_qua_danh_gia` do
+    `upsert_batch` tự dựng, BÊN GỬI KHÔNG CẦN GỬI. Mẫu file import của phòng QLCL
+    không có cột id nào, và bắt họ tự cấp id là chắc chắn sai.
+
+    `ma_phong_ban = 'TOAN_VIEN'` khi chấm ở CẤP VIỆN — đó là mức mà bộ 83 tiêu chí
+    thật sự dùng để báo cáo Sở Y tế. Chuỗi "TOAN_VIEN" chứ không phải NULL: NULL
+    trong khoá ghép làm dòng rơi khỏi filter upsert và chỉ được append (nạp lại =
+    nhân đôi). Cũng KHÔNG dùng số -1 như công thức KPI của spec viết — cột này là
+    varchar mã khoa, nhét số âm vào là kiểu giả.
+
+    `diem_danh_gia` CÓ THỂ NULL: tiêu chí chưa đánh giá, hoặc bệnh viện không áp
+    dụng (4 tiêu chí phần E). Cặp đôi với `co_du_lieu`:
+        co_du_lieu = 1, diem có   → tính vào trung bình
+        co_du_lieu = 0            → KHÔNG tính vào mẫu số (nếu không, không áp dụng
+                                    4 tiêu chí phần E mà vẫn chia 83 là kéo điểm xuống sai)
+    `ban_ghi_hieu_luc = 0` là bản ghi đã bị thay thế (chấm lại) — LỌC RA khỏi mọi
+    phép tính, nếu không một tiêu chí chấm 2 lần bị đếm 2 lần.
+    """
+
+    ma_ky: Str                               # -> dim_ky_danh_gia (loai_ky = QUY)
+    ma_tieu_chi: Str                         # -> dim_tieu_chi_chat_luong
+    ma_phan: Str | None                      # -> dim_phan_tieu_chi_cl (suy được từ mã tiêu chí)
+    ma_phong_ban: Str                        # -> dim_phong_ban, hoặc 'TOAN_VIEN'
+    diem_danh_gia: Float | None              # 1–5; NULL = chưa đánh giá / không áp dụng
+    co_du_lieu: Bool | None                  # True = có số liệu → vào mẫu số trung bình
+    ban_ghi_hieu_luc: Bool | None            # False = bản ghi đã bị thay thế
+    nguon_du_lieu: Str | None                # TU_DONG | NHAP_STRUCTURED | KHAO_SAT
+    ghi_chu: str | None
+
+
+class FactGiamSatNhiemKhuan(RawDim):
+    """GRAIN = 1 chỉ tiêu KSNK × 1 kỳ (tháng) × 1 khoa.
+
+    ⚠️ KHOÁ GHÉP (ma_ky, ma_chi_tieu_ksnk, ma_phong_ban) — `id_giam_sat` do
+    `upsert_batch` tự dựng, bên gửi không cần gửi.
+
+    ⚠️ BẮT BUỘC CÓ TỬ SỐ VÀ MẪU SỐ, không nhận mỗi `ty_le`. Tỷ lệ là số PHI CỘNG:
+    trung bình cộng tỷ lệ của các khoa KHÔNG bằng tỷ lệ toàn viện. Có tử/mẫu thì
+    gộp lên mức nào cũng tính lại đúng được; chỉ có tỷ lệ thì mọi con số tổng hợp
+    đều sai một cách không sửa được.
+
+    `ty_le` VẪN NHẬN, nhưng chỉ để ĐỐI CHIẾU với số ta tự tính (tử/mẫu × hệ số).
+    Lệch nhau là dấu hiệu bên gửi hiểu khác định nghĩa mẫu số — thà thấy sớm.
+
+    `ma_phong_ban = 'TOAN_VIEN'` cho chỉ tiêu chấm ở cấp viện (vệ sinh tay). Cùng
+    lý do với bảng 83 tiêu chí: chuỗi, không phải NULL, không phải -1.
+    """
+
+    ma_ky: Str                               # -> dim_ky_danh_gia (loai_ky = THANG)
+    ma_chi_tieu_ksnk: Str                    # -> dim_chi_tieu_ksnk
+    ma_phong_ban: Str                        # -> dim_phong_ban, hoặc 'TOAN_VIEN'
+    so_ca_nhiem_khuan: Int | None            # TỬ SỐ — số ca (hoặc số lượt tuân thủ với VST)
+    so_ngay_nguy_co: Int | None              # MẪU SỐ — device-days / số ca PT / số cơ hội
+    ty_le: Float | None                      # do bên gửi tính — CHỈ để đối chiếu
+    nguong_ap_dung: Float | None             # trống → lấy ngưỡng trong dim_chi_tieu_ksnk
+    dat_nguong: Bool | None                  # bên gửi tự kết luận; ta tính lại theo chieu_tot
+    diem_danh_gia: Float | None              # điểm KSNK tự đánh giá (thang 5)
+    ghi_chu: str | None
+
+
+# ── Tài chính: doanh thu · viện phí · hồ sơ BHYT (M06) ──────────────────────
+#
+# BA NGHIỆP VỤ, một màn hình hai tab:
+#   * Doanh thu realtime — `fact_thu_ngan` (thực thu) + `fact_ke_hoach_doanh_thu`.
+#   * Chu kỳ doanh thu (RCM) — `fact_ra_soat_ho_so_bhyt`: clean claim rate,
+#     denial rate, days in A/R, danh sách hồ sơ đang xử lý.
+#   * Chi phí phát sinh — `fact_chi_dinh_dich_vu`. Spec ghi rõ "để lại để phân
+#     tích Giá thành": HÔM NAY KHÔNG ENDPOINT NÀO ĐỌC BẢNG NÀY. Khai và nạp vì nó
+#     là vế "chỉ định" của cặp "chỉ định vs thanh toán" mà chính card RPA nói tới,
+#     và vì DRG/Profitability (spec đánh Display = No) sẽ cần nó.
+#
+# SÁU QUYẾT ĐỊNH KHÁC FILE SPEC — cố ý, không phải sót:
+#
+# 1. BỎ MỌI KHOÁ THAY THẾ TỰ TĂNG (`dich_vu_key`, `ma_benh_ICD10_id`,
+#    `trang_thai_id`), theo đúng tiền lệ M07. Luồng này upsert theo khoá do BÊN
+#    GỬI mang sang; số tự tăng thì nạp lại lần hai ra dòng thứ hai. Khoá là mã
+#    nghiệp vụ (`ma_dich_vu`, `ma_benh_ICD10`, `ma_trang_thai_BHYT`).
+#    NGOẠI LỆ CÓ LÝ DO: `dim_doi_tuong_thanh_toan.doi_tuong_key` GIỮ NGUYÊN kiểu
+#    int. Bảng đó là danh mục ĐÓNG 4 dòng với id cố định do bên gửi ấn định (y như
+#    `dim_tai_bien`, `dim_trang_thai_kham`), và nó KHÔNG có cột mã nào khác — khoá
+#    duy nhất còn lại sẽ là `ten_doi_tuong`, tức đổi cách viết tên một lần là mọi
+#    fact treo khoá.
+#
+# 2. FACT MANG ĐÚNG TÊN KHOÁ CỦA DIM, không mang tên `*_key` của spec. Spec viết
+#    `benh_nhan_key` / `khoa_key` / `nhan_vien_key` / `dich_vu_key`; ở đây là
+#    `ma_benh_nhan` / `ma_phong_ban` / `ma_nhan_vien` / `ma_dich_vu` — TRÙNG TÊN
+#    PK của dim tương ứng. Lý do là kinh nghiệm đắt: hệ thống này đã có BA cặp
+#    khoá lệch tên (`ma_xn`↔`ma_dv_xn`, `ma_dich_vu`↔`ma_dv_phau_thuat`,
+#    `ma_trang_thai_RCA`↔`ma_trang_thai`), cặp nào cũng phải viết join bằng tay và
+#    cặp nào cũng đã có người viết sai một lần. Không tạo thêm cặp thứ tư khi
+#    không có gì bắt buộc.
+#    Còn đúng MỘT chỗ giữ tên riêng: `fact_ra_soat_ho_so_bhyt.ma_benh_chinh` (trỏ
+#    `dim_ma_benh_icd10.ma_benh_ICD10`) — ở đây VAI TRÒ "bệnh chính" là thông tin
+#    thật, đặt tên `ma_benh_ICD10` thì thêm bệnh kèm theo về sau là hết chỗ.
+#
+# 3. `dot_dieu_tri_key` TRÊN FACT ĐỔI THÀNH `luot_dieu_tri_id`. `dim_dot_dieu_tri`
+#    là SCD2 nên khoá của nó là khoá PHIÊN BẢN (đợt + mốc hiệu lực); trỏ fact vào
+#    một phiên bản thì phiếu thu đóng đinh vào đối tượng thanh toán TẠI LÚC ĐÓ, và
+#    mọi câu "đối tượng hiện hành" phải đi vòng. Fact trỏ vào khoá BỀN của đợt điều
+#    trị (`fact_dieu_tri.luot_dieu_tri_id` của M02 — cùng lúc là chỗ nối M06 với
+#    nội trú), còn phiên bản nào áp dụng thì suy bằng mốc thời gian. Đối tượng
+#    thanh toán TẠI GIAO DỊCH vẫn có: `doi_tuong_key` nằm thẳng trên fact.
+#
+# 4. BỐN BẢNG FACT ĐỀU ĐƯỢC THÊM KHOÁ. Spec không khai PK cho bảng nào cả, mà
+#    không có khoá thì upsert chỉ còn append — nạp lại một lô là nhân đôi doanh
+#    thu. `id_chi_dinh` / `id_thu_ngan` / `ma_ho_so` do bên gửi mang sang;
+#    `id_ke_hoach` do ingest tự dựng từ khoá ghép (`thang_key`, `ma_phong_ban`).
+#    `ma_ho_so` không phải bịa ra: chính bảng "Hồ sơ BHYT đang xử lý" của spec có
+#    cột Mã hồ sơ (BHYT-26-0841).
+#
+# 5. TÊN CỘT TRONG BẢNG FACT CỦA SPEC THẮNG PHẦN SQL CỦA SPEC — hai chỗ đặt hai
+#    tên cho cùng một thứ, giống hệt chuyện đã gặp ở M10:
+#        SQL viết          → cột thật ở đây
+#        so_tien_de_nghi   → bhxh_de_nghi_tt
+#        ngay_xuat_xml     → time_gui_ho_so
+#        ngay_nhan_ket_qua → time_BHXH_tra_ket_qua
+#        ly_do             → loi_RPA (lỗi RPA tự phát hiện) + de_xuat
+#    Và `time_ra vien` (có dấu cách, hiển nhiên là lỗi gõ) → `time_ra_vien`.
+#
+# 6. `dim_dich_vu_vien_phi` — KHÔNG đặt tên `dim_dich_vu` như spec. Tên đó ĐÃ BỊ
+#    CHIẾM bởi danh mục dịch vụ PHẪU THUẬT của M04 (PK `ma_dv_phau_thuat`), và hai
+#    bảng này khác hẳn nhau: bên kia chỉ có dịch vụ mổ, bên này là danh mục THU
+#    TIỀN của cả viện (Khám · CLS · Thuốc · VT · Giường · PTTT). Nạp đè lên nhau
+#    thì mất danh mục mổ mà không có lỗi nào báo.
+
+
+class DimDoiTuongThanhToan(RawDim):
+    """Đối tượng thanh toán — danh mục ĐÓNG 4 dòng: BHYT · Viện phí · Dịch vụ · BH tư nhân.
+
+    Giữ khoá int `doi_tuong_key` theo spec (ngoại lệ của quyết định #1 ở đầu
+    khối): bảng không có cột mã nào khác, và id của một danh mục 4 dòng do bên gửi
+    ấn định cố định — không phải số tự tăng theo lô nạp.
+
+    `nhom` ("Có BH" / "Không BH") là thứ gộp 4 đối tượng về 2 nhóm trên biểu đồ cơ
+    cấu. Suy từ tên được, nhưng suy bằng cách so chuỗi tiếng Việt thì thêm một đối
+    tượng mới ("BH hưu trí") là rơi nhầm nhóm mà không có gì báo.
+    """
+
+    doi_tuong_key: Int                       # PK: 1..4
+    ten_doi_tuong: str                       # BHYT | Viện phí | Dịch vụ | BH tư nhân
+    nhom: Str | None                         # Có BH | Không BH
+
+
+class DimDichVuVienPhi(RawDim):
+    """Danh mục dịch vụ THU TIỀN của cả viện — 1 dòng = 1 mã dịch vụ nguồn HIS.
+
+    ⚠️ TÊN BẢNG KHÔNG PHẢI `dim_dich_vu` như spec viết: tên đó đã là danh mục dịch
+    vụ PHẪU THUẬT của M04 (xem `DimDichVuPhauThuat`). Đây là quyết định #6 ở đầu
+    khối — đọc trước khi định "sửa lại cho khớp spec".
+
+    `don_gia_chuan` là ĐƠN GIÁ NIÊM YẾT của danh mục, KHÔNG phải số đo. Đơn giá
+    thật của một lần chỉ định nằm ở `fact_chi_dinh_dich_vu.don_gia` (snapshot lúc
+    chỉ định) — cùng lý do với `time_tieu_chuan_phau_thuat` bên M04: danh mục sửa
+    giá về sau thì hoá đơn cũ vẫn phải giữ giá lúc đó.
+    """
+
+    ma_dich_vu: Str                          # PK (mã nguồn HIS), vd XN001
+    ten_dich_vu: str
+    loai_dich_vu: Str                        # Khám | CLS | Thuốc | VT | Giường | PTTT
+    don_gia_chuan: Float | None              # đơn giá niêm yết (VNĐ)
+
+
+class DimMaBenhIcd10(RawDim):
+    """Danh mục ICD-10. Khoá là chính mã bệnh — bỏ `ma_benh_ICD10_id` tự tăng.
+
+    Viết hoa `ICD10` giữ theo spec, y như `ma_nhom_ABC` (M07) và `is_phan_cong_KCB`
+    (M01). ⚠️ Trino trả tên cột đã HẠ CHỮ THƯỜNG nên SQL phải viết
+    `ma_benh_icd10` KHÔNG bọc nháy kép; bọc `"ma_benh_ICD10"` mới là thứ làm hỏng câu.
+    """
+
+    ma_benh_ICD10: Str                       # PK, vd J18.9
+    ma_benh_ICD10_ten: str                   # tên bệnh (spec đặt tên cột như vậy)
+
+
+class DimTrangThaiHsBhyt(RawDim):
+    """Trạng thái hồ sơ BHYT do CƠ QUAN BẢO HIỂM trả về — danh mục ĐÓNG 4 mã.
+
+    `la_ket_qua_cuoi` là cột TÔI THÊM (spec không có), cùng vai trò với
+    `dim_trang_thai_rca.la_da_dong` của M10: nó phân đôi "hồ sơ ĐÃ có kết quả đối
+    soát" (Chấp nhận / Từ chối) với "chưa có" (Đang xử lý / Chưa gửi). Cả denial
+    rate lẫn days-in-A/R đều lấy MẪU SỐ là nhóm đã có kết quả — không có cột này
+    thì hai chỉ số phải so chuỗi tiếng Việt, và đổi cách diễn đạt mô tả một lần là
+    hỏng cả hai mà không có gì báo.
+    """
+
+    ma_trang_thai_BHYT: Str                  # PK: CHAP_NHAN | TU_CHOI | DANG_XU_LY | CHUA_GUI
+    mo_ta_trang_thai: str                    # CHẤP NHẬN | TỪ CHỐI | ĐANG XỬ LÝ | CHƯA GỬI
+    la_ket_qua_cuoi: Bool | None             # True = BHXH đã trả kết quả (Chấp nhận/Từ chối)
+
+
+class DimDotDieuTri(RawDim):
+    """Đợt điều trị theo PHIÊN BẢN (SCD2) — mỗi lần đổi đối tượng thanh toán là 1 dòng.
+
+    ⚠️ KHOÁ GHÉP (`luot_dieu_tri_id`, `hieu_luc_tu`) — `dot_dieu_tri_key` do
+    `upsert_batch` tự dựng, BÊN GỬI KHÔNG CẦN GỬI. Spec khai `dot_dieu_tri_key` là
+    "khoá theo version, tự tăng"; số tự tăng thì nạp lại lô cũ ra khoá mới và bản
+    ghi nhân đôi — đúng bẫy đã ghi ở đầu khối M07.
+
+    ⚠️ FACT KHÔNG TRỎ VÀO BẢNG NÀY (quyết định #3 ở đầu khối). Fact mang
+    `luot_dieu_tri_id` — khoá BỀN của đợt điều trị; phiên bản nào áp dụng thì suy
+    bằng mốc thời gian (`hieu_luc_tu <= mốc giao dịch < hieu_luc_den`).
+
+    `benh_nhan_key` giữ hậu tố `_key` theo spec nhưng CHỨA `ma_benh_nhan` — đúng
+    kiểu `fact_giuong_hang_ngay_snapshot.ma_benh_nhan_key` đã có.
+    """
+
+    luot_dieu_tri_id: Int                    # -> fact_dieu_tri.luot_dieu_tri_id (M02)
+    benh_nhan_key: Str                       # -> dim_benh_nhan.ma_benh_nhan
+    ngay_vao: str | None                     # ISO 'YYYY-MM-DD' — ngày vào viện
+    doi_tuong_key: Int | None                # -> dim_doi_tuong_thanh_toan (dùng để JOIN)
+    # Nhãn đối tượng tại phiên bản này, theo spec. Là SNAPSHOT tên, không phải khoá:
+    # join bằng cột này là join bằng chuỗi tiếng Việt.
+    doi_tuong_hien_hanh: str | None
+    hieu_luc_tu: str                         # ISO datetime — SCD2
+    hieu_luc_den: str | None                 # NULL = đang hiệu lực
+    is_current: Bool | None
+
+
+class FactChiDinhDichVu(RawDim):
+    """GRAIN = 1 DỊCH VỤ được chỉ định cho 1 bệnh nhân tại 1 thời điểm.
+
+    ⚠️ `thanh_tien` Ở ĐÂY LÀ CHI PHÍ PHÁT SINH (billed), KHÔNG PHẢI DOANH THU.
+    Chính spec ghi "CHƯA phải doanh thu". Doanh thu chỉ có một nguồn duy nhất là
+    `fact_thu_ngan` với `la_doanh_thu = true`; cộng hai bảng lại là đếm hai lần
+    cùng một đồng tiền. Chênh lệch giữa hai bảng mới là thứ đáng nhìn — đó đúng là
+    cái "chỉ định vs thanh toán lệch 1,2%" mà card RPA nói tới.
+
+    HÔM NAY KHÔNG ENDPOINT NÀO ĐỌC BẢNG NÀY (spec: "để lại để phân tích Giá
+    thành"). Vẫn khai và vẫn nạp — xem lý do ở đầu khối M06.
+
+    `trang_thai` ("Đã thu" / "Chưa thu") là degenerate dimension: mã nghiệp vụ nằm
+    thẳng trên fact, không có bảng dim. Đừng nhầm với `dim_tt_thanh_toan` của M01 —
+    bảng đó nói về trạng thái TẠM ỨNG của cả lượt khám, còn cột này nói về MỘT dòng
+    dịch vụ.
+    """
+
+    id_chi_dinh: Str                         # PK (bên gửi mang sang), vd CD20260727-00001
+    date_key: Int                            # -> dim_date.ngay_key (ngày chỉ định)
+    time_key: Int | None                     # -> dim_time (HHMM; dim_time hiện chốt theo GIỜ ⇒ HH00)
+    ma_benh_nhan: Str                        # -> dim_benh_nhan
+    ma_dich_vu: Str                          # -> dim_dich_vu_vien_phi
+    ma_phong_ban: Str                        # -> dim_phong_ban (khoa chỉ định)
+    ma_nhan_vien: Str | None                 # -> dim_nhan_vien (người chỉ định)
+    doi_tuong_key: Int | None                # -> dim_doi_tuong_thanh_toan
+    luot_dieu_tri_id: Int | None             # -> fact_dieu_tri; NULL = ngoại trú
+    so_luong: Float | None
+    don_gia: Float | None                    # snapshot đơn giá lúc chỉ định
+    thanh_tien: Float | None                 # = so_luong × don_gia — CHI PHÍ, không phải doanh thu
+    trang_thai: str | None                   # Đã thu | Chưa thu (degenerate)
+
+
+class FactThuNgan(RawDim):
+    """GRAIN = 1 DÒNG DỊCH VỤ trên 1 phiếu thu. NGUỒN DOANH THU DUY NHẤT của HDOS.
+
+    `la_doanh_thu` LÀ CỘT QUAN TRỌNG NHẤT CỦA BẢNG NÀY. Một phiếu thu chưa chắc là
+    doanh thu: tạm ứng là tiền GIỮ HỘ (bệnh nhân nộp trước, chưa tiêu thụ dịch vụ
+    nào), hoàn ứng là trả lại, miễn giảm là ghi giảm. Cộng hết vào thì doanh thu
+    ngày phình theo số lần bệnh nhân nạp tiền. Quy tắc spec:
+        la_doanh_thu = true  ⟺  (loai_phieu = 'Thu tiền' và ca NGOẠI TRÚ)
+                                HOẶC dòng thuộc phiếu QUYẾT TOÁN nội trú
+    Cột này là DẪN XUẤT nhưng được lưu tường minh, cùng lý do với
+    `fact_su_co_y_khoa.phan_loai_su_co` của M10: nó là thứ mọi truy vấn doanh thu
+    lọc theo, để trong một câu CASE thì mỗi endpoint tự viết lại một kiểu.
+
+    ⚠️ KIỂU BOOLEAN, không phải 1/0. SQL viết `WHERE f.la_doanh_thu`, KHÔNG viết
+    `= 1` — Trino không so boolean với số nguyên, cả câu hỏng chứ không phải lệch số.
+
+    NĂM CỘT TIỀN, KHÔNG ĐƯỢC CỘNG BỪA VÀO NHAU:
+        thanh_tien = bhyt_tra + bn_tra          (tổng dòng thu)
+        bn_tra     = bncct + bntt               (phần bệnh nhân, tách cùng chi trả / tự trả)
+    Cộng cả 5 cột là đếm phần bệnh nhân ba lần.
+
+    `time_vao_vien` / `time_ra_vien` chép xuống đây theo spec để bảng đứng một mình
+    vẫn trả lời được "phiếu này của đợt nằm viện nào" mà không phải join — với ca
+    ngoại trú thì cả hai NULL.
+    """
+
+    id_thu_ngan: Str                         # PK (bên gửi mang sang), vd TN20260727-00001
+    date_key: Int                            # -> dim_date.ngay_key (ngày thu)
+    time_key: Int | None                     # -> dim_time (HHMM) — nguồn của biểu đồ theo giờ
+    ma_benh_nhan: Str                        # -> dim_benh_nhan
+    ma_dich_vu: Str | None                   # -> dim_dich_vu_vien_phi (NULL với phiếu tạm ứng)
+    ma_phong_ban: Str                        # -> dim_phong_ban
+    ma_nhan_vien: Str | None                 # -> dim_nhan_vien (người thu)
+    doi_tuong_key: Int | None                # -> dim_doi_tuong_thanh_toan
+    luot_dieu_tri_id: Int | None             # -> fact_dieu_tri; NULL = ngoại trú
+    time_vao_vien: str | None                # ISO datetime; NULL với ngoại trú
+    time_ra_vien: str | None                 # spec ghi "time_ra vien" (có dấu cách) — lỗi gõ
+    so_phieu: Str                            # số phiếu thu (degenerate), vd PT-2026-04511
+    loai_phieu: str                          # Thu tiền | Tạm ứng | Hoàn ứng | Miễn giảm
+    thanh_tien: Float | None
+    bhyt_tra: Float | None
+    bn_tra: Float | None
+    bncct: Float | None                      # bệnh nhân CÙNG CHI TRẢ (phần đồng chi trả BHYT)
+    bntt: Float | None                       # bệnh nhân TỰ TRẢ (ngoài phạm vi BHYT)
+    la_doanh_thu: Bool | None                # cờ ghi nhận doanh thu — xem docstring
+
+
+class FactRaSoatHoSoBhyt(RawDim):
+    """GRAIN = 1 HỒ SƠ BHYT. Accumulating snapshot — dòng được CẬP NHẬT theo tiến độ.
+
+    Khác mọi fact còn lại của hệ thống (transaction fact, ghi một lần rồi thôi):
+    một hồ sơ đi qua đối soát nội bộ → gửi BHXH → nhận kết quả, và ba mốc đó lấp
+    dần vào CÙNG MỘT DÒNG. Upsert theo `ma_ho_so` chính là thứ làm việc đó chạy
+    được; đừng đổi sang append.
+
+    BỐN MỐC THỜI GIAN, ĐỪNG DÙNG LẪN:
+        time_doi_soat          — RPA/kế toán rà soát nội bộ (trước khi gửi)
+        time_gui_ho_so         — gửi lên cổng BHXH   → t0 của Days in A/R
+        time_BHXH_tra_ket_qua  — BHXH trả kết quả    → t1 của Days in A/R; NULL khi CHƯA GỬI
+        time_vao_vien / time_ra_vien — của đợt điều trị, KHÔNG phải của hồ sơ
+
+    `so_tien_rui_ro` CHỈ CÓ GIÁ TRỊ KHI `kq_ra_soat <> 'OK'` (spec). Card "Sai lệch
+    RPA phát hiện" cộng đúng cột này với đúng điều kiện đó — bỏ điều kiện là cộng
+    thêm những hồ sơ sạch có cột rủi ro sót lại từ lần rà soát trước.
+
+    `lan_nop_dau` = TRUE nghĩa là hồ sơ chưa từng bị trả về, đây là lần nộp đầu
+    tiên. Spec ghi ngược đời ("lần nộp đầu → Value: 0"), nhưng cột được đặt tên
+    `lan_nop_dau` nên TRUE phải nghĩa là "đúng, lần đầu" — khai bool theo đúng tên
+    cột, không theo con số ví dụ. Clean claim rate đếm chính cột này.
+    """
+
+    ma_ho_so: Str                            # PK, vd BHYT-26-0841 (hiện thẳng trên bảng)
+    ma_benh_nhan: Str                        # -> dim_benh_nhan
+    ma_phong_ban: Str                        # -> dim_phong_ban (khoa của hồ sơ)
+    # -> dim_ma_benh_icd10.ma_benh_ICD10. Tên KHÁC PK của dim, và đây là chỗ duy
+    # nhất của M06 cố ý lệch tên: "bệnh chính" là vai trò, không phải chỉ là mã.
+    ma_benh_chinh: Str | None
+    doi_tuong_key: Int | None                # -> dim_doi_tuong_thanh_toan
+    ma_nhan_vien: Str | None                 # -> dim_nhan_vien (người giám định)
+    luot_dieu_tri_id: Int | None             # -> fact_dieu_tri (M02)
+    time_vao_vien: str | None
+    time_ra_vien: str | None
+    tong_chi: Float | None                   # tổng tiền chi của đợt
+    bhxh_de_nghi_tt: Float | None            # ĐỀ NGHỊ BHXH thanh toán (spec SQL gọi so_tien_de_nghi)
+    bn_tu_tra: Float | None                  # bệnh nhân tự trả + cùng chi trả
+    kq_ra_soat: Str | None                   # kết quả RPA nội bộ: OK | Cần sửa
+    so_tien_rui_ro: Float | None             # dự kiến bị xuất toán; chỉ có khi kq_ra_soat <> OK
+    loi_RPA: str | None                      # mô tả lỗi RPA phát hiện (kéo từ báo cáo)
+    de_xuat: str | None                      # đề xuất xử lý (kéo từ báo cáo)
+    time_doi_soat: str | None
+    time_gui_ho_so: str | None
+    lan_nop_dau: Bool | None                 # True = lần nộp đầu tiên (clean claim)
+    trang_thai_hien_tai: Str | None          # -> dim_trang_thai_hs_bhyt.ma_trang_thai_BHYT
+    time_BHXH_tra_ket_qua: str | None        # NULL khi trạng thái là CHƯA GỬI
+
+
+class FactKeHoachDoanhThu(RawDim):
+    """GRAIN = 1 khoa × 1 THÁNG. Kế hoạch doanh thu do Phòng TCKT nhập.
+
+    ⚠️ KHOÁ GHÉP (`thang_key`, `ma_phong_ban`) — `id_ke_hoach` do `upsert_batch`
+    tự dựng, bên gửi không cần gửi. Không có khoá thì nhập lại kế hoạch tháng là
+    cộng thêm một bản nữa và mọi tỷ lệ "% kế hoạch" tụt một nửa.
+
+    ⚠️ `thang_key` LÀ YYYYMM (202607), KHÔNG PHẢI `ngay_key` YYYYMMDD. Spec ghi FK
+    "dim_date (cấp tháng)" nhưng `dim_date` khoá theo NGÀY, nên không có dòng nào
+    để join — muốn nối thì `nam * 100 + thang`. Đây là khác biệt phải nhớ khi tính
+    KẾ HOẠCH NGÀY: mart chỉ có cấp tháng, kế hoạch ngày phải suy ra bằng cách chia
+    đều cho số ngày trong tháng (chính spec ghi vậy), không phải một cột có sẵn.
+    """
+
+    thang_key: Int                           # YYYYMM, vd 202607
+    ma_phong_ban: Str                        # -> dim_phong_ban
+    ke_hoach_doanh_thu: Float | None         # VNĐ
+
+
 # Registry: tên bảng raw ⇄ schema. Thêm dimension mới = thêm 1 dòng ở đây.
 DIM_TABLES: dict[str, type[RawDim]] = {
     "dim_phong_ban": DimPhongBan,
@@ -729,6 +1455,31 @@ DIM_TABLES: dict[str, type[RawDim]] = {
     "dim_vat_tu": DimVatTu,                  # FK sang dim_dvt ⇒ khai SAU dim_dvt
     "dim_tai_bien": DimTaiBien,
     "dim_tu_vong": DimTuVong,
+    # Kho thuốc & VTYT (M07) — hai bảng phân nhóm khai TRƯỚC `dim_thuoc_vtyt` cho
+    # khớp thứ tự nạp: danh mục FK sang chúng nên nạp nhóm trước thì tra cứu mới
+    # không hụt (cùng lý do `dim_nhom_xn` đứng trước `dim_xet_nghiem`).
+    "dim_phan_nhom_abc": DimPhanNhomAbc,
+    "dim_phan_nhom_ven": DimPhanNhomVen,
+    "dim_kho": DimKho,
+    "dim_thuoc_vtyt": DimThuocVtyt,
+    # Chất lượng & ATNB (M10) — `dim_phan_tieu_chi_cl` khai TRƯỚC
+    # `dim_tieu_chi_chat_luong` (tiêu chí FK sang phần), cùng lý do
+    # `dim_nhom_xn` đứng trước `dim_xet_nghiem`.
+    "dim_loai_su_co": DimLoaiSuCo,
+    "dim_trang_thai_rca": DimTrangThaiRca,
+    "dim_phan_tieu_chi_cl": DimPhanTieuChiCl,
+    "dim_tieu_chi_chat_luong": DimTieuChiChatLuong,
+    "dim_ky_danh_gia": DimKyDanhGia,
+    "dim_chi_tieu_ksnk": DimChiTieuKsnk,
+    # Tài chính (M06). `dim_dot_dieu_tri` khai SAU `dim_doi_tuong_thanh_toan` cho
+    # khớp thứ tự nạp (nó FK sang bảng đó), cùng lý do `dim_nhom_xn` đứng trước
+    # `dim_xet_nghiem`. KHÔNG khai lại `dim_date`/`dim_time`/`dim_benh_nhan`/
+    # `dim_phong_ban`/`dim_nhan_vien` — M06 dùng chung 5 dim đã có.
+    "dim_doi_tuong_thanh_toan": DimDoiTuongThanhToan,
+    "dim_dich_vu_vien_phi": DimDichVuVienPhi,   # KHÁC `dim_dich_vu` (mổ, M04)
+    "dim_ma_benh_icd10": DimMaBenhIcd10,
+    "dim_trang_thai_hs_bhyt": DimTrangThaiHsBhyt,
+    "dim_dot_dieu_tri": DimDotDieuTri,          # SCD2, khoá ghép
 }
 
 FACT_TABLES: dict[str, type[RawDim]] = {
@@ -744,6 +1495,17 @@ FACT_TABLES: dict[str, type[RawDim]] = {
     # Phẫu thuật & gây mê (M04)
     "fact_phau_thuat": FactPhauThuat,
     "fact_vat_tu_phau_thuat": FactVatTuPhauThuat,   # con của fact_phau_thuat
+    # Kho thuốc & VTYT (M07) — PK ghép, xem `key_parts` trong silver.py.
+    "fact_ton_kho_snapshot": FactTonKhoSnapshot,
+    # Chất lượng & ATNB (M10) — hai bảng cuối dùng PK ghép.
+    "fact_su_co_y_khoa": FactSuCoYKhoa,
+    "fact_danh_gia_tieu_chi_chat_luong": FactDanhGiaTieuChiChatLuong,
+    "fact_giam_sat_nhiem_khuan": FactGiamSatNhiemKhuan,
+    # Tài chính (M06). `fact_ke_hoach_doanh_thu` dùng PK ghép.
+    "fact_chi_dinh_dich_vu": FactChiDinhDichVu,     # CHI PHÍ, không phải doanh thu
+    "fact_thu_ngan": FactThuNgan,                   # nguồn doanh thu DUY NHẤT
+    "fact_ra_soat_ho_so_bhyt": FactRaSoatHoSoBhyt,  # accumulating snapshot
+    "fact_ke_hoach_doanh_thu": FactKeHoachDoanhThu,
 }
 
 # Endpoint ingest phục vụ cả hai nhóm — tách dict ra chỉ để biết bảng nào là

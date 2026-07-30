@@ -28,7 +28,7 @@ class OrRoomsRepository(BasePhauThuatRepository):
         """
         return self._q(
             f"WITH ca_hom_nay AS ("
-            f"    SELECT f.* FROM {self.t('fact_phau_thuat')} f "
+            f"    SELECT f.* FROM {self.bang_ca()} f "
             f"    WHERE {self._trong_ngay_bao_cao()}"
             f"), dang_mo AS ("
             f"    SELECT * FROM ("

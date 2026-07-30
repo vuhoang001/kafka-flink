@@ -10,9 +10,9 @@
 
 Làm gì, theo thứ tự:
 
-  1. XOÁ SILVER — `DELETE FROM <silver>.<bảng>` cho 33 bảng, fact trước dim. Bảng
+  1. XOÁ SILVER — `DELETE FROM <silver>.<bảng>` cho 56 bảng, fact trước dim. Bảng
      chưa tồn tại thì bỏ qua (ingest sẽ tự tạo lúc nạp).
-  1b. XOÁ RAW   — xoá NDJSON dưới `hdos-raw/<bảng>/` của đúng 33 bảng đó.
+  1b. XOÁ RAW   — xoá NDJSON dưới `hdos-raw-seed/<bảng>/` của đúng 56 bảng đó.
      MẶC ĐỊNH LÀ XOÁ. Giữ lại raw thì "reset" chỉ đúng một nửa: mỗi lần chạy raw
      phình thêm một lô trong khi silver chỉ có bộ mới nhất, và người đi soi
      `hdos-raw/` không còn cách nào biết lô nào còn hiệu lực. Muốn giữ nhật ký
@@ -58,13 +58,33 @@ from seed_build import ANCHOR, ANCHOR_NOW, COLUMNS  # noqa: E402  (cùng thư m�
 
 # Cột ngày dạng số YYYYMMDD — tịnh tiến phải parse rồi format lại, không cộng thẳng.
 DATE_KEY_COLS = {"ngay_key", "date_key_chi_dinh", "date_key_tra_kq", "date_key"}
+# Khoá THÁNG dạng YYYYMM (`fact_ke_hoach_doanh_thu.thang_key`). Không dịch được
+# theo NGÀY: cộng số ngày vào một khoá tháng là vô nghĩa, mà để nguyên thì kế
+# hoạch vẫn ghi tháng 7 trong khi doanh thu đã trôi sang tháng 8 — card
+# "% kế hoạch" chia cho một mẫu số không tồn tại và hiện "—" mãi.
+#
+# Bước dịch tính bằng SỐ THÁNG giữa mốc neo và mốc neo đã dịch (xem `_buoc_thang`),
+# không phải days // 30: dịch 5 ngày từ 27/07 sang 01/08 là SANG THÁNG, còn dịch 5
+# ngày từ 10/07 thì không — phép chia xấp xỉ sai đúng ở những lần reset gần cuối tháng.
+MONTH_KEY_COLS = {"thang_key"}
 # Ngày sinh KHÔNG dịch — dịch thì tuổi bệnh nhân trôi theo mỗi lần reset.
-NO_SHIFT_COLS = {"ngay_sinh"}
+#
+# Mốc đầu/cuối KỲ ĐÁNH GIÁ (M10) cũng không dịch, vì lý do khác: chúng là mốc
+# LỊCH của chính `ma_ky` ("2026-Q2" bắt đầu 01/04/2026), mà `ma_ky` là chuỗi nên
+# không dịch được. Dịch một nửa thì quý 2 bắt đầu ngày 03/04 — kỳ đánh giá tự mâu
+# thuẫn với mã của nó. Hệ quả đã biết và chấp nhận: sau nhiều lần reset, dữ liệu
+# ca mổ/khám trôi sang tháng khác trong khi kỳ vẫn ghi 2026-Q3; vì thế mọi truy
+# vấn M10 neo theo KỲ MỚI NHẤT CÓ DỮ LIỆU chứ không theo `current_date`.
+NO_SHIFT_COLS = {"ngay_sinh", "ngay_bat_dau", "ngay_ket_thuc"}
 # Mã nghiệp vụ có nhúng ngày YYYYMMDD; vá luôn cho mã khớp ngày sau khi dịch.
 # `vat_tu_ca_mo_id` = "<ca_phau_thuat_id>-<nn>" nên phải vá cùng một nhịp với
 # `ca_phau_thuat_id`, không thì khoá con trỏ về ngày cũ trong khi FK đã dịch.
 ID_DATE_COLS = {"so_kham_benh_id", "ca_phau_thuat_id", "ma_mau", "ma_phieu_cd",
-                "accession_number", "vat_tu_ca_mo_id"}
+                "accession_number", "vat_tu_ca_mo_id",
+                # M06: mã chỉ định / mã phiếu thu cũng nhúng YYYYMMDD. Không vá thì
+                # `CD20260727-00012` nằm cạnh `date_key = 20260801` — mã nói một
+                # ngày, cột ngày nói một ngày khác, và người đi tra lỗi tin vào mã.
+                "id_chi_dinh", "id_thu_ngan"}
 # Khoá ngày SUY RA TỪ timestamp cùng hàng. Vì timestamp dịch cả phần giờ nên nó
 # có thể qua nửa đêm, trong khi cột ngày chỉ dịch theo ngày — lệch nhau là join
 # sang dim_date ra sai ngày. Tính lại từ timestamp đã dịch thì luôn khớp.
@@ -77,6 +97,7 @@ DERIVED_DATE_KEYS = {
 _TS = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _DKEY = re.compile(r"^\d{8}$")
+_MKEY = re.compile(r"^\d{6}$")
 _EMBEDDED = re.compile(r"(?<!\d)(\d{8})(?!\d)")
 
 THU_VN = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"]
@@ -84,6 +105,12 @@ NGAY_LE = {(1, 1), (4, 30), (5, 1), (9, 2)}
 
 # Thứ tự nạp: dim trước fact (COLUMNS đã khai đúng thứ tự đó).
 LOAD_ORDER = list(COLUMNS)
+
+
+def _buoc_thang(days: int) -> int:
+    """Số THÁNG mà mốc neo đi qua khi dịch `days` ngày. Xem `MONTH_KEY_COLS`."""
+    moi = ANCHOR + timedelta(days=days)
+    return (moi.year - ANCHOR.year) * 12 + (moi.month - ANCHOR.month)
 
 
 def shift_value(col: str, val: str, days: int, delta: timedelta) -> object:
@@ -102,6 +129,9 @@ def shift_value(col: str, val: str, days: int, delta: timedelta) -> object:
     if col in DATE_KEY_COLS and _DKEY.match(val):
         d = datetime.strptime(val, "%Y%m%d").date() + timedelta(days=days)
         return d.strftime("%Y%m%d")
+    if col in MONTH_KEY_COLS and _MKEY.match(val):
+        tong = int(val[:4]) * 12 + (int(val[4:]) - 1) + _buoc_thang(days)
+        return f"{tong // 12:04d}{tong % 12 + 1:02d}"
     if _TS.match(val):
         return (datetime.fromisoformat(val) + delta).strftime("%Y-%m-%dT%H:%M:%S")
     if _DATE.match(val):
@@ -309,6 +339,40 @@ def post_rows(base_url: str, table: str, rows: list[dict], api_key: str | None) 
         return {"code": 0, "body": str(e)[:400]}
 
 
+def kiem_quyen_ghi(base_url: str, api_key: str | None) -> None:
+    """Thử quyền ghi TRƯỚC KHI XOÁ. Sai key thì thoát, không đụng vào dữ liệu.
+
+    VÌ SAO CÓ HÀM NÀY — đã sập một lần trên .60 ngày 29/07/2026: thứ tự cũ là
+    xoá (Trino + MinIO, không cần key) rồi mới nạp (cần key). Chạy nhầm với key
+    sai thì bước xoá THÀNH CÔNG, bước nạp 401 toàn bộ, và demo trắng bảng — hỏng
+    do đúng cái lệnh lẽ ra phải dựng nó lại. Sai key là chuyện biết trước được,
+    nên phải biết trước khi xoá.
+
+    Cách thử KHÔNG ĐỂ LẠI DẤU VẾT: POST vào một tên bảng không tồn tại. Router
+    gọi `check_api_key` TRƯỚC `resolve_table` (xem ingest/router.py), nên
+      · key sai  → 401
+      · key đúng → 404
+    và không nhánh nào ghi gì cả. Đừng đổi thành POST `rows: []` — cái đó ăn 400
+    "Body rỗng", lẫn với lỗi thật.
+    """
+    r = post_rows(base_url, "__preflight_khong_ton_tai__", [{"x": 1}], api_key)
+    if r["code"] == 401:
+        raise SystemExit(
+            "\n✗ DỪNG TRƯỚC KHI XOÁ: ingest API từ chối key.\n"
+            f"  {base_url} trả 401 — {str(r['body'])[:200]}\n"
+            "  Truyền đúng --api-key / INGEST_API_KEY rồi chạy lại. Dữ liệu còn nguyên.")
+    if r["code"] == 0:
+        raise SystemExit(
+            f"\n✗ DỪNG TRƯỚC KHI XOÁ: không gọi được {base_url} — {str(r['body'])[:200]}\n"
+            "  Dữ liệu còn nguyên.")
+    # 404 = qua cửa auth, đúng như mong đợi. Mã khác (403/500…) cũng cho đi tiếp
+    # nhưng nói ra, vì nó không phải thứ hàm này biết cách phán.
+    if r["code"] != 404:
+        print(f"[tiền kiểm] mã lạ {r['code']} (chờ 404) — vẫn chạy tiếp: {str(r['body'])[:120]}")
+    else:
+        print("[tiền kiểm] key ghi hợp lệ.\n")
+
+
 def load(base_url: str, api_key: str | None, seed_dir: Path, tables: list[str],
          days: int, delta: timedelta, chunk: int, dry: bool) -> int:
     tong, loi = 0, 0
@@ -384,6 +448,8 @@ def main() -> int:
     # `--skip-wipe` nghĩa là "chỉ nạp đè, đừng xoá gì" nên nó chặn CẢ raw lẫn
     # silver — không thì cờ đó lại xoá mất raw đúng lúc người dùng bảo đừng xoá.
     if not args.skip_wipe:
+        if not args.dry_run:
+            kiem_quyen_ghi(args.base_url, args.api_key)
         wipe(tables, args.dry_run)
         print()
         if not args.keep_raw:

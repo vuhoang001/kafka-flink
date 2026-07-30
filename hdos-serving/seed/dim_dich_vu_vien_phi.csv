@@ -1,0 +1,51 @@
+ma_dich_vu,ten_dich_vu,loai_dich_vu,don_gia_chuan
+DV_KHAM01,Khám bệnh thường,Khám,150000
+DV_KHAM02,Khám cấp cứu,Khám,250000
+DV_XN_CBC,Tổng phân tích tế bào máu,CLS,65000
+DV_XN_HGB,Huyết sắc tố,CLS,30000
+DV_XN_PLT,Tiểu cầu,CLS,35000
+DV_XN_GLU,Glucose máu,CLS,25000
+DV_XN_K,Kali máu,CLS,28000
+DV_XN_NA,Natri máu,CLS,28000
+DV_XN_CRE,Creatinin,CLS,32000
+DV_XN_TRO,Troponin I,CLS,210000
+DV_XN_CUL,Cấy máu,CLS,320000
+DV_XN_URI,Cấy nước tiểu,CLS,180000
+DV_CT_SO_NAO,CT sọ não không cản quang,CLS,1200000
+DV_CT_NGUC,CT ngực có cản quang,CLS,1650000
+DV_CT_BUNG,CT bụng tổng quát,CLS,1650000
+DV_MRI_SO_NAO,MRI sọ não,CLS,2200000
+DV_MRI_COT_SONG,MRI cột sống thắt lưng,CLS,2200000
+DV_XQ_NGUC,X-quang ngực thẳng,CLS,120000
+DV_XQ_CHI,X-quang chi,CLS,120000
+DV_PT01,Phẫu thuật nội soi tiêu hóa,PTTT,6500000
+DV_PT02,Phẫu thuật nội soi lấy dị vật phổi - màng phổi,PTTT,8200000
+DV_PT03,Mổ lấy thai,PTTT,4800000
+DV_PT04,Phẫu thuật thay van tim,PTTT,42000000
+DV_PT05,Cắt ruột thừa nội soi,PTTT,4200000
+DV_PT06,Phẫu thuật kết hợp xương,PTTT,9500000
+DV_PT07,Cắt u tuyến giáp,PTTT,7200000
+DV_PT08,Phẫu thuật thoát vị bẹn,PTTT,5200000
+DV_GB_TH,Ngày giường thường,Giường,180000
+DV_GB_DV,Ngày giường dịch vụ,Giường,450000
+DV_GB_HS,Ngày giường hồi sức,Giường,1250000
+T0001,Paracetamol 500mg,Thuốc,1200
+T0007,Ceftriaxon 1g,Thuốc,62000
+T0015,"Natri clorid 0,9% 500ml",Thuốc,12000
+T0016,Glucose 5% 500ml,Thuốc,12000
+T0030,Omeprazol 20mg,Thuốc,2500
+T0031,Ondansetron 8mg/4ml,Thuốc,28000
+T0034,Propofol 200mg/20ml,Thuốc,78000
+T0004,Morphin 10mg/ml,Thuốc,32000
+VT0401,Bơm tiêm 10ml,VT,2500
+VT0402,Kim luồn tĩnh mạch 20G,VT,12000
+VT0403,Dây truyền dịch,VT,15000
+VT0404,Găng tay phẫu thuật vô khuẩn số 7,VT,9000
+VT0405,Gạc phẫu thuật vô khuẩn,VT,18000
+VT0406,Săng mổ vô khuẩn,VT,65000
+VT0407,Chỉ khâu Vicryl 3/0,VT,42000
+VT0408,Dao mổ số 11,VT,6000
+VT0409,Ống nội khí quản số 7.5,VT,85000
+VT0410,Bộ dụng cụ nội soi ổ bụng,VT,2400000
+VT0411,Trocar nội soi,VT,320000
+VT0412,Lưới nhân tạo thoát vị,VT,3800000

@@ -149,6 +149,160 @@ def default_phau_thuat_sources() -> PhauThuatSources:
 
 
 @dataclass(frozen=True)
+class ChuoiCungUngSources:
+    """Bộ nguồn cho module Chuỗi cung ứng — kho thuốc & VTYT (m07).
+
+    * `silver` — luồng ingest của TA: `fact_ton_kho_snapshot` + `dim_thuoc_vtyt`,
+      `dim_kho`, `dim_phan_nhom_abc`, `dim_phan_nhom_ven`. Nguồn của TOÀN BỘ phần
+      tồn kho: 4 card KPI, bảng danh sách, drawer chi tiết mặt hàng.
+    * `gold` — warehouse HIS của partner (`hdos_dw`). Ba endpoint kế thừa
+      `/inventory-real`, `/pharmacy-revenue`, `/consumption` đọc từ đây
+      (`mart_inventory_status`, `mart_pharmacy_revenue`, `mart_drug_consumption`).
+
+    HAI NGUỒN NÀY KHÔNG JOIN ĐƯỢC VỚI NHAU. Khoá mặt hàng lệch hẳn: silver dùng
+    `ma_thuoc_vtyt` ('T0001'), còn `dim_medicine` của partner dùng `medicineid`
+    kiểu số — đúng kiểu lệch `patientid` vs `ma_benh_nhan` đã ghi ở
+    `app/shared/gold.py`. Nối hai bên phải qua bảng ánh xạ, chưa có ai dựng.
+
+    Dùng CHUNG `HDOS_SILVER_SCHEMA` với m01/m02/m03/m04 — năm module không được
+    trỏ lệch nhau.
+    """
+
+    gold: Source    # warehouse + mart dược của partner
+    silver: Source  # silver luồng ingest — tồn kho theo lô × kho × ngày
+
+
+def default_chuoi_cung_ung_sources() -> ChuoiCungUngSources:
+    """Dựng bộ nguồn m07 từ ENV."""
+    return ChuoiCungUngSources(
+        gold=Source(gold.GOLD, time_is_varchar=False),
+        silver=Source(
+            os.environ.get("HDOS_SILVER_SCHEMA", "hdos_silver.hdos_silver"),
+            time_is_varchar=_flag("HDOS_SILVER_TIME_VARCHAR"),
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class ChatLuongSources:
+    """Bộ nguồn cho module Chất lượng & An toàn người bệnh (m10).
+
+    CHỈ MỘT NGUỒN, và đó là điều đáng nói: khác m02/m03/m04/m07 — những module có
+    thêm `gold` là mart của partner — M10 KHÔNG có gì bên phía partner để đọc.
+    Warehouse HIS chứa hoạt động khám chữa bệnh; còn 83 tiêu chí chất lượng, giám
+    sát nhiễm khuẩn và sổ sự cố y khoa là dữ liệu do PHÒNG QLCL và PHÒNG KSNK tự
+    nộp theo kỳ, không suy ra được từ HIS. Vì thế toàn bộ m10 sống trên silver
+    luồng ingest của ta.
+
+    ĐÃ BỎ endpoint `/surgery-safety` (đọc `mart_surgery_stats` của partner) trong
+    cùng đợt này: không consumer nào gọi nó — front-end M10 chỉ đọc /kpis,
+    /byt-criteria, /hai, /incidents. An toàn phẫu thuật theo khoa đã có ở
+    `/api/v1/m04/stats-by-department`, đúng module của nó. Giữ hai bản sao của
+    cùng một con số ở hai module là cách chắc chắn nhất để chúng trôi khác nhau.
+
+    Dùng CHUNG `HDOS_SILVER_SCHEMA` với m01/m02/m03/m04/m07 — sáu module không
+    được trỏ lệch nhau.
+    """
+
+    silver: Source  # silver luồng ingest — 6 dim + 3 fact của M10
+
+
+def default_chat_luong_sources() -> ChatLuongSources:
+    """Dựng bộ nguồn m10 từ ENV."""
+    return ChatLuongSources(
+        silver=Source(
+            os.environ.get("HDOS_SILVER_SCHEMA", "hdos_silver.hdos_silver"),
+            time_is_varchar=_flag("HDOS_SILVER_TIME_VARCHAR"),
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class TaiChinhSources:
+    """Bộ nguồn cho module Tài chính — doanh thu · viện phí · hồ sơ BHYT (m06).
+
+    CHỈ MỘT NGUỒN, giống m10 và vì một lý do gần giống: từ 30/07/2026 toàn bộ M06
+    sống trên silver luồng ingest (`fact_thu_ngan`, `fact_ke_hoach_doanh_thu`,
+    `fact_ra_soat_ho_so_bhyt`, `fact_chi_dinh_dich_vu` + 5 dim mới).
+
+    ĐÃ BỎ HẲN NGUỒN `gold` mà module này từng đọc (`mart_revenue_daily`,
+    `mart_revenue_by_service_object`, `mart_revenue_by_department`,
+    `mart_insurance_summary`). Đó là mart doanh thu của partner, và giữ lại sẽ tạo
+    HAI nguồn doanh thu song song cho cùng một màn hình — cách chắc chắn nhất để
+    hai con số trôi khác nhau. Ba khác biệt khiến chúng không thể hoà làm một:
+
+      * KHOÁ KHÔNG KHỚP. Mart dùng `patientid` / `departmentname` của HIS partner,
+        silver dùng `ma_benh_nhan` / `ma_phong_ban` — đã kiểm, 0 dòng trùng (xem
+        `app/shared/gold.py`).
+      * MART LÀ TỔNG CỘNG DỒN CẢ KỲ, không có cột ngày ở
+        `mart_revenue_by_service_object`; card "doanh thu hôm nay" không cắt được.
+      * ĐUÔI KỲ CỦA MART LÀ NGÀY CỤT (3 ngày cuối lần lượt 868.900 · 3.103.976 ·
+        50.861 VND so với ~700 triệu/ngày thường) — lấy ngày mới nhất ra "0,0 tỷ".
+
+    Executive Dashboard VẪN giữ cả hai tầng (silver trước, mart sau) vì nó phải
+    hiện được số ngay cả khi luồng ingest chưa nạp — xem `ExecutiveSources`.
+
+    Dùng CHUNG `HDOS_SILVER_SCHEMA` với m01/m02/m03/m04/m07/m10 — bảy module không
+    được trỏ lệch nhau.
+    """
+
+    silver: Source  # silver luồng ingest — 5 dim + 4 fact của M06
+
+
+def default_tai_chinh_sources() -> TaiChinhSources:
+    """Dựng bộ nguồn m06 từ ENV."""
+    return TaiChinhSources(
+        silver=Source(
+            os.environ.get("HDOS_SILVER_SCHEMA", "hdos_silver.hdos_silver"),
+            time_is_varchar=_flag("HDOS_SILVER_TIME_VARCHAR"),
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class ExecutiveSources:
+    """Bộ nguồn cho Executive Dashboard (màn tổng hợp toàn viện).
+
+    ĐIỂM KHÁC MỌI MODULE KHÁC: màn này KHÔNG có dim/fact riêng của nó. Nó chỉ TỔNG
+    HỢP LẠI những bảng các module nghiệp vụ đã nạp — `fact_kham_chua_benh` (M01),
+    `fact_giuong_thay_doi` + `fact_dieu_tri` + `dim_phong_ban` (M02),
+    `fact_thu_ngan` (M06). Vì thế đừng thêm bảng mới cho nó: chỗ nào cần số mới thì
+    bảng phải sinh ra ở module chủ của nghiệp vụ đó, dashboard đọc lại.
+
+    Hai bảng M02 KHÔNG thay thế nhau: `fact_giuong_thay_doi` đếm GIƯỜNG (công suất
+    giường, BOR), `fact_dieu_tri` đếm BỆNH NHÂN (card "BN nội trú"). Dùng lẫn là
+    chỗ đã làm tile BOR trên dashboard lệch tile cùng tên ở M02 — xem
+    `modules/dashboard/common/repository.py: bed_occupancy`.
+
+    * `silver` — luồng ingest của TA, nguồn CHÍNH của cả 4 widget. Dùng CHUNG biến
+      `HDOS_SILVER_SCHEMA` với m01/m02/m03/m04/m07/m10 — bảy module không được
+      trỏ lệch nhau, nếu không tile trên dashboard sẽ nói khác màn chi tiết mà
+      không ai hiểu tại sao.
+    * `gold` — warehouse HIS + mart của partner. CHỈ phần doanh thu dùng, và dùng
+      như NGUỒN DỰ PHÒNG: ba bảng doanh thu mà spec đặt tên (`fact_thu_ngan`,
+      `fact_ke_hoach_doanh_thu`, `dim_doi_tuong_thanh_toan`) HIỆN CHƯA CÓ trong
+      `contract/ingest_tables.json` — chưa nghiệp vụ nào nạp chúng. Cho tới lúc
+      có, hai widget doanh thu rơi về `mart_revenue_daily` /
+      `mart_revenue_by_service_object` — đúng nguồn màn M06 vẫn đọc, nên số trên
+      dashboard khớp M06 thay vì khớp mock.
+    """
+
+    silver: Source  # luồng ingest — nguồn chính của cả 4 widget
+    gold: Source    # mart partner — dự phòng cho 2 widget doanh thu (như M06)
+
+
+def default_executive_sources() -> ExecutiveSources:
+    """Dựng bộ nguồn Executive Dashboard từ ENV."""
+    return ExecutiveSources(
+        silver=Source(
+            os.environ.get("HDOS_SILVER_SCHEMA", "hdos_silver.hdos_silver"),
+            time_is_varchar=_flag("HDOS_SILVER_TIME_VARCHAR"),
+        ),
+        gold=Source(gold.GOLD, time_is_varchar=False),
+    )
+
+
+@dataclass(frozen=True)
 class NoiTruSources:
     """Bộ nguồn cho module Giường bệnh & Nội trú (m02).
 

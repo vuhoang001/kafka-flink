@@ -45,8 +45,21 @@ class BaseKcbRepository:
         return "date_diff('minute', time_dang_ky_kham, time_bat_dau_kham)"
 
     @property
-    def _ngay_moi_silver(self) -> str:
-        return f"(SELECT max(date(time_dang_ky_kham)) FROM {self.silver.table('fact_kham_chua_benh')})"
+    def _ngay_bao_cao_silver(self) -> str:
+        """Ngày báo cáo của các widget đọc thẳng SILVER = HÔM NAY (29/07/2026).
+
+        Trước đây là `max(date(time_dang_ky_kham))` — ngày mới nhất CÓ dữ liệu.
+        Bỏ vì nhãn trên màn hình nói "hôm nay" trong khi số là của ngày cũ: hôm
+        nào ingest chưa chạy thì dashboard vẫn hiện số hôm qua như thể vừa cập
+        nhật, không ai biết. Nay chưa nạp thì widget ra 0/rỗng — đó là tín hiệu
+        báo ingest chưa chạy, không phải lỗi hiển thị.
+
+        `current_date` theo timezone SESSION, mà session luôn Asia/Ho_Chi_Minh
+        (TRINO_TIMEZONE trong app/shared/trino_client.py) — khớp với giờ VN lưu
+        trong `time_dang_ky_kham`. Chạy session UTC thì từ 00:00–07:00 giờ VN sẽ
+        lọc nhầm sang ngày hôm trước.
+        """
+        return "current_date"
 
     # ── Fragment cho DM (mart đã tổng hợp) ───────────────────────────────────
     def _ngay_moi_nhat(self, table: str) -> str:

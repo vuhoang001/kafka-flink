@@ -1,136 +1,63 @@
-from fastapi import APIRouter, Query
+"""Executive Dashboard — ROUTER TỔNG (aggregator).
 
-from app.shared import data as shared
-from app.shared import gold
-from app.shared.trino_client import dmy, query_or
-from . import data
+Không còn chứa endpoint nào trực tiếp: mỗi NGHIỆP VỤ là một vertical slice trong
+`features/<ten>/` gồm router/service/repository/schemas riêng. File này chỉ gom các
+sub-router lại dưới cùng prefix /api/v1/dashboard.
 
-router = APIRouter(prefix="/api/v1/dashboard", tags=["Executive Dashboard"])
+Thêm nghiệp vụ mới = tạo 1 folder trong features/ rồi include router của nó ở đây.
+Phần dùng chung: `common/` (schemas chia sẻ, ngưỡng status, base repository, danh
+mục trạng thái khám, ánh xạ nhóm khoa), `dependencies.py` (wiring), `data.py` (mock).
+Nguồn dữ liệu: app/core/sources.py (ExecutiveSources → silver luồng ingest, gold mart
+partner cho phần doanh thu).
 
+BỐN WIDGET, theo đúng các dòng spec có Display = Yes:
+  /kpis              — 4 card KPI chính                      (spec 1–7)
+  /bed-occupancy     — Công suất giường theo khoa            (spec 10–13)
+  /care-status       — Tổng hợp tình hình khám chữa bệnh      (spec 15–22)
+  /revenue-breakdown — Phân loại doanh thu theo đối tượng    (spec 23–25)
 
-@router.get("/kpis")
-def kpis():
-    """6 KPI chính — lượt khám & doanh thu lấy từ gold mart (ngày mới nhất có data),
-    các card chưa có nguồn thật giữ mock."""
-    cards = [dict(c) for c in data.KPIS]
-    flow = query_or(
-        "SELECT date_key, so_luot_kham FROM mart_patient_flow_daily "
-        "ORDER BY date_key DESC LIMIT 2", None)
-    if flow:
-        trend = f"ngày {dmy(flow[0]['date_key'])}"
-        if len(flow) > 1 and flow[1]["so_luot_kham"]:
-            pct = (flow[0]["so_luot_kham"] - flow[1]["so_luot_kham"]) / flow[1]["so_luot_kham"] * 100
-            trend = f"{'▲' if pct >= 0 else '▼'} {abs(pct):.0f}% so hôm trước · {trend}"
-        cards[0] = {**cards[0], "value": flow[0]["so_luot_kham"], "trend": trend}
-    rev = query_or(
-        "SELECT date_key, doanh_thu FROM mart_revenue_daily "
-        "ORDER BY date_key DESC LIMIT 1", None)
-    if rev:
-        cards[1] = {**cards[1], "value": round(rev[0]["doanh_thu"] / 1e9, 2),
-                    "trend": f"ngày {dmy(rev[0]['date_key'])}"}
+BỐN DRILL-DOWN, mỗi tile KPI một cái (mở từ mũi tên trên tile):
+  /visits            ← tile "Lượt khám hôm nay"
+  /revenue-daily     ← tile "Doanh thu"
+  /inpatients        ← tile "BN nội trú"
+  /bor-by-department ← tile "BOR toàn viện"
 
-    # BN nội trú + BOR toàn viện — số thật từ fact_bed_stay × dim_department.
-    # Mốc ngày gắn vào trend: dữ liệu HIS dừng ~11/06, ghi "hôm nay" là nói dối.
-    depts = gold.with_bor(gold.bed_occupancy())
-    if depts:
-        asof = gold.census_date()
-        moc = f" · census {asof}" if asof else ""
-        dang_nam = sum(d["occupied"] for d in depts)
-        cards[2] = {**cards[2], "value": dang_nam,
-                    "trend": f"{len(depts)} khoa nội trú{moc}"}
-        bor = gold.bor_toan_vien(depts)
-        if bor is not None:
-            cao = max(depts, key=lambda d: d["bor_pct"])
-            cards[3] = {**cards[3], "value": bor,
-                        "trend": f"cao nhất {cao['name']} {cao['bor_pct']}%"}
+Cả bốn đều có phân trang + bộ lọc, và phần TỔNG HỢP của chúng đọc ĐÚNG truy vấn nền
+mà card KPI dùng (xem `features/kpis/repository.py`) — nên dải tổng hợp trong drawer
+luôn khớp con số trên tile vừa bấm, kể cả khi người dùng đang lọc còn một dòng.
 
-    # ĐÃ BỎ card thứ 7 "Tổng bệnh nhân" (27/07/2026). Nó đếm
-    # `iceberg.hdos_bronze.patient_cdc` — cả catalog `iceberg` lẫn luồng CDC
-    # (Debezium → Kafka → Flink → bronze) đều đã gỡ khỏi hệ thống. Query luôn hỏng,
-    # `query_or` nuốt lỗi trả None nên người dùng không thấy gì, nhưng mỗi lần mở
-    # dashboard lại đẻ một dòng lỗi Trino trong log — che mất lỗi thật.
-    # Muốn dựng lại tile này thì đếm trên `dim_benh_nhan` ở silver, đừng trỏ bronze.
-    return cards
+ĐIỀU KHÁC BIỆT SO VỚI M01–M04: màn này KHÔNG sở hữu dim/fact nào. Nó chỉ tổng hợp
+lại bảng của các module nghiệp vụ — `fact_kham_chua_benh` (M01),
+`fact_giuong_thay_doi` + `fact_dieu_tri` + `dim_phong_ban` (M02), `fact_thu_ngan`
+(M06, chưa nạp). Cần số mới thì bảng phải sinh ra ở module chủ của nghiệp vụ đó rồi
+dashboard đọc lại; đừng nạp bảng riêng cho dashboard, nếu không sẽ có hai nguồn cho
+cùng một con số.
 
+Vì là màn TỔNG HỢP, mỗi con số ở đây đều có một tile/bảng tương ứng ở màn chi tiết,
+và HAI BÊN PHẢI KHỚP. Đã sai một lần: /kpis đếm đợt điều trị cho BOR trong khi M02
+đếm giường → hai tile cùng tên "BOR toàn viện" hiện 76% và 68%. Thêm chỉ số mới thì
+tìm module chủ của nó và dùng ĐÚNG công thức bên đó, đừng tự viết lại từ fact.
+"""
 
-@router.get("/bed-occupancy")
-def bed_occupancy(
-    dept: str | None = Query(None, description="Lọc theo tên khoa (khớp một phần)"),
-    type: str | None = Query(None, description="Nhóm khoa: critical / ob / peds / surg / med"),
-    min_bor: int | None = Query(None, ge=0, le=100, description="Chỉ khoa có BOR >= N%"),
+from fastapi import APIRouter
+
+from .features.bed_occupancy.router import router as bed_occupancy
+from .features.bor_by_department.router import router as bor_by_department
+from .features.care_status.router import router as care_status
+from .features.inpatients.router import router as inpatients
+from .features.kpis.router import router as kpis
+from .features.legacy.router import router as legacy
+from .features.revenue_breakdown.router import router as revenue_breakdown
+from .features.revenue_daily.router import router as revenue_daily
+from .features.visits.router import router as visits
+
+router = APIRouter(prefix="/api/v1/dashboard")
+
+for _sub in (
+    kpis, bed_occupancy, care_status, revenue_breakdown,
+    # Drill-down của 4 card KPI (mở từ mũi tên trên tile).
+    visits, revenue_daily, inpatients, bor_by_department,
+    # Endpoint ngoài spec màn mới (mock) — xem docstring của slice.
+    legacy,
 ):
-    """Công suất giường theo khoa — số thật (13 khoa có so_giuong > 0).
-
-    Giữ nguyên shape mock (name/beds/occupied/type/bor_pct) → frontend không sửa gì.
-    Warehouse chưa sẵn sàng thì rơi về mock cũ.
-
-    Lọc bằng Python (13 dòng, không đáng đẩy xuống SQL).
-    """
-    rows = gold.with_bor(gold.bed_occupancy() or shared.DEPTS)
-    if dept:
-        rows = [d for d in rows if dept.lower() in d["name"].lower()]
-    if type:
-        rows = [d for d in rows if d["type"] == type.lower()]
-    if min_bor is not None:
-        rows = [d for d in rows if d["bor_pct"] >= min_bor]
-    return rows
-
-
-@router.get("/alerts")
-def alerts():
-    """Cảnh báo đang kích hoạt (top 4 trên dashboard)."""
-    return shared.ALERTS[:4]
-
-
-@router.get("/patient-flow")
-def patient_flow():
-    """Dòng bệnh nhân hôm nay."""
-    return {"stages": data.PATIENT_FLOW, "avg_tat_minutes": 23, "refresh": "5 phút"}
-
-
-@router.get("/revenue")
-def revenue():
-    """Cơ cấu doanh thu — số thật từ gold mart, map về đúng shape mock
-    (source/actual_pct/plan_pct); plan_pct lấy theo kế hoạch mock nếu trùng tên."""
-    rows = query_or(
-        "SELECT ten_doi_tuong AS source, doanh_thu "
-        "FROM mart_revenue_by_service_object ORDER BY doanh_thu DESC",
-        None,
-    )
-    if rows:
-        total = sum(r["doanh_thu"] for r in rows) or 1
-        plan = {b["source"]: b["plan_pct"] for b in data.REVENUE_BREAKDOWN}
-        breakdown = [
-            {"source": r["source"],
-             "actual_pct": round(r["doanh_thu"] / total * 100, 1),
-             "plan_pct": plan.get(r["source"], round(r["doanh_thu"] / total * 100, 1))}
-            for r in rows
-        ]
-    else:
-        breakdown = data.REVENUE_BREAKDOWN
-    summary = dict(data.REVENUE_SUMMARY)
-    rev = query_or(
-        "SELECT date_key, doanh_thu FROM mart_revenue_daily "
-        "ORDER BY date_key DESC LIMIT 1", None)
-    if rev:
-        summary["today_billion"] = round(rev[0]["doanh_thu"] / 1e9, 2)
-        summary["note"] = f"Doanh thu ngày {dmy(rev[0]['date_key'])} · gold mart"
-    return {"breakdown": breakdown, **summary}
-
-
-@router.get("/ems")
-def ems():
-    """Tóm tắt xe cấp cứu 115 (top 4)."""
-    return shared.EMS_VEHICLES[:4]
-
-
-@router.get("/pathways")
-def pathways():
-    """Clinical Pathway compliance (top 4)."""
-    return shared.PATHWAYS[:4]
-
-
-@router.get("/population-health")
-def population_health():
-    """Population Health registry (top 5)."""
-    return shared.REGISTRIES[:5]
+    router.include_router(_sub, tags=["Executive Dashboard"])

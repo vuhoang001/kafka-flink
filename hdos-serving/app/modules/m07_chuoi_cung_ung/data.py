@@ -1,11 +1,17 @@
-# M07 · Chuỗi cung ứng & Procurement — dữ liệu mẫu
-
-KPIS = [
-    {"label": "Tổng mã thuốc", "value": 2048, "trend": "ABC-VED phân loại", "status": "info"},
-    {"label": "Hết kho A-V", "value": 2, "trend": "Cần đặt khẩn", "status": "critical"},
-    {"label": "Sắp hết (<Min)", "value": 3, "trend": "EOQ auto", "status": "warning"},
-    {"label": "Sắp hết hạn 30 ngày", "value": 5, "trend": "FEFO ưu tiên", "status": "warning"},
-]
+# M07 · Chuỗi cung ứng & Procurement — DỮ LIỆU MẪU của 4 widget chưa có nguồn.
+#
+# Chỉ còn phục vụ `features/legacy_widgets/` (PO · vendor · cold-chain · thầu).
+# Endpoint đọc từ đây sẽ gắn `_mock: true` vào TỪNG DÒNG — xem docstring của
+# `legacy_widgets/service.py`.
+#
+# ⚠️ KHÔNG dùng file này làm fallback cho /kpis, /inventory hay 3 endpoint mart
+# partner. Ba nhóm đó đọc không được thì trả RỖNG kèm nhãn "chưa đọc được kho dữ
+# liệu": một con số mẫu rơi vào chỗ của số thật là thứ không ai phát hiện ra được
+# trên giao diện, và nó làm hỏng lòng tin vào cả những con số đang đúng.
+#
+# `KPIS` cũ ĐÃ BỎ: 4 card giờ tính từ `fact_ton_kho_snapshot` + `dim_thuoc_vtyt`
+# (`features/stock_kpis/`), trong đó "sắp hết" so với `sl_ton_min` của từng mã
+# thay vì ngưỡng chung 10 đơn vị như bản cũ.
 
 PURCHASE_ORDERS = [
     {"po": "PO-26-0889", "vendor": "Dược Hà Nội", "item": "Paracetamol 500mg × 1000 vỉ",

@@ -26,7 +26,13 @@ class CriticalValuesRepository(BaseClsRepository):
             f"       f.ref_low, f.ref_high, "
             f"       f.critical_low, f.critical_high, "
             f"       nv.ten_nhan_vien AS bs_dieu_tri, "
-            f"       CAST({self.ts('f.t_tra_kq')} AS varchar) AS t_tra_kq, "
+            # KHÔNG cast sang varchar: `CAST(timestamp AS varchar)` của Trino cho
+            # ra "2026-07-28 11:15:00.000000" — dấu CÁCH, không phải ISO-8601.
+            # Chuỗi đó đi thẳng ra JSON (bỏ qua `_jsonify`), FE parse hỏng và cột
+            # "Giờ trả KQ" hiện dấu gạch. Để nguyên kiểu timestamp thì
+            # `trino_client._jsonify` gọi .isoformat() → "2026-07-28T11:15:00",
+            # đúng thứ mọi endpoint khác đang trả (xem M02 /inpatients).
+            f"       {self.ts('f.t_tra_kq')} AS t_tra_kq, "
             f"       CAST(f.id_kq_xn AS varchar) AS id_kq_xn "
             f"FROM {self.t('fact_ket_qua_xn')} f "
             f"JOIN {self.t('dim_benh_nhan')} bn ON bn.ma_benh_nhan = f.ma_benh_nhan "

@@ -74,6 +74,47 @@ class BasePhauThuatRepository:
         """
         return self.db.query_or(sql, fallback)
 
+    # ── BẢNG PHẲNG: gộp về cấp ca trước khi đếm ─────────────────────────────
+    #
+    # ⚠️ TỪ 28/07/2026 `fact_phau_thuat` CÓ HẠT = 1 VẬT TƯ × 1 CA (theo yêu cầu
+    # chủ dự án: mọi thứ ghim vào một bản ghi, không tách bảng con). Nghĩa là
+    # `ca_phau_thuat_id` KHÔNG CÒN DUY NHẤT — một ca dùng 6 loại vật tư thì có 6
+    # dòng, 22 cột cấp ca lặp lại y hệt.
+    #
+    # Hệ quả nếu đọc thẳng bảng gốc:
+    #   · `count(*)`            → 281 thay vì 46 ca
+    #   · `avg(thời gian mổ)`   → lệch, vì ca nhiều vật tư bị cân nặng hơn
+    #   · `count_if(tai_bien<>0)` → đếm thừa gấp số vật tư của ca đó
+    #
+    # Nên MỌI truy vấn cấp CA phải đi qua `bang_ca()` thay vì `t('fact_phau_thuat')`.
+    # Chỉ truy vấn về VẬT TƯ mới đọc bảng gốc.
+    #
+    # Dùng `DISTINCT` chứ không `GROUP BY … row_number()`: 22 cột cấp ca giống hệt
+    # nhau trên mọi dòng của cùng một ca (bộ sinh chép nguyên), nên DISTINCT là đủ
+    # và rẻ hơn. Nếu về sau bên gửi để chúng lệch nhau giữa các dòng thì DISTINCT
+    # sẽ nhân dòng trở lại — lúc đó phải đổi sang lấy dòng đầu theo row_number,
+    # và đó cũng là dấu hiệu dữ liệu nguồn đang mâu thuẫn.
+    _COT_CAP_CA = (
+        "ca_phau_thuat_id, benh_nhan_ma, benh_nhan_ten, ma_phong_ban, ma_phong_mo, "
+        "ma_dich_vu, ten_dich_vu, phuong_phap_pttt, phuong_phap_vo_cam, "
+        "time_bat_dau_phau_thuat, time_ket_thuc_phau_thuat, time_tieu_chuan_phau_thuat, "
+        "ma_trang_thai_phong_mo, bac_si_pt, phu_mo_1, phu_mo_2, bac_si_gay_me, "
+        "phu_me_1, phu_me_2, dieu_duong, ma_tt_tai_bien, ma_tinh_trang_tv, ngay_key"
+    )
+
+    def bang_ca(self) -> str:
+        """Sub-query CẤP CA (đã khử trùng lặp do vật tư nhân dòng).
+
+        TÊN LÀ `bang_ca`, KHÔNG PHẢI `ca_mo`: `SurgeryCasesRepository` đã có sẵn
+        một method tên `ca_mo(loai, limit, …)` trả danh sách ca. Đặt trùng tên thì
+        lớp con CHE method của lớp cha, và lời gọi `self.ca_mo()` trong SQL rơi vào
+        method kia — đã vấp: /surgeries trả 500 "missing 2 required positional
+        arguments". Kế thừa mà đặt trùng tên là lỗi im lặng ở mọi lớp con khác.
+
+        Dùng thay cho `self.t('fact_phau_thuat')` ở mọi truy vấn đếm/thống kê ca.
+        """
+        return f"(SELECT DISTINCT {self._COT_CAP_CA} FROM {self.t('fact_phau_thuat')})"
+
     # ── Tên bảng & biểu thức thời gian ───────────────────────────────────────
     def t(self, name: str) -> str:
         """Tên bảng silver đủ catalog.schema (đọc từ HDOS_SILVER_SCHEMA)."""
@@ -105,15 +146,21 @@ class BasePhauThuatRepository:
 
     # ── Ngày báo cáo ─────────────────────────────────────────────────────────
     def _ngay_neo(self) -> str:
-        """SQL CON: ngày báo cáo = ngày có ca mổ mới nhất."""
-        return (f"(SELECT max(date({self.ts('time_bat_dau_phau_thuat')})) "
-                f"FROM {self.t('fact_phau_thuat')})")
+        """SQL CON: ngày báo cáo = HÔM NAY.
+
+        Trước 29/07/2026 là `max(date(time_bat_dau_phau_thuat))` — ngày có ca mổ
+        mới nhất. Đổi cùng lúc với M01/M03 để cả ba module nói về cùng một ngày;
+        lý do đầy đủ ghi ở `m03_can_lam_sang/common/repository.py`.
+        """
+        return "current_date"
 
     def ngay_bao_cao(self) -> str | None:
-        """Ngày báo cáo dạng ISO ('2026-07-27'). None nếu chưa đọc được / bảng rỗng."""
-        rows = self._q(
-            f"SELECT max(date({self.ts('time_bat_dau_phau_thuat')})) AS d "
-            f"FROM {self.t('fact_phau_thuat')}", None)
+        """Ngày báo cáo dạng ISO ('2026-07-29') = hôm nay. None nếu Trino không đọc được.
+
+        Hỏi Trino chứ không dùng `date.today()` của Python — ngày phải là ngày mà
+        QUERY nhìn thấy (timezone session Asia/Ho_Chi_Minh), xem `bay_gio()`.
+        """
+        rows = self._q("SELECT current_date AS d", None)
         return str(rows[0]["d"]) if rows and rows[0]["d"] else None
 
     def _trong_ngay_bao_cao(self, alias: str = "f") -> str:

@@ -515,9 +515,17 @@ TABLE_SPECS = {
         ],
     },
     "fact_phau_thuat": {
-        "key": "ca_phau_thuat_id",       # GRAIN = 1 ca phẫu thuật
+        # GRAIN = 1 vật tư × 1 ca (bảng phẳng, đổi 28/07/2026). PK GHÉP
+        # (ca_phau_thuat_id, ma_vtth_phong_mo) — `ca_vtth_id` do upsert tự dựng.
+        # Ca không dùng vật tư ⇒ ma_vtth_phong_mo NULL ⇒ _compose_key trả None ⇒
+        # dòng chỉ được append chứ không overwrite. Chấp nhận được: gửi lại ca đó
+        # sẽ thêm dòng trùng, nên bên gửi phải điền một mã vật tư quy ước
+        # (vd 'KHONG_DUNG') nếu muốn upsert sạch.
+        "key": "ca_vtth_id",
+        "key_parts": ("ca_phau_thuat_id", "ma_vtth_phong_mo"),
         "cols": [
-            ("ca_phau_thuat_id", pa.string(), _str),   # vd PT20260727-001
+            ("ca_vtth_id", pa.string(), _str),         # tự sinh: "<ca>_<ma_vtth>"
+            ("ca_phau_thuat_id", pa.string(), _str),   # KHÔNG còn duy nhất (vd PT20260727-001)
             ("benh_nhan_ma", pa.string(), _str),       # -> dim_benh_nhan
             ("benh_nhan_ten", pa.string(), _str),
             ("ma_phong_ban", pa.string(), _str),       # -> dim_phong_ban
@@ -542,6 +550,10 @@ TABLE_SPECS = {
             ("ma_tt_tai_bien", pa.int32(), _int),      # -> dim_tai_bien (0 = không)
             ("ma_tinh_trang_tv", pa.int32(), _int),    # -> dim_tu_vong (0 = không)
             ("ngay_key", pa.int32(), _int),            # -> dim_date
+            # ── Vật tư tiêu hao — 3 cột làm bảng này thành PHẲNG ─────────────
+            ("ma_vtth_phong_mo", pa.string(), _str),   # -> dim_vat_tu / dim_thuoc_vtyt
+            ("dvt", pa.string(), _str),                # -> dim_dvt.dvt_ma
+            ("so_luong_vtth", pa.float64(), _float),
         ],
     },
     "fact_vat_tu_phau_thuat": {
@@ -572,6 +584,379 @@ TABLE_SPECS = {
             ("dung_luong_da_dung_gb", pa.float64(), _float),
             ("tong_dung_luong_gb", pa.float64(), _float),
             ("ty_le_su_dung", pa.float64(), _float),   # %, bên gửi tính sẵn
+        ],
+    },
+    # ── Kho thuốc & VTYT (M07) ───────────────────────────────────────────────
+    # Hai bảng phân nhóm là danh mục ĐÓNG 3 mã, nhưng vẫn đi qua ingest như mọi
+    # bảng khác: mô tả nhóm là thứ bệnh viện sửa (đổi ngưỡng giá trị của A/B/C),
+    # hard-code trong code thì mỗi lần sửa lại phải build lại image.
+    "dim_phan_nhom_abc": {
+        "key": "ma_nhom_ABC",
+        "cols": [
+            ("ma_nhom_ABC", pa.string(), _str),      # A | B | C
+            ("mo_ta_nhom_ABC", pa.string(), _str),
+        ],
+    },
+    "dim_phan_nhom_ven": {
+        "key": "ma_nhom_VEN",
+        "cols": [
+            ("ma_nhom_VEN", pa.string(), _str),      # V | E | N
+            ("mo_ta_nhom_VEN", pa.string(), _str),
+        ],
+    },
+    "dim_kho": {
+        "key": "ma_kho",
+        "cols": [
+            ("ma_kho", pa.string(), _str),
+            ("ten_kho", pa.string(), _str),
+        ],
+    },
+    "dim_thuoc_vtyt": {
+        # Danh mục kho ĐẦY ĐỦ — khác `dim_vat_tu` (chỉ vật tư thấy trong ca mổ).
+        "key": "ma_thuoc_vtyt",
+        "cols": [
+            ("ma_thuoc_vtyt", pa.string(), _str),    # T0001 / VT0402
+            ("ten_thuoc_vtyt", pa.string(), _str),
+            ("ten_hoat_chat", pa.string(), _str),    # NULL với VTYT / hoá chất
+            ("ma_duong_dung", pa.string(), _str),    # mã BYT "1.01"
+            ("duong_dung", pa.string(), _str),
+            ("ham_luong", pa.string(), _str),
+            ("so_dang_ky", pa.string(), _str),
+            ("don_vi_tinh", pa.string(), _str),      # CHUỖI, không FK sang dim_dvt
+            ("ma_nhom_byt", pa.string(), _str),
+            ("phan_loai", pa.string(), _str),
+            ("co_dau_thau", pa.bool_(), _bool),      # spec ghi TINYINT 1/0 → chuẩn hoá bool
+            ("so_qd_thau", pa.string(), _str),
+            ("so_luong_thau", pa.float64(), _float),
+            ("don_gia_thau", pa.float64(), _float),
+            # NGƯỠNG cảnh báo, không phải số đo. float vì spec khai numeric và có
+            # đơn vị chia lẻ (0.5 chai) — ép int là mất phần thập phân, im lặng.
+            ("sl_ton_min", pa.float64(), _float),
+            ("ma_nhom_ABC", pa.string(), _str),      # -> dim_phan_nhom_abc
+            ("ma_nhom_VEN", pa.string(), _str),      # -> dim_phan_nhom_ven
+        ],
+    },
+    "fact_ton_kho_snapshot": {
+        # PK GHÉP (ngay_key, ma_kho, ma_thuoc_vtyt, so_lo) — bảng thứ hai dùng
+        # `key_parts` sau fact_pacs_storage. `id_ton_kho` do upsert_batch tự dựng,
+        # bên gửi không cần gửi.
+        #
+        # Vì sao đủ 4 thành phần: cùng một lô của cùng một mã CÓ THỂ nằm ở hai kho
+        # (kho chẵn + kho lẻ), nên thiếu `ma_kho` là hai dòng đè nhau và tổng tồn
+        # tụt mất một nửa mà không có lỗi nào báo.
+        "key": "id_ton_kho",
+        "key_parts": ("ngay_key", "ma_kho", "ma_thuoc_vtyt", "so_lo"),
+        "cols": [
+            ("id_ton_kho", pa.string(), _str),       # tự sinh: "<ngay>_<kho>_<ma>_<lo>"
+            ("ngay_key", pa.int32(), _int),          # -> dim_date.ngay_key — NGÀY CHỐT
+            ("ma_thuoc_vtyt", pa.string(), _str),    # -> dim_thuoc_vtyt
+            ("ma_kho", pa.string(), _str),           # -> dim_kho
+            ("so_lo", pa.string(), _str),
+            ("han_su_dung", pa.date32(), _date),     # hạn của LÔ, không phải của mã
+            ("sl_ton_kho", pa.float64(), _float),    # tồn của (lô × kho) tại ngày chốt
+        ],
+    },
+    # ── Chất lượng & An toàn người bệnh (M10) ─────────────────────────────────
+    #
+    # Khoá của 6 dim là MÃ NGHIỆP VỤ, không phải `id_*` tự tăng của bên gửi — lý
+    # do đầy đủ ở khối chú thích M10 trong `schemas.py`. Cột `id_*` vẫn khai để
+    # không mất dữ liệu, nhưng không truy vấn nào join bằng nó.
+    "dim_loai_su_co": {
+        "key": "ma_loai_su_co",
+        "cols": [
+            ("id_loai_su_co", pa.int32(), _int),
+            ("ma_loai_su_co", pa.string(), _str),        # NC0 | NC1 | NC2 | NC3
+            ("loai_su_co_decs", pa.string(), _str),      # spec ghi "decs" — giữ nguyên
+        ],
+    },
+    "dim_trang_thai_rca": {
+        # PK tên `ma_trang_thai`, còn FK bên fact tên `ma_trang_thai_RCA` — LỆCH
+        # TÊN theo spec, join phải viết tay (đúng kiểu ma_xn ↔ ma_dv_xn của M03).
+        "key": "ma_trang_thai",
+        "cols": [
+            ("ma_trang_thai", pa.string(), _str),
+            ("mo_ta_trang_thai_RCA", pa.string(), _str),
+            ("la_da_dong", pa.bool_(), _bool),           # True = trạng thái CUỐI (đã đóng hồ sơ)
+        ],
+    },
+    "dim_phan_tieu_chi_cl": {
+        "key": "ma_phan",
+        "cols": [
+            ("id_phan_tieu_chi", pa.int32(), _int),
+            ("ma_phan", pa.string(), _str),              # A | B | C | D | E
+            ("ten_phan", pa.string(), _str),
+            ("so_tieu_chi", pa.int32(), _int),           # 19 | 14 | 35 | 11 | 4
+        ],
+    },
+    "dim_tieu_chi_chat_luong": {
+        "key": "ma_tieu_chi",
+        "cols": [
+            ("id_tieu_chi", pa.int32(), _int),
+            ("ma_tieu_chi", pa.string(), _str),          # A1.1 / C10.2 / E2.1
+            ("ten_tieu_chi", pa.string(), _str),
+            ("ma_phan", pa.string(), _str),              # -> dim_phan_tieu_chi_cl
+            ("ma_chuong", pa.string(), _str),            # A1 / C10 — cấp giữa phần và tiêu chí
+            ("ten_chuong", pa.string(), _str),
+            # THANG ĐIỂM, không phải số đo. Giao diện đọc từ đây thay vì hard-code 5.
+            ("diem_toi_da", pa.int32(), _int),
+            ("phien_ban_bo_tieu_chi", pa.string(), _str),
+            ("la_tieu_chi_dac_thu", pa.bool_(), _bool),  # True = 4 tiêu chí phần E
+        ],
+    },
+    "dim_ky_danh_gia": {
+        # Dùng CHUNG cho quý (83 tiêu chí) và tháng (KSNK) — `ma_ky` duy nhất toàn
+        # bảng vì "2026-Q2" và "2026-M07" không bao giờ đụng nhau.
+        "key": "ma_ky",
+        "cols": [
+            ("id_ky_danh_gia", pa.int32(), _int),
+            ("ma_ky", pa.string(), _str),                # 2026-Q2 | 2026-M07
+            ("ten_ky", pa.string(), _str),
+            ("loai_ky", pa.string(), _str),              # THANG | QUY | NUA_NAM | NAM
+            ("nam", pa.int32(), _int),
+            # Thứ tự TRONG NĂM. Sắp kỳ bằng (nam, so_ky) là phép so số; cắt chuỗi
+            # `ma_ky` thì đổi quy ước đặt mã một lần là hỏng thứ tự "kỳ trước".
+            ("so_ky", pa.int32(), _int),
+            ("ngay_bat_dau", pa.date32(), _date),
+            ("ngay_ket_thuc", pa.date32(), _date),
+        ],
+    },
+    "dim_chi_tieu_ksnk": {
+        "key": "ma_chi_tieu_ksnk",
+        "cols": [
+            ("id_chi_tieu_ksnk", pa.int32(), _int),
+            ("ma_chi_tieu_ksnk", pa.string(), _str),     # CLABSI|CAUTI|VAP|SSI|HAI_CHUNG|VST
+            ("ten_chi_tieu_ksnk", pa.string(), _str),
+            ("nhom_chi_tieu", pa.string(), _str),        # THIET_BI | PHAU_THUAT | TUAN_THU
+            ("ten_tu_so", pa.string(), _str),
+            ("ten_mau_so", pa.string(), _str),
+            ("he_so_quy_doi", pa.int32(), _int),         # 1000 (ngày-thiết bị) | 100 (lượt)
+            ("don_vi_tinh", pa.string(), _str),
+            ("nguong_khuyen_cao_who", pa.float64(), _float),
+            ("nguong_noi_bo", pa.float64(), _float),     # ưu tiên hơn ngưỡng WHO nếu có
+            # THAP_TOT | CAO_TOT. Thiếu cột này là giao diện tô màu NGƯỢC cho VST.
+            ("chieu_tot", pa.string(), _str),
+        ],
+    },
+    "fact_su_co_y_khoa": {
+        "key": "id_su_co",                               # degenerate, vd "SC-26-0041"
+        "cols": [
+            ("id_su_co", pa.string(), _str),
+            ("phan_loai_su_co", pa.string(), _str),      # "Sự cố" | "Near-miss" (NC0)
+            ("ma_loai_su_co", pa.string(), _str),        # -> dim_loai_su_co
+            # LỆCH TÊN với PK của dim (`ma_trang_thai`) — theo spec. SQL viết
+            # `f.ma_trang_thai_rca` chữ thường, KHÔNG bọc nháy kép.
+            ("ma_trang_thai_RCA", pa.string(), _str),
+            ("ma_phong_ban", pa.string(), _str),         # -> dim_phong_ban
+            ("mo_ta_su_co", pa.string(), _str),          # KHÁC dim_loai_su_co.loai_su_co_decs
+            ("time_ghi_nhan_su_co", pa.timestamp("us"), _ts),
+            ("time_deadline_xu_ly", pa.timestamp("us"), _ts),
+        ],
+    },
+    "fact_danh_gia_tieu_chi_chat_luong": {
+        # PK GHÉP theo đúng GRAIN spec tuyên bố. Mẫu file import của phòng QLCL
+        # KHÔNG có cột id — bắt họ tự cấp id là chắc chắn sai.
+        "key": "id_ket_qua_danh_gia",
+        "key_parts": ("ma_ky", "ma_tieu_chi", "ma_phong_ban"),
+        "cols": [
+            ("id_ket_qua_danh_gia", pa.string(), _str),  # tự sinh: "<ky>_<tieu_chi>_<khoa>"
+            ("ma_ky", pa.string(), _str),                # -> dim_ky_danh_gia (QUY)
+            ("ma_tieu_chi", pa.string(), _str),          # -> dim_tieu_chi_chat_luong
+            ("ma_phan", pa.string(), _str),              # -> dim_phan_tieu_chi_cl
+            ("ma_phong_ban", pa.string(), _str),         # -> dim_phong_ban | 'TOAN_VIEN'
+            # NULL = chưa đánh giá / không áp dụng. Đi cặp với `co_du_lieu`.
+            ("diem_danh_gia", pa.float64(), _float),
+            ("co_du_lieu", pa.bool_(), _bool),           # False → KHÔNG vào mẫu số trung bình
+            ("ban_ghi_hieu_luc", pa.bool_(), _bool),     # False = bản ghi đã bị thay thế
+            ("nguon_du_lieu", pa.string(), _str),        # TU_DONG|NHAP_STRUCTURED|KHAO_SAT
+            ("ghi_chu", pa.string(), _str),
+        ],
+    },
+    "fact_giam_sat_nhiem_khuan": {
+        "key": "id_giam_sat",
+        "key_parts": ("ma_ky", "ma_chi_tieu_ksnk", "ma_phong_ban"),
+        "cols": [
+            ("id_giam_sat", pa.string(), _str),          # tự sinh: "<ky>_<chi_tieu>_<khoa>"
+            ("ma_ky", pa.string(), _str),                # -> dim_ky_danh_gia (THANG)
+            ("ma_chi_tieu_ksnk", pa.string(), _str),     # -> dim_chi_tieu_ksnk
+            ("ma_phong_ban", pa.string(), _str),         # -> dim_phong_ban | 'TOAN_VIEN'
+            # TỬ SỐ và MẪU SỐ đều BẮT BUỘC — tỷ lệ là số phi cộng, chỉ có tỷ lệ thì
+            # mọi con số tổng hợp lên toàn viện đều sai không sửa được.
+            ("so_ca_nhiem_khuan", pa.int32(), _int),
+            ("so_ngay_nguy_co", pa.int32(), _int),
+            ("ty_le", pa.float64(), _float),             # bên gửi tính — CHỈ để đối chiếu
+            ("nguong_ap_dung", pa.float64(), _float),
+            ("dat_nguong", pa.bool_(), _bool),
+            ("diem_danh_gia", pa.float64(), _float),     # điểm KSNK tự đánh giá (thang 5)
+            ("ghi_chu", pa.string(), _str),
+        ],
+    },
+    # ── Tài chính: doanh thu · viện phí · hồ sơ BHYT (M06) ───────────────────
+    #
+    # Sáu quyết định khác spec (bỏ surrogate · fact mang tên khoá của dim · fact
+    # trỏ `luot_dieu_tri_id` thay vì khoá phiên bản SCD2 · thêm PK cho 4 fact ·
+    # tên cột lấy theo bảng Fact chứ không theo SQL của spec · đổi tên
+    # `dim_dich_vu` → `dim_dich_vu_vien_phi`) ghi đầy đủ ở khối M06 trong
+    # `schemas.py`. KHÔNG khai lại `dim_date`/`dim_time`/`dim_benh_nhan`/
+    # `dim_phong_ban`/`dim_nhan_vien` — dùng chung bản đã có.
+    "dim_doi_tuong_thanh_toan": {
+        # Danh mục ĐÓNG 4 dòng, id cố định do bên gửi ấn định — đây là ngoại lệ
+        # duy nhất của M06 còn giữ khoá kiểu int (xem schemas.py).
+        "key": "doi_tuong_key",
+        "cols": [
+            ("doi_tuong_key", pa.int32(), _int),         # 1..4
+            ("ten_doi_tuong", pa.string(), _str),        # BHYT | Viện phí | Dịch vụ | BH tư nhân
+            ("nhom", pa.string(), _str),                 # Có BH | Không BH
+        ],
+    },
+    "dim_dich_vu_vien_phi": {
+        # ⚠️ KHÔNG PHẢI `dim_dich_vu` — tên đó là danh mục dịch vụ PHẪU THUẬT của
+        # M04. Đây là danh mục THU TIỀN của cả viện.
+        "key": "ma_dich_vu",
+        "cols": [
+            ("ma_dich_vu", pa.string(), _str),           # mã nguồn HIS, vd XN001
+            ("ten_dich_vu", pa.string(), _str),
+            ("loai_dich_vu", pa.string(), _str),         # Khám|CLS|Thuốc|VT|Giường|PTTT
+            # ĐƠN GIÁ NIÊM YẾT của danh mục. Giá thật của một lần chỉ định nằm ở
+            # fact (snapshot) — danh mục sửa giá thì hoá đơn cũ vẫn giữ giá lúc đó.
+            ("don_gia_chuan", pa.float64(), _float),
+        ],
+    },
+    "dim_ma_benh_icd10": {
+        "key": "ma_benh_ICD10",
+        "cols": [
+            # Viết hoa theo spec. Trino trả tên đã hạ chữ thường ⇒ SQL viết
+            # `ma_benh_icd10`, KHÔNG bọc nháy kép (bài học `ma_nhom_ABC` bên M07).
+            ("ma_benh_ICD10", pa.string(), _str),        # J18.9
+            ("ma_benh_ICD10_ten", pa.string(), _str),
+        ],
+    },
+    "dim_trang_thai_hs_bhyt": {
+        "key": "ma_trang_thai_BHYT",
+        "cols": [
+            ("ma_trang_thai_BHYT", pa.string(), _str),   # CHAP_NHAN|TU_CHOI|DANG_XU_LY|CHUA_GUI
+            ("mo_ta_trang_thai", pa.string(), _str),
+            # Cột THÊM (spec không có), cùng vai trò `la_da_dong` của M10: phân đôi
+            # "đã có kết quả BHXH" với "chưa" — mẫu số của denial rate & days in A/R.
+            ("la_ket_qua_cuoi", pa.bool_(), _bool),
+        ],
+    },
+    "dim_dot_dieu_tri": {
+        # SCD2. KHOÁ GHÉP (luot_dieu_tri_id, hieu_luc_tu) — `dot_dieu_tri_key` do
+        # upsert_batch tự dựng, bên gửi không cần gửi. Bảng thứ tư dùng key_parts.
+        #
+        # FACT KHÔNG TRỎ VÀO ĐÂY: fact mang `luot_dieu_tri_id` (khoá bền của đợt),
+        # phiên bản nào áp dụng thì suy bằng mốc thời gian. Xem quyết định #3 ở
+        # khối M06 trong schemas.py.
+        "key": "dot_dieu_tri_key",
+        "key_parts": ("luot_dieu_tri_id", "hieu_luc_tu"),
+        "cols": [
+            ("dot_dieu_tri_key", pa.string(), _str),     # tự sinh: "<luot>_<hieu_luc_tu>"
+            ("luot_dieu_tri_id", pa.int64(), _int),      # -> fact_dieu_tri (M02)
+            ("benh_nhan_key", pa.string(), _str),        # -> dim_benh_nhan.ma_benh_nhan
+            ("ngay_vao", pa.date32(), _date),
+            ("doi_tuong_key", pa.int32(), _int),         # -> dim_doi_tuong_thanh_toan (để JOIN)
+            ("doi_tuong_hien_hanh", pa.string(), _str),  # nhãn snapshot, KHÔNG dùng để join
+            ("hieu_luc_tu", pa.timestamp("us"), _ts),
+            ("hieu_luc_den", pa.timestamp("us"), _ts),   # NULL = đang hiệu lực
+            ("is_current", pa.bool_(), _bool),
+        ],
+    },
+    "fact_chi_dinh_dich_vu": {
+        # ⚠️ `thanh_tien` LÀ CHI PHÍ PHÁT SINH, KHÔNG PHẢI DOANH THU. Doanh thu chỉ
+        # đến từ `fact_thu_ngan` (la_doanh_thu). Cộng hai bảng = đếm hai lần.
+        # Hôm nay chưa endpoint nào đọc bảng này (spec: để lại phân tích giá thành).
+        "key": "id_chi_dinh",
+        "cols": [
+            ("id_chi_dinh", pa.string(), _str),          # PK bên gửi, vd CD20260727-00001
+            ("date_key", pa.int32(), _int),              # -> dim_date.ngay_key
+            ("time_key", pa.int32(), _int),              # -> dim_time (HHMM)
+            ("ma_benh_nhan", pa.string(), _str),         # -> dim_benh_nhan
+            ("ma_dich_vu", pa.string(), _str),           # -> dim_dich_vu_vien_phi
+            ("ma_phong_ban", pa.string(), _str),         # -> dim_phong_ban
+            ("ma_nhan_vien", pa.string(), _str),         # -> dim_nhan_vien (người chỉ định)
+            ("doi_tuong_key", pa.int32(), _int),         # -> dim_doi_tuong_thanh_toan
+            ("luot_dieu_tri_id", pa.int64(), _int),      # -> fact_dieu_tri; NULL = ngoại trú
+            ("so_luong", pa.float64(), _float),
+            ("don_gia", pa.float64(), _float),           # snapshot đơn giá lúc chỉ định
+            ("thanh_tien", pa.float64(), _float),
+            ("trang_thai", pa.string(), _str),           # Đã thu | Chưa thu (degenerate)
+        ],
+    },
+    "fact_thu_ngan": {
+        # NGUỒN DOANH THU DUY NHẤT. `la_doanh_thu` là BOOLEAN — SQL viết
+        # `WHERE f.la_doanh_thu`, KHÔNG `= 1` (Trino không so bool với số).
+        #
+        # Năm cột tiền có quan hệ, đừng cộng bừa:
+        #     thanh_tien = bhyt_tra + bn_tra ;  bn_tra = bncct + bntt
+        "key": "id_thu_ngan",
+        "cols": [
+            ("id_thu_ngan", pa.string(), _str),          # PK bên gửi, vd TN20260727-00001
+            ("date_key", pa.int32(), _int),              # -> dim_date.ngay_key (ngày thu)
+            ("time_key", pa.int32(), _int),              # -> dim_time — nguồn biểu đồ theo giờ
+            ("ma_benh_nhan", pa.string(), _str),
+            ("ma_dich_vu", pa.string(), _str),           # NULL với phiếu tạm ứng
+            ("ma_phong_ban", pa.string(), _str),
+            ("ma_nhan_vien", pa.string(), _str),         # người thu
+            ("doi_tuong_key", pa.int32(), _int),
+            ("luot_dieu_tri_id", pa.int64(), _int),      # NULL = ngoại trú
+            ("time_vao_vien", pa.timestamp("us"), _ts),
+            ("time_ra_vien", pa.timestamp("us"), _ts),   # spec ghi "time_ra vien" — lỗi gõ
+            ("so_phieu", pa.string(), _str),             # degenerate, vd PT-2026-04511
+            ("loai_phieu", pa.string(), _str),           # Thu tiền|Tạm ứng|Hoàn ứng|Miễn giảm
+            ("thanh_tien", pa.float64(), _float),
+            ("bhyt_tra", pa.float64(), _float),
+            ("bn_tra", pa.float64(), _float),
+            ("bncct", pa.float64(), _float),             # bệnh nhân cùng chi trả
+            ("bntt", pa.float64(), _float),              # bệnh nhân tự trả
+            ("la_doanh_thu", pa.bool_(), _bool),         # cờ ghi nhận doanh thu (dẫn xuất, lưu tường minh)
+        ],
+    },
+    "fact_ra_soat_ho_so_bhyt": {
+        # ACCUMULATING SNAPSHOT — dòng được CẬP NHẬT dần theo tiến độ hồ sơ (đối
+        # soát → gửi → nhận kết quả). Upsert theo `ma_ho_so` chính là thứ làm việc
+        # đó chạy được; đổi sang append là mỗi lần cập nhật thêm một dòng.
+        "key": "ma_ho_so",
+        "cols": [
+            ("ma_ho_so", pa.string(), _str),             # PK, vd BHYT-26-0841
+            ("ma_benh_nhan", pa.string(), _str),
+            ("ma_phong_ban", pa.string(), _str),
+            # -> dim_ma_benh_icd10.ma_benh_ICD10 — LỆCH TÊN có chủ ý (vai trò "bệnh chính").
+            ("ma_benh_chinh", pa.string(), _str),
+            ("doi_tuong_key", pa.int32(), _int),
+            ("ma_nhan_vien", pa.string(), _str),         # người giám định
+            ("luot_dieu_tri_id", pa.int64(), _int),
+            ("time_vao_vien", pa.timestamp("us"), _ts),
+            ("time_ra_vien", pa.timestamp("us"), _ts),
+            ("tong_chi", pa.float64(), _float),
+            ("bhxh_de_nghi_tt", pa.float64(), _float),   # spec SQL gọi so_tien_de_nghi
+            ("bn_tu_tra", pa.float64(), _float),
+            ("kq_ra_soat", pa.string(), _str),           # OK | Cần sửa (RPA nội bộ)
+            # Chỉ có giá trị khi kq_ra_soat <> 'OK'. Card "Sai lệch RPA" phải giữ
+            # đúng điều kiện đó, không cộng trần cả cột.
+            ("so_tien_rui_ro", pa.float64(), _float),
+            ("loi_RPA", pa.string(), _str),
+            ("de_xuat", pa.string(), _str),
+            ("time_doi_soat", pa.timestamp("us"), _ts),
+            ("time_gui_ho_so", pa.timestamp("us"), _ts),      # t0 của Days in A/R
+            ("lan_nop_dau", pa.bool_(), _bool),               # True = lần đầu (clean claim)
+            ("trang_thai_hien_tai", pa.string(), _str),       # -> dim_trang_thai_hs_bhyt
+            ("time_BHXH_tra_ket_qua", pa.timestamp("us"), _ts),  # t1; NULL khi CHƯA GỬI
+        ],
+    },
+    "fact_ke_hoach_doanh_thu": {
+        # KHOÁ GHÉP (thang_key, ma_phong_ban) — `id_ke_hoach` do upsert_batch tự
+        # dựng. Không có khoá thì nhập lại kế hoạch tháng là cộng thêm một bản và
+        # mọi "% kế hoạch" tụt một nửa.
+        #
+        # `thang_key` là YYYYMM (202607), KHÔNG phải ngay_key YYYYMMDD — `dim_date`
+        # khoá theo ngày nên không join thẳng được; nối bằng `nam * 100 + thang`.
+        "key": "id_ke_hoach",
+        "key_parts": ("thang_key", "ma_phong_ban"),
+        "cols": [
+            ("id_ke_hoach", pa.string(), _str),          # tự sinh: "<thang>_<khoa>"
+            ("thang_key", pa.int32(), _int),             # YYYYMM
+            ("ma_phong_ban", pa.string(), _str),         # -> dim_phong_ban
+            ("ke_hoach_doanh_thu", pa.float64(), _float),
         ],
     },
 }

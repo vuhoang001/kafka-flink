@@ -72,7 +72,7 @@ class SurgeryCasesRepository(BasePhauThuatRepository):
             # "Tai biến do gây mê" thì là cột phân loại của bảng.
             f"       tb.mo_ta_tt_tai_bien AS mo_ta_tai_bien, "
             f"       tv.mo_ta_tinh_trang_tv AS mo_ta_tu_vong "
-            f"FROM {self.t('fact_phau_thuat')} f "
+            f"FROM {self.bang_ca()} f "
             f"LEFT JOIN {self.t('dim_phong_mo')} pm ON pm.ma_phong_mo = f.ma_phong_mo "
             f"LEFT JOIN {self.t('dim_tai_bien')} tb ON tb.ma_tt_tai_bien = f.ma_tt_tai_bien "
             f"LEFT JOIN {self.t('dim_tu_vong')} tv ON tv.ma_tinh_trang_tv = f.ma_tinh_trang_tv "

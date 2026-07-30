@@ -149,7 +149,7 @@ Yêu cầu file Excel:
 
 | Tool | Sinh gì |
 |---|---|
-| `make seed-reset` (`tools/seed_reset.py`) | **Cả 33 bảng** (24 dim + 9 fact, M01→M04) từ `seed/*.csv` |
+| `make seed-reset` (`tools/seed_reset.py`) | **Cả 56 bảng** (39 dim + 17 fact, M01→M04 · M06 · M07 · M10) từ `seed/*.csv` |
 | `tools/seed_build.py` | Sinh lại chính bộ `seed/*.csv` đó |
 | `tools/simulator.py` | Giả "đang chạy" realtime cho hàng đợi khám hôm nay |
 
@@ -273,7 +273,7 @@ DROP TABLE iceberg.hdos_silver.<table>;                      -- bỏ hẳn bản
 **Raw** là append-only: bắn lại là thêm file mới, nên nó phình dần trong khi silver
 chỉ giữ bản mới nhất của mỗi khoá.
 
-Muốn dọn sạch cả hai tầng cùng lúc thì dùng `make seed-reset` — nó xoá 33 bảng ở
+Muốn dọn sạch cả hai tầng cùng lúc thì dùng `make seed-reset` — nó xoá 56 bảng ở
 **cả raw lẫn silver** rồi nạp lại bộ CSV. Giữ nhật ký raw thì thêm `--keep-raw`.
 Xoá tay một bảng: xoá prefix `s3://hdos-warehouse/hdos-raw/<table>/`.
 

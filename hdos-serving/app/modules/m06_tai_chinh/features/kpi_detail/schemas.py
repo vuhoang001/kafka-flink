@@ -1,0 +1,43 @@
+"""Contract /kpis/detail."""
+
+from pydantic import Field
+
+from ...common.schemas import ApiModel, HoSoBhytRow
+from ..revenue_detail.schemas import PhieuThuRow
+
+
+class KpiDetailPage(ApiModel):
+    """Drill-down của MỘT card KPI.
+
+    HAI MẢNG, MỖI LẦN CHỈ MỘT CÁI CÓ DỮ LIỆU — vì hai card doanh thu đứng trên hạt
+    DÒNG PHIẾU THU, còn hai card BHYT đứng trên hạt HỒ SƠ. Nhồi chung một mảng thì
+    ý nghĩa của mỗi cột đổi giữa các card mà không có gì báo; tách ra thì
+    front-end buộc phải render đúng bảng cho đúng hạt. (Cùng lý do
+    `m07/features/kpi_detail` tách `items` với `lo`.)
+
+    ⚠️ `gia_tri_card` KHÁC `tong_hop`, và đó là chủ ý:
+
+      * `gia_tri_card` — hỏi lại ĐÚNG CÂU MÀ CARD HỎI, không kèm bộ lọc phụ trong
+        drawer. Nó LUÔN bằng con số hiện trên card KPI. Đây là thứ để đối chiếu:
+        lấy tổng của chính danh sách rồi gọi là "giá trị card" thì hai số bằng
+        nhau kể cả khi card sai — tự chứng minh mình đúng.
+      * `tong_hop` — cộng trên tập ĐANG XEM (đã áp bộ lọc phụ). Bằng
+        `gia_tri_card` khi chưa lọc gì, nhỏ hơn khi đã lọc.
+
+    `don_vi_card` cho biết `gia_tri_card` là TIỀN (`đ`) hay TỶ LỆ (`%`) — hai card
+    doanh thu và card RPA là tiền, card đối soát là phần trăm.
+    """
+
+    card: str                                   # doanh_thu_ngay | doanh_thu_thang | …
+    card_label: str
+    moc: str | None = None                      # '2026-07-30' hoặc '2026-07'
+    moc_label: str | None = None                # 'ngày 30/07' · 'tháng 07/2026'
+    gia_tri_card: float | None = None
+    don_vi_card: str | None = None              # 'đ' | '%'
+    phieu_thu: list[PhieuThuRow] = Field(default_factory=list)   # 2 card doanh thu
+    ho_so: list[HoSoBhytRow] = Field(default_factory=list)       # 2 card BHYT
+    total: int = 0                              # TỔNG DÒNG khớp bộ lọc, không phải len()
+    limit: int = 20
+    offset: int = 0
+    tong_hop: dict = Field(default_factory=dict)
+    loc: dict = Field(default_factory=dict)     # bộ lọc phụ đang bật

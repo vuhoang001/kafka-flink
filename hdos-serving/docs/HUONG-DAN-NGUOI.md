@@ -96,7 +96,7 @@ các endpoint rơi về mock.
 Xem hướng dẫn đầy đủ trong docstring `tools/simulator.py`. Tóm tắt:
 
 ```bash
-# Bộ dữ liệu cố định cho cả 33 bảng (XOÁ SẠCH raw + silver rồi nạp lại):
+# Bộ dữ liệu cố định cho cả 56 bảng (XOÁ SẠCH raw + silver rồi nạp lại):
 make seed-reset-dry     # xem trước
 make seed-reset
 

@@ -34,14 +34,18 @@ BA CÁI BẪY CỦA DỮ LIỆU CLS — đừng lặp lại:
 3. `dim_trang_thai_cls` DÙNG CHUNG cho XN lẫn CĐHA, phân biệt bằng cột `loai`.
    Join mà quên `loai` thì một mã trạng thái trùng giữa hai loại sẽ nhân đôi dòng.
 
-NGÀY BÁO CÁO — vì sao không dùng thẳng `current_date`:
-Spec lọc `CAST(GETDATE() AS date)`, đúng khi HIS bắn realtime. Nhưng luồng ingest
-của ta nạp theo lô, và mọi lần trước đây dữ liệu đều dừng ở một ngày cũ hơn hôm
-nay (xem cảnh báo trong `app/shared/gold.py`). Lọc cứng theo hôm nay thì cả
-dashboard ra 0 mà không ai biết là do "chưa có ca" hay "chưa nạp".
-Nên: lọc theo NGÀY MỚI NHẤT CÓ DỮ LIỆU. Khi ingest chạy đều thì ngày đó CHÍNH LÀ
-hôm nay và kết quả trùng spec; khi chưa nạp thì vẫn ra số thật của ngày gần nhất,
-và service gắn mốc ngày vào nhãn để không ai đọc nhầm thành "hôm nay".
+NGÀY BÁO CÁO = HÔM NAY (`current_date`), đúng như spec lọc `CAST(GETDATE() AS date)`.
+
+Trước 29/07/2026 module này neo theo NGÀY MỚI NHẤT CÓ DỮ LIỆU, vì luồng ingest nạp
+theo lô và dữ liệu thường dừng ở một ngày cũ hơn hôm nay (xem cảnh báo trong
+`app/shared/gold.py`) — lọc cứng theo hôm nay thì dashboard ra 0. Đã bỏ cách đó:
+chủ dự án muốn số trên màn hình đúng là số của NGÀY ĐANG XEM, không phải số ngày
+cũ đội lốt hôm nay. Đánh đổi đã biết và chấp nhận: sáng nào ingest chưa chạy thì
+mọi widget lọc theo ngày đều ra 0/rỗng — coi đó là tín hiệu "chưa nạp".
+
+Chỉ còn `t_chi_dinh` là CỘT neo (xem khối chú thích ở `_ngay_neo`/`tat_theo_nhom_xn`
+bên dưới) — các widget vẫn lọc theo đúng cột ngữ nghĩa của mình, chỉ có GIÁ TRỊ
+ngày là chung để mọi widget nói về cùng một ngày.
 
 Các chỉ số TỒN ĐỌNG (`t_tra_kq IS NULL`, `t_thuc_hien IS NULL`) thì KHÔNG lọc ngày
 — đúng như spec: đó là hàng chờ tại thời điểm hiện tại, ca chỉ định từ hôm qua chưa
@@ -118,13 +122,23 @@ class BaseClsRepository:
     # chỉ có GIÁ TRỊ ngày là chung — nhờ vậy mọi widget nói về cùng một ngày.
 
     def _ngay_neo(self, table: str) -> str:
-        """SQL CON: ngày báo cáo của một bảng fact = ngày chỉ định mới nhất."""
-        return f"(SELECT max(date({self.ts('t_chi_dinh')})) FROM {self.t(table)})"
+        """SQL CON: ngày báo cáo = HÔM NAY.
+
+        Tham số `table` giữ lại dù không còn dùng: mọi call site truyền tên bảng
+        fact của nó (`fact_ket_qua_xn` / `fact_cdha`), và giữ chữ ký thì đổi ngược
+        lại chỉ cần sửa đúng hàm này.
+        """
+        return "current_date"
 
     def ngay_bao_cao(self, table: str) -> str | None:
-        """Ngày báo cáo dạng ISO ('2026-07-27'). None nếu chưa đọc được / bảng rỗng."""
-        rows = self._q(
-            f"SELECT max(date({self.ts('t_chi_dinh')})) AS d FROM {self.t(table)}", None)
+        """Ngày báo cáo dạng ISO ('2026-07-29') = hôm nay. None nếu Trino không đọc được.
+
+        Vẫn hỏi Trino chứ không dùng `datetime.date.today()` của Python: ngày phải
+        là ngày mà QUERY nhìn thấy (timezone session Asia/Ho_Chi_Minh), nếu không
+        thì nhãn và số liệu có thể lệch nhau đúng một ngày quanh nửa đêm — và
+        container có thể chạy UTC trong khi session Trino thì không.
+        """
+        rows = self._q("SELECT current_date AS d", None)
         return str(rows[0]["d"]) if rows and rows[0]["d"] else None
 
     # ── Truy vấn nền (nhiều nghiệp vụ dùng) ──────────────────────────────────
@@ -156,9 +170,27 @@ class BaseClsRepository:
             f"JOIN {self.t('dim_xet_nghiem')} x ON x.ma_dv_xn = f.ma_xn "
             f"JOIN {self.t('dim_nhom_xn')} n ON n.ma_nhom_xn = x.ma_nhom_xn "
             f"WHERE f.t_tra_kq IS NOT NULL AND f.t_lay_mau IS NOT NULL "
-            # Kết quả TRẢ trong ngày báo cáo (đúng ngữ nghĩa spec), nhưng ngày báo
-            # cáo neo theo t_chi_dinh — xem cảnh báo ở `_ngay_neo`.
-            f"  AND date({self.ts('f.t_tra_kq')}) = {self._ngay_neo('fact_ket_qua_xn')} "
+            # NEO THEO `t_chi_dinh`, CÙNG CỘT với `_ngay_neo` và với phễu mẫu.
+            #
+            # Bản cũ lọc `date(t_tra_kq) = <ngày neo>` trong khi ngày neo lấy từ
+            # `max(date(t_chi_dinh))` — HAI VẾ LÀ HAI CỘT KHÁC NHAU. Hai hậu quả:
+            #
+            #  1. RỤNG ĐÚNG NHỮNG CA CHẬM NHẤT. Nhóm Vi sinh là nuôi cấy, TAT tính
+            #     bằng NGÀY (chuẩn 2.880 phút = 48 giờ), nên mẫu chỉ định chiều nay
+            #     trả kết quả ngày mai là ĐÚNG nghiệp vụ. Đo thực tế 28/07: 11 ca
+            #     Vi sinh có TAT thì 6 ca trả sang hôm sau ⇒ bị loại, card chỉ đếm
+            #     5. Tổng 3 nhóm ra 55 trong khi phễu mẫu báo "trả kết quả 61".
+            #     Tệ hơn con số lệch: 6 ca bị loại là 6 ca CHẬM NHẤT, nên TAT trung
+            #     bình bị kéo XUỐNG — chỉ số chất lượng tự làm đẹp chính nó.
+            #  2. TRỘN LÔ. Kết quả trả hôm nay của mẫu chỉ định hôm qua vẫn lọt vào,
+            #     nên tập được đo không phải một lô nào cả.
+            #
+            # Neo theo chỉ định = đo ĐÚNG MỘT LÔ mẫu vào trong ngày, và khớp với
+            # phễu mẫu. Đánh đổi: TAT của ngày hôm nay chỉ đầy đủ sau khi ca chậm
+            # nhất trả xong (Vi sinh tới 48 giờ) — service nói rõ bằng số ca trong
+            # nhãn, và đó là sự thật của phòng xét nghiệm chứ không phải khuyết tật
+            # của phép đo.
+            f"  AND date({self.ts('f.t_chi_dinh')}) = {self._ngay_neo('fact_ket_qua_xn')} "
             f"GROUP BY n.ten_nhom_xn "
             f"ORDER BY n.ten_nhom_xn", None)
 

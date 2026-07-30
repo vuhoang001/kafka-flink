@@ -1,128 +1,141 @@
-# `seed/` — bộ dữ liệu mock cố định (CSV)
+# `seed/` — bộ dữ liệu mock LIÊN THÔNG (CSV)
 
-33 file CSV = 33 bảng của luồng ingest (24 dim + 9 fact, phủ M01 → M04). Đây là
-**dữ liệu demo chuẩn** để dựng lại màn hình từ số không: sai ở đâu thì reset một
-lệnh là về trạng thái đã biết, không cần chạy lại 4 bộ sinh mock rời rạc.
+56 file CSV = 56 bảng của luồng ingest (39 dim + 17 fact, phủ **M01 · M02 · M03 ·
+M04 · M06 · M07 · M10**). Tổng **~4.150 dòng**.
 
-Bộ này **không thay đổi cấu trúc gì** của hệ thống: không thêm bảng, không thêm
-endpoint, không thêm dependency. Nạp vào bằng đúng `POST /api/v1/ingest/<bảng>`
-mà bên thứ ba vẫn dùng.
+Toàn bộ fact sinh ra từ **MỘT dân số 50 bệnh nhân**, mỗi người mang đúng một
+**kịch bản hành trình**. Nhờ vậy bệnh nhân hiện "chờ CLS" ở M01 thì **chắc chắn**
+có dòng trong `fact_ket_qua_xn`; ca mổ ở M04 **chắc chắn** thuộc một bệnh nhân
+đang có giường ở M02; vật tư dùng trong ca mổ **chắc chắn** nằm trong danh mục
+kho M07 và tồn kho giảm đúng bằng phần đã tiêu hao. Từ 30/07/2026 thêm một mắt
+xích nữa: **mỗi đồng doanh thu của M06 truy ngược được về một lượt khám, một xét
+nghiệm, một ca mổ hay một ngày giường có thật** — `fact_thu_ngan` sinh ra từ
+`fact_chi_dinh_dich_vu`, mà bảng đó lại sinh ra từ chính các fact của M01–M04.
 
 ## Dùng
 
 ```bash
-make seed-reset-dry     # xem sẽ xoá gì / nạp gì, KHÔNG đụng dữ liệu
-make seed-reset         # xoá sạch 33 bảng silver rồi nạp lại từ CSV
+python tools/seed_build.py     # sinh lại CSV (tất định theo --seed)
+python tools/seed_check.py     # KIỂM 183 bất biến — chạy TRƯỚC KHI NẠP
+make seed-reset-dry            # xem sẽ xoá gì / nạp gì
+make seed-reset                # xoá sạch 56 bảng silver + raw rồi nạp lại
 ```
 
-Hoặc gọi trực tiếp để có thêm lựa chọn:
+`seed_check.py` là thứ biến "dữ liệu chuẩn" từ lời hứa thành chuyện chứng minh
+được. Sửa CSV hay sửa bộ sinh thì **chạy nó trước khi nạp**.
 
-```bash
-# từ host, trỏ vào API trên .60
-python tools/seed_reset.py --base-url http://192.168.100.60:8000
+## Vì sao viết lại (28/07/2026)
 
-python tools/seed_reset.py --only fact_kham_chua_benh   # chỉ một bảng
-python tools/seed_reset.py --skip-wipe                  # chỉ nạp đè (upsert)
-python tools/seed_reset.py --no-shift                   # giữ nguyên ngày trong CSV
-python tools/seed_reset.py --purge-raw                  # xoá luôn NDJSON raw zone
-```
+Bộ cũ có 20.000 dòng và *trông như* liên thông — mọi tập bệnh nhân giao nhau
+50/50. Nhưng đó là **bão hoà**, không phải quan hệ nhân quả:
+
+| Triệu chứng | Thực tế |
+|---|---|
+| 1.695 lượt khám / 50 BN | **34 lượt khám mỗi người** |
+| 1.655 ca mổ / 50 BN | **33 ca mổ mỗi người** |
+| Ca mổ ↔ đợt nội trú | Không có liên kết — `fact_phau_thuat` bốc BN ngẫu nhiên |
+| Vật tư ca mổ ↔ danh mục kho | **0/15 mã khớp** (`VT001…` vs `VT0401…`) |
+
+Với mật độ đó, mọi trạng thái đều xuất hiện — nhưng vì may rủi, nên **không có
+cách nào biết một trạng thái vắng mặt là do dữ liệu hay do truy vấn hỏng**.
+
+## 14 kịch bản hành trình (`KICH_BAN` trong `seed_build.py`)
+
+Độ phủ trạng thái là **hệ quả của cấu trúc**, không phải của may rủi.
+
+| Nhóm | Kịch bản | BN |
+|---|---|---|
+| Ngoại trú (24) | chờ khám · **cấp cứu chưa phân công** · cấp cứu đang khám · đang khám · xong không CLS · XN đang chờ (đủ 3 bậc) · XN đã trả (**critical** + bất thường) · có CĐHA | 3·3·2·4·4·3·3·2 |
+| Nội trú (26) | đang điều trị (có ca **nguy kịch**) · mổ xong · **đang mổ** · **tai biến** (đủ mã 1·2·3) · **tử vong** (mã 1·2) · đã ra viện | 8·6·2·3·2·5 |
+
+## M10 — phần KHÔNG đi ra từ dân số 50 bệnh nhân
+
+9 bảng của Chất lượng & ATNB (thêm 29/07/2026) là ngoại lệ có chủ ý: chúng **không
+suy ra được** từ lượt khám hay ca mổ. 83 tiêu chí chất lượng do phòng QLCL chấm
+theo quý, giám sát nhiễm khuẩn do phòng KSNK nộp theo tháng, sự cố y khoa do người
+trực báo cáo — ba nguồn NHẬP LIỆU, không phải dẫn xuất của hoạt động khám chữa bệnh.
+Chỗ duy nhất nối với phần còn lại là **mã khoa** (`DEPTS`), nên bảng "theo khoa"
+vẫn join được.
+
+| Bảng | Dòng | Ghi chú |
+|---|---|---|
+| `dim_tieu_chi_chat_luong` | 83 | **Nguyên văn QĐ 6858/QĐ-BYT** (A19 · B14 · C35 · D11 · E4) |
+| `dim_phan_tieu_chi_cl` · `dim_chi_tieu_ksnk` | 5 · 6 | 6 chỉ tiêu KSNK: CLABSI · CAUTI · VAP · SSI · HAI_CHUNG · VST |
+| `dim_ky_danh_gia` | 10 | 4 quý (83 tiêu chí) + 6 tháng (KSNK) trong CÙNG một danh mục |
+| `dim_loai_su_co` · `dim_trang_thai_rca` | 4 · 4 | NC0–NC3 · 4 bậc tiến trình RCA |
+| `fact_danh_gia_tieu_chi_chat_luong` | 332 | 83 tiêu chí × 4 quý, chấm ở cấp `TOAN_VIEN` |
+| `fact_giam_sat_nhiem_khuan` | 54 | 6 chỉ tiêu × 6 tháng × các khoa được giám sát |
+| `fact_su_co_y_khoa` | 28 | 3 tháng gần nhất, tháng neo dày hơn (12 ca) |
+
+**⚠️ MÃ KỲ KHÔNG TỊNH TIẾN.** `"2026-Q3"` là một chuỗi, `seed_reset` không đụng tới
+nó (dịch kỳ theo ngày cần số học tháng/quý và phải tính lại `ten_ky`/`nam`/`so_ky`
+— đổi lấy rất ít). `ngay_bat_dau`/`ngay_ket_thuc` vì thế cũng nằm trong
+`NO_SHIFT_COLS`: dịch một nửa thì quý 2 bắt đầu ngày 03/04, kỳ tự mâu thuẫn với mã
+của nó. Hệ quả đã biết: reset sau vài tháng thì dữ liệu ca mổ/khám trôi sang tháng
+khác trong khi kỳ vẫn ghi 2026-Q3 — nên **mọi truy vấn M10 neo theo KỲ MỚI NHẤT CÓ
+DỮ LIỆU**, không theo `current_date`.
+
+## Bốn mối nối giữa các module
+
+1. **M01 → M02** — bệnh nhân nội trú đều có lượt khám với `trang_thai_nhap_vien = true`.
+2. **M01 → M03** — XN/CĐHA sinh từ mốc `time_chi_dinh_cls` của chính lượt khám đó.
+3. **M02 → M04** — ca mổ gắn với đợt nội trú cụ thể; giờ mổ **luôn sau** giờ nhập viện.
+4. **M04 → M07** — `fact_vat_tu_phau_thuat` dùng **chung bộ mã** với `dim_thuoc_vtyt`,
+   và chênh lệch tồn giữa hai ngày chốt bằng **đúng** số lượng đã tiêu hao (trừ vào
+   lô hạn sớm nhất — FEFO). Kiểm được bằng một câu SQL.
+
+## Số liệu mong đợi trên giao diện
+
+Lệch so với bảng dưới thì **lỗi ở truy vấn, không phải ở dữ liệu**.
+
+| Màn hình | Số liệu |
+|---|---|
+| **M01** | 50 lượt · cấp cứu **13** · chờ khám TB ~36′ · chờ tối đa ~70′ |
+| **M02** | BOR **42%** (21/50 giường) · 26 đợt điều trị (21 đang nằm, 5 đã ra) |
+| **M03** | 70 XN · mẫu đang xử lý **6** · TAT HH ~43′ / SH ~43′ / VS ~423′ · 8 CĐHA · hàng chờ CT **1** |
+| **M04** | 8 phòng mổ · ca mổ hôm nay **5/7** · **tai biến 5** · **tử vong 2** |
+| **M07** | 50 mã · hết kho A-V **2** · sắp hết **6** · cận date **5 lô** · chip **50/4/6/40** |
+| **M10** | 83 tiêu chí **4.24/5** (▲0.18 so Quý 2/2026, **80/83** có số liệu) · sự cố tháng 7 **12** (NC0 5 · NC1 3 · NC2 3 · NC3 1) · HAI Rate **1,97**/1000 (11 ca / 5.593 ngày-nguy cơ) · KSNK kỳ 2026-M07 **2/6 chỉ tiêu vượt ngưỡng** (CLABSI 1,367 > 1,2 · VAP 4,348 > 4,0) |
+
+## Ba cái bẫy đã vấp khi dựng — đừng lặp lại
+
+1. **Bất biến phải kiểm ở đúng lát cắt giao diện đọc.** Bộ kiểm báo xanh (có đủ
+   tai biến/tử vong trong bảng) nhưng dashboard vẫn hiện 0 — vì repository m03/m04
+   neo theo **ngày mới nhất có dữ liệu**, mà các ca đó rơi vào hôm kia.
+2. **Đủ theo từng chiều ≠ đủ theo tổ hợp.** CĐHA có đủ 3 modality và đủ 3 bậc,
+   nhưng modality xoay chu kỳ 3 còn bậc cũng chu kỳ 3 nên hai vòng **khoá pha**:
+   CT luôn rơi vào bậc chưa chụp ⇒ card "TAT CT" ra 0. Nay dùng `KE_HOACH_CDHA`
+   liệt kê tay.
+3. **Mốc dở dang phải neo theo `ANCHOR_NOW`.** Ca "đang chờ khám" đăng ký lúc 6h
+   sáng thì sau khi loader tịnh tiến, "chờ khám TB" hiện **216 phút**.
 
 ## Hai quy ước phải biết trước khi sửa CSV
 
-**1. Mốc neo `2026-07-27 12:00`, loader tự dịch về "bây giờ".** Mọi mốc thời
-gian trong CSV nằm trong khoảng `[2026-06-28, 2026-08-01]`, và mọi việc còn **dở
-dang** (đang chờ khám, đang mổ, chưa trả kết quả) nằm ngay trước `12:00` ngày neo.
-Lúc reset, `seed_reset.py` tịnh tiến sao cho mốc neo = **thời điểm chạy**.
+**1. Mốc neo `2026-07-27 12:00`, loader tự dịch về "bây giờ."** Timestamp dịch cả
+ngày + giờ (để "chờ 36 phút" vẫn là 36 phút thật); cột ngày/khoá ngày chỉ dịch
+theo ngày. Khoá ngày có timestamp tương ứng được **suy lại** từ timestamp đã dịch
+nên luôn khớp. `ngay_sinh` **không** dịch (dịch thì tuổi trôi mỗi lần reset).
 
-Hai bước nhảy khác nhau, cố ý:
+**2. Ô trống = NULL.** Loader đổi `""` thành `null` trước khi POST. Cột `str | None`
+mà nhận chuỗi rỗng thì silver ghi `''` chứ không phải `NULL`, và mọi điều kiện
+`IS NULL` (ca chưa phân công BS, ca đang mổ, giường đang có người) sẽ sai hết.
 
-| Loại cột | Dịch bao nhiêu | Vì sao |
-|---|---|---|
-| timestamp (`time_*`, `t_*`) | cả **ngày + giờ** | "chờ 42 phút" phải vẫn là 42 phút thật lúc reset — dịch theo ngày thôi thì ra số âm (đăng ký ở tương lai) hoặc vài trăm phút |
-| ngày & khoá ngày (`ngay_day_du`, `ngay_key`, `date_key_*`) | chỉ **số ngày** | hạt ngày, cộng phần giờ vào là vô nghĩa |
-
-Vì timestamp có thể qua nửa đêm còn cột ngày thì không, các khoá ngày có
-timestamp tương ứng (`fact_ket_qua_xn`, `fact_cdha`, `fact_phau_thuat`) được
-**suy lại từ timestamp đã dịch** nên luôn khớp. Phần ngày nhúng trong mã
-(`SK20260727-0001`, `PT…`, `MAU…`, `PCD…`, `ACC…`, `PT…-01`) cũng được vá theo.
-
-Cũng vì lý do đó, `fact_vat_tu_phau_thuat` **không có cột ngày**: ngày của dòng
-vật tư lấy bằng join `ca_phau_thuat_id` sang `fact_phau_thuat`. Chép sẵn khoá ngày
-xuống bảng con thì ca mổ vắt qua nửa đêm sẽ lệch một ngày so với cha — mà không
-có lỗi nào báo.
-
-Hai chỗ **không** dịch: `ngay_sinh` (dịch thì tuổi bệnh nhân trôi mỗi lần reset)
-và các cột dẫn xuất của `dim_date` (`thu_trong_tuan`, `quy`, `is_cuoi_tuan`…) —
-chúng được **tính lại** từ ngày mới.
-
-Đã kiểm với reset lúc 06/09/13/17/22 giờ: số phút chờ luôn nằm trong 22–64', 4 ca
-mổ đang chạy 60–149', không mốc nào rơi vào tương lai. Reset vào rạng sáng
-(00:00–05:00) thì một phần khối "hôm nay" rơi sang ngày hôm trước — 57/66 lượt
-thay vì 66; muốn tuyệt đối thì reset trong giờ hành chính. Muốn giữ nguyên ngày
-giờ y như file thì `--no-shift`.
-
-**2. Ô trống = NULL.** Loader đổi `""` thành `null` trước khi POST. Đây không
-phải chi tiết vặt: cột `str | None` mà nhận chuỗi rỗng thì silver ghi `''` chứ
-không phải `NULL`, và mọi điều kiện `IS NULL` sẽ sai — ca chưa phân công bác sĩ,
-ca đang mổ (`time_ket_thuc_phau_thuat`), giường đang có người nằm
-(`time_ket_thuc_nam`) đều nhận diện bằng NULL.
-
-## Nội dung
-
-| Nhóm | Bảng | Dòng |
-|---|---|---|
-| Danh mục M01 | `dim_phong_ban` 7 · `dim_benh_nhan` 50 · `dim_nhan_vien` 50 · 3 bảng trạng thái | 7–50 |
-| Danh mục M02 | `dim_giuong_benh` 50 · `dim_date` 35 · `dim_loai_su_kien_giuong` · `dim_trang_thai_dt` | 2–50 |
-| Danh mục M03 | `dim_nhom_xn` · `dim_xet_nghiem` 10 · `dim_nguong_critical` · CĐHA · `dim_trang_thai_cls` · `dim_time` 24 | 3–24 |
-| Danh mục M04 | `dim_phong_mo` 8 · `dim_dich_vu` 8 · `dim_vat_tu` 20 · `dim_tai_bien` · `dim_tu_vong` · `dim_dvt` · trạng thái phòng mổ | 3–20 |
-| Fact | `fact_kham_chua_benh` 1 695 · `fact_dieu_tri` 170 · `fact_giuong_thay_doi` 300 · `fact_giuong_hang_ngay_snapshot` 300 · `fact_ket_qua_xn` 1 745 · `fact_cdha` 512 · `fact_pacs_storage` 240 · `fact_phau_thuat` 1 655 · `fact_vat_tu_phau_thuat` 11 928 | ~18 500 |
-
-Tổng ~18 900 dòng. Riêng `fact_vat_tu_phau_thuat` chiếm 2/3: nó mảnh vụn hơn hẳn
-các fact khác (1 dòng = 1 loại vật tư trên 1 ca, 6–9 dòng mỗi ca × 1 655 ca).
-
-### Trạng thái mà bộ seed cố tình dựng sẵn
-
-Đây là những gì làm các màn hình "realtime" không rỗng — sửa CSV thì nhớ giữ:
-
-- **66 lượt khám trong ngày neo**: 16 đang chờ (`trang_thai_kham_id=1`), 14 đang
-  khám (2), 36 xong (3). Trong 16 ca đang chờ có **6 ca cấp cứu chưa phân công**
-  (`is_ca_cap_cuu=true`, `is_phan_cong_KCB=false`, `ma_nhan_vien` rỗng) — nguồn
-  của `/emergency-unassigned`.
-- **40/50 giường đang có người nằm**: mỗi giường đúng **một** sự kiện còn mở
-  (`time_ket_thuc_nam` rỗng), và `dim_giuong_benh.is_su_dung` khớp đúng tập đó —
-  BOR của M02 đếm theo cách này, lệch là ra số sai.
-- **4 ca mổ đang chạy** (`time_ket_thuc_phau_thuat` rỗng, phòng mổ trạng thái 3).
-- **Vật tư khớp cách mổ**: mọi ca đều có dòng trong `fact_vat_tu_phau_thuat`, và
-  vật tư là hệ quả của ca chứ không bốc ngẫu nhiên — ca nội soi có bộ nội soi +
-  trocar, ca mổ mở có bộ mổ mở, thay van tim có van, thoát vị có lưới, ca có tai
-  biến có thêm ống hút dịch. Sửa tay thì giữ luật đó, không thì widget kiểm kê ra
-  cảnh "mổ mở dùng trocar". Mỗi vật tư **một dòng duy nhất** trong một ca (dùng
-  nhiều lần thì cộng vào `so_luong`).
-- **7 XN + 6 CĐHA chưa trả kết quả** → widget hàng chờ CLS có số.
-- Tỷ lệ tai biến phẫu thuật ~2,4%: mã `0 = "Không"` nên **đếm `<> 0`**, không
-  phải `IS NOT NULL` — mọi ca đều có giá trị ở cột này.
-
-Danh mục (mã khoa `PB001`…, trạng thái khám 1/2/3, `TT_XN_*`/`TT_HA_*`, sự kiện
-giường 1/2/3) giữ đúng quy ước của các bộ seed cũ trong `tools/`, nên không
-widget nào phải sửa theo.
-
-## Sinh lại CSV
+## Sinh lại
 
 ```bash
-python tools/seed_build.py            # ghi đè seed/*.csv (tất định theo --seed)
+python tools/seed_build.py            # ghi đè seed/*.csv
 python tools/seed_build.py --check    # đối chiếu header với silver.TABLE_SPECS
+python tools/seed_check.py            # 120 bất biến
 ```
 
-`--check` cần pyarrow nên chạy trong container:
+`--check` cần pyarrow → chạy trong container:
 `docker exec hdos-serving python tools/seed_build.py --check`.
 
-Sinh lại chỉ cần khi **đổi cấu trúc bảng** hoặc muốn bộ số khác. Sửa vài dòng dữ
-liệu thì cứ sửa thẳng CSV — file mới là nguồn sự thật, `seed_build.py` chỉ là bộ
-dựng ban đầu.
+Thêm bảng mới vào bộ seed thì dùng **RNG riêng** (`random.Random(seed + n)`) và gọi
+ở **cuối `build()`**, để không xê dịch chuỗi rng của các bảng đã có.
 
-## Tự nhập dữ liệu thay cho bộ mock này
+## Tự nhập dữ liệu thay cho bộ này
 
-Muốn dựng một bộ dữ liệu **do mình gõ** (để test đúng nghiệp vụ mong muốn) thì
-dùng `../seed-template/` — 33 file CSV chỉ có header, kèm từ điển trường và các
-bất biến nghiệp vụ phải giữ. Sinh lại bộ mẫu: `python tools/seed_template.py`.
+`../seed-template/` — các file CSV chỉ có header, kèm từ điển trường.
+Sinh lại: `python tools/seed_template.py`.
 Nạp: `python tools/seed_reset.py --seed-dir seed-template [--no-shift]`.

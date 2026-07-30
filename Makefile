@@ -14,7 +14,7 @@
 # Cách dùng:  make up  →  make hdos-up  →  make trino
 # ─────────────────────────────────────────────────────────────
 
-.PHONY: up down hdos-up hdos-logs trino ps register-silver seed-reset seed-reset-dry contract-check contract-update
+.PHONY: up down hdos-up hdos-logs trino ps register-silver seed-reset seed-reset-dry contract-check contract-update seed-reset-60 sim-60 sim-60-loop
 
 # ── Hạ tầng ──
 up:
@@ -41,7 +41,7 @@ hdos-logs:
 	docker compose logs -f hdos-serving
 
 # ── Bộ dữ liệu mock ──
-# Reset dữ liệu demo về đúng bộ CSV trong hdos-serving/seed/: XOÁ SẠCH 33 bảng ở
+# Reset dữ liệu demo về đúng bộ CSV trong hdos-serving/seed/: XOÁ SẠCH 56 bảng ở
 # CẢ HAI TẦNG — silver (Iceberg) lẫn raw (NDJSON trên MinIO) — rồi nạp lại, mốc
 # thời gian tự dịch để ngày neo = hôm nay.
 #
@@ -56,6 +56,54 @@ seed-reset:
 
 seed-reset-dry:
 	docker exec hdos-serving python tools/seed_reset.py --dry-run
+
+# ── Bộ dữ liệu mock TRÊN MÁY .60 (chạy TỪ ĐÂY, không cần SSH) ────────────────
+#
+# Khác 2 target trên: chúng `docker exec` vào container LOCAL, còn 3 target này
+# chạy script bằng venv của máy này rồi trỏ mạng sang .60 — đúng như seed_reset
+# vốn được thiết kế (mặc định TRINO_HOST của nó đã là 192.168.100.60).
+#
+# BẮT BUỘC truyền INGEST_API_KEY: .60 bật khoá nên POST thiếu key là 401. Key chỉ
+# nằm trong .env TRÊN .60, không có trong repo:
+#
+#     INGEST_API_KEY=<key> make seed-reset-60
+#     INGEST_API_KEY=<key> make sim-60
+#
+# BA CHỖ PHẢI ĐÈ BIẾN, đừng bỏ (đã mất công lần ra):
+#  · SIM_TRINO_HOST — simulator ĐỌC Trino để biết giường nào đang có người trước
+#    khi gán giường mới. Thiếu biến này nó trỏ `localhost`, không thấy gì, rồi lùi
+#    về "chỉ tránh giường bận theo seed CSV" — và gán TRÙNG giường với dữ liệu đã
+#    có trên .60. Đúng lỗi đã làm 55 sự kiện giường chen nhau trên 38 giường và
+#    card "BN nội trú" vượt tổng số giường (sửa 30/07/2026). Nó có in cảnh báo khi
+#    phải lùi — đọc log, đừng bỏ qua.
+#  · MINIO_ENDPOINT — .env ghi `http://minio:9000`, đó là tên DNS trong mạng
+#    docker; chạy ngoài host thì không phân giải được và bước xoá raw ném
+#    NameResolutionError giữa chừng.
+#  · AWS_ACCESS_KEY_ID/SECRET — cặp AWS_* trong .env là của MinIO LOCAL, gửi sang
+#    .66 trả InvalidAccessKeyId. Cặp dùng được với .66 là POLARIS_S3_KEY/SECRET.
+S60_ENV = set -a; . ./.env; set +a; \
+	export MINIO_ENDPOINT=$${POLARIS_S3_ENDPOINT}; \
+	export AWS_ACCESS_KEY_ID=$${POLARIS_S3_KEY}; \
+	export AWS_SECRET_ACCESS_KEY=$${POLARIS_S3_SECRET};
+S60_PY  = hdos-serving/.venv/bin/python hdos-serving/tools
+S60_HOST = 192.168.100.60
+S60_URL = http://$(S60_HOST):8000
+
+seed-reset-60:
+	@test -n "$(INGEST_API_KEY)" || { echo 'Thiếu INGEST_API_KEY — xem chú thích trong Makefile'; exit 1; }
+	@$(S60_ENV) $(S60_PY)/seed_reset.py --base-url $(S60_URL)
+
+# Đổ nhanh một mẻ nghiệp vụ "hôm nay" lên 10 bảng fact. SIM_BURST đổi số nhịp.
+sim-60:
+	@test -n "$(INGEST_API_KEY)" || { echo 'Thiếu INGEST_API_KEY — xem chú thích trong Makefile'; exit 1; }
+	@cd hdos-serving && SIM_API_BASE=$(S60_URL) SIM_TRINO_HOST=$(S60_HOST) \
+		.venv/bin/python tools/simulator.py --burst $${SIM_BURST:-300}
+
+# Vòng lặp realtime — chạy nền cho tới khi Ctrl+C.
+sim-60-loop:
+	@test -n "$(INGEST_API_KEY)" || { echo 'Thiếu INGEST_API_KEY — xem chú thích trong Makefile'; exit 1; }
+	@cd hdos-serving && SIM_API_BASE=$(S60_URL) SIM_TRINO_HOST=$(S60_HOST) \
+		.venv/bin/python tools/simulator.py
 
 # HỢP ĐỒNG INGEST với bên dựng DAG — CHẠY TRƯỚC KHI MERGE mọi thay đổi ở
 # schemas.py / silver.py / ingest/router.py.

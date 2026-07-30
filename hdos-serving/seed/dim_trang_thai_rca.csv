@@ -1,0 +1,5 @@
+ma_trang_thai,mo_ta_trang_thai_RCA,la_da_dong
+RCA_DTRA,Đang điều tra,false
+RCA_PTICH,Đã hoàn thành phân tích nguyên nhân gốc,false
+RCA_KPHUC,"Đã có hành động khắc phục, đang theo dõi hiệu lực",false
+RCA_DONG,Đã đóng hồ sơ,true

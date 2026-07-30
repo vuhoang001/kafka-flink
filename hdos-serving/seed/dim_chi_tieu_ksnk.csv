@@ -1,0 +1,7 @@
+id_chi_tieu_ksnk,ma_chi_tieu_ksnk,ten_chi_tieu_ksnk,nhom_chi_tieu,ten_tu_so,ten_mau_so,he_so_quy_doi,don_vi_tinh,nguong_khuyen_cao_who,nguong_noi_bo,chieu_tot
+1,CLABSI,Nhiễm khuẩn huyết liên quan catheter tĩnh mạch trung tâm,THIET_BI,Số ca nhiễm khuẩn huyết liên quan catheter TMTT,Số ngày catheter TMTT,1000,ca/1000 ngày-thiết bị,1.5,1.2,THAP_TOT
+2,CAUTI,Nhiễm khuẩn tiết niệu liên quan ống thông tiểu,THIET_BI,Số ca nhiễm khuẩn tiết niệu liên quan ống thông,Số ngày lưu ống thông tiểu,1000,ca/1000 ngày-thiết bị,2.0,,THAP_TOT
+3,VAP,Viêm phổi liên quan thở máy,THIET_BI,Số ca viêm phổi liên quan thở máy,Số ngày thở máy,1000,ca/1000 ngày-thở máy,5.0,4.0,THAP_TOT
+4,SSI,Nhiễm khuẩn vết mổ,PHAU_THUAT,Số ca nhiễm khuẩn vết mổ,Số ca phẫu thuật trong kỳ,100,% ca phẫu thuật,2.0,,THAP_TOT
+5,HAI_CHUNG,Nhiễm khuẩn bệnh viện chung (toàn viện),CHUNG,Số ca nhiễm khuẩn bệnh viện mới mắc,Số ngày nằm viện tích lũy,1000,ca/1000 ngày nằm viện,5.0,,THAP_TOT
+6,VST,Tỷ lệ tuân thủ vệ sinh tay của nhân viên y tế,TUAN_THU,Số lượt tuân thủ vệ sinh tay,Số cơ hội vệ sinh tay được quan sát,100,% cơ hội,80.0,85.0,CAO_TOT

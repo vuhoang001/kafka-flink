@@ -1,0 +1,84 @@
+id_tieu_chi,ma_tieu_chi,ten_tieu_chi,ma_phan,ma_chuong,ten_chuong,diem_toi_da,phien_ban_bo_tieu_chi,la_tieu_chi_dac_thu
+1,A1.1,"Người bệnh được chỉ dẫn rõ ràng, đón tiếp và hướng dẫn khoa học, cụ thể",A,A1,"CHƯƠNG A1. CHỈ DẪN, ĐÓN TIẾP, HƯỚNG DẪN NGƯỜI BỆNH",5,2.0/QĐ6858-2016,false
+2,A1.2,"Người bệnh, người nhà người bệnh được chờ đợi trong phòng đầy đủ tiện nghi và được vận chuyển phù hợp với tình trạng bệnh tật",A,A1,"CHƯƠNG A1. CHỈ DẪN, ĐÓN TIẾP, HƯỚNG DẪN NGƯỜI BỆNH",5,2.0/QĐ6858-2016,false
+3,A1.3,"Cải tiến quy trình khám bệnh, đáp ứng sự hài lòng người bệnh",A,A1,"CHƯƠNG A1. CHỈ DẪN, ĐÓN TIẾP, HƯỚNG DẪN NGƯỜI BỆNH",5,2.0/QĐ6858-2016,false
+4,A1.4,Bệnh viện bảo đảm các điều kiện cấp cứu người bệnh kịp thời,A,A1,"CHƯƠNG A1. CHỈ DẪN, ĐÓN TIẾP, HƯỚNG DẪN NGƯỜI BỆNH",5,2.0/QĐ6858-2016,false
+5,A1.5,"Người bệnh được làm các thủ tục đăng ký, khám bệnh theo đúng thứ tự bảo đảm tính công bằng và mức ưu tiên",A,A1,"CHƯƠNG A1. CHỈ DẪN, ĐÓN TIẾP, HƯỚNG DẪN NGƯỜI BỆNH",5,2.0/QĐ6858-2016,false
+6,A1.6,"Người bệnh được hướng dẫn và bố trí làm xét nghiệm, chẩn đoán hình ảnh, thăm dò chức năng theo trình tự thuận tiện",A,A1,"CHƯƠNG A1. CHỈ DẪN, ĐÓN TIẾP, HƯỚNG DẪN NGƯỜI BỆNH",5,2.0/QĐ6858-2016,false
+7,A2.1,Người bệnh điều trị nội trú được nằm một người một giường,A,A2,CHƯƠNG A2. ĐIỀU KIỆN CƠ SỞ VẬT CHẤT PHỤC VỤ NGƯỜI BỆNH,5,2.0/QĐ6858-2016,false
+8,A2.2,Người bệnh được sử dụng buồng vệ sinh sạch sẽ và đầy đủ các phương tiện,A,A2,CHƯƠNG A2. ĐIỀU KIỆN CƠ SỞ VẬT CHẤT PHỤC VỤ NGƯỜI BỆNH,5,2.0/QĐ6858-2016,false
+9,A2.3,"Người bệnh được cung cấp vật dụng cá nhân đầy đủ, sạch sẽ, chất lượng tốt",A,A2,CHƯƠNG A2. ĐIỀU KIỆN CƠ SỞ VẬT CHẤT PHỤC VỤ NGƯỜI BỆNH,5,2.0/QĐ6858-2016,false
+10,A2.4,"Người bệnh được hưởng các tiện nghi bảo đảm sức khỏe, nâng cao thể trạng và tâm lý",A,A2,CHƯƠNG A2. ĐIỀU KIỆN CƠ SỞ VẬT CHẤT PHỤC VỤ NGƯỜI BỆNH,5,2.0/QĐ6858-2016,false
+11,A2.5,"Người khuyết tật được tiếp cận đầy đủ với các khoa, phòng và dịch vụ khám, chữa bệnh trong bệnh viện",A,A2,CHƯƠNG A2. ĐIỀU KIỆN CƠ SỞ VẬT CHẤT PHỤC VỤ NGƯỜI BỆNH,5,2.0/QĐ6858-2016,false
+12,A3.1,"Người bệnh được điều trị trong môi trường, cảnh quan xanh, sạch, đẹp",A,A3,CHƯƠNG A3. ĐIỀU KIỆN CHĂM SÓC NGƯỜI BỆNH,5,2.0/QĐ6858-2016,false
+13,A3.2,"Người bệnh được khám và điều trị trong khoa, phòng gọn gàng, ngăn nắp",A,A3,CHƯƠNG A3. ĐIỀU KIỆN CHĂM SÓC NGƯỜI BỆNH,5,2.0/QĐ6858-2016,false
+14,A4.1,Người bệnh được cung cấp thông tin và tham gia vào quá trình điều trị,A,A4,CHƯƠNG A4. QUYỀN VÀ LỢI ÍCH CỦA NGƯỜI BỆNH,5,2.0/QĐ6858-2016,false
+15,A4.2,Người bệnh được tôn trọng quyền riêng tư,A,A4,CHƯƠNG A4. QUYỀN VÀ LỢI ÍCH CỦA NGƯỜI BỆNH,5,2.0/QĐ6858-2016,false
+16,A4.3,"Người bệnh được nộp viện phí thuận tiện, công khai, minh bạch, chính xác",A,A4,CHƯƠNG A4. QUYỀN VÀ LỢI ÍCH CỦA NGƯỜI BỆNH,5,2.0/QĐ6858-2016,false
+17,A4.4,Người bệnh được hưởng lợi từ chủ trương xã hội hóa y tế,A,A4,CHƯƠNG A4. QUYỀN VÀ LỢI ÍCH CỦA NGƯỜI BỆNH,5,2.0/QĐ6858-2016,false
+18,A4.5,"Người bệnh có ý kiến phàn nàn, thắc mắc hoặc khen ngợi được bệnh viện tiếp nhận, phản hồi, giải quyết kịp thời",A,A4,CHƯƠNG A4. QUYỀN VÀ LỢI ÍCH CỦA NGƯỜI BỆNH,5,2.0/QĐ6858-2016,false
+19,A4.6,"Bệnh viện thực hiện khảo sát, đánh giá sự hài lòng người bệnh và tiến hành các biện pháp can thiệp",A,A4,CHƯƠNG A4. QUYỀN VÀ LỢI ÍCH CỦA NGƯỜI BỆNH,5,2.0/QĐ6858-2016,false
+20,B1.1,Xây dựng kế hoạch phát triển nhân lực bệnh viện,B,B1,CHƯƠNG B1. SỐ LƯỢNG VÀ CƠ CẤU NHÂN LỰC BỆNH VIỆN,5,2.0/QĐ6858-2016,false
+21,B1.2,Bảo đảm và duy trì ổn định số lượng nhân lực bệnh viện,B,B1,CHƯƠNG B1. SỐ LƯỢNG VÀ CƠ CẤU NHÂN LỰC BỆNH VIỆN,5,2.0/QĐ6858-2016,false
+22,B1.3,Bảo đảm cơ cấu chức danh nghề nghiệp và xác định vị trí việc làm của nhân lực bệnh viện,B,B1,CHƯƠNG B1. SỐ LƯỢNG VÀ CƠ CẤU NHÂN LỰC BỆNH VIỆN,5,2.0/QĐ6858-2016,false
+23,B2.1,Nhân viên y tế được đào tạo liên tục và phát triển kỹ năng nghề nghiệp,B,B2,CHƯƠNG B2. CHẤT LƯỢNG NGUỒN NHÂN LỰC,5,2.0/QĐ6858-2016,false
+24,B2.2,"Nhân viên y tế được nâng cao kỹ năng ứng xử, giao tiếp, y đức",B,B2,CHƯƠNG B2. CHẤT LƯỢNG NGUỒN NHÂN LỰC,5,2.0/QĐ6858-2016,false
+25,B2.3,Bệnh viện duy trì và phát triển bền vững chất lượng nguồn nhân lực,B,B2,CHƯƠNG B2. CHẤT LƯỢNG NGUỒN NHÂN LỰC,5,2.0/QĐ6858-2016,false
+26,B3.1,"Bảo đảm chính sách tiền lương, chế độ đãi ngộ của nhân viên y tế",B,B3,"CHƯƠNG B3. CHẾ ĐỘ ĐÃI NGỘ VÀ ĐIỀU KIỆN, MÔI TRƯỜNG LÀM VIỆC",5,2.0/QĐ6858-2016,false
+27,B3.2,Bảo đảm điều kiện làm việc và vệ sinh lao động cho nhân viên y tế,B,B3,"CHƯƠNG B3. CHẾ ĐỘ ĐÃI NGỘ VÀ ĐIỀU KIỆN, MÔI TRƯỜNG LÀM VIỆC",5,2.0/QĐ6858-2016,false
+28,B3.3,"Sức khỏe, đời sống tinh thần của nhân viên y tế được quan tâm và cải thiện",B,B3,"CHƯƠNG B3. CHẾ ĐỘ ĐÃI NGỘ VÀ ĐIỀU KIỆN, MÔI TRƯỜNG LÀM VIỆC",5,2.0/QĐ6858-2016,false
+29,B3.4,Tạo dựng môi trường làm việc tích cực và nâng cao trình độ chuyên môn,B,B3,"CHƯƠNG B3. CHẾ ĐỘ ĐÃI NGỘ VÀ ĐIỀU KIỆN, MÔI TRƯỜNG LÀM VIỆC",5,2.0/QĐ6858-2016,false
+30,B4.1,"Xây dựng kế hoạch, chiến lược phát triển bệnh viện và công bố công khai",B,B4,CHƯƠNG B4. LÃNH ĐẠO BỆNH VIỆN,5,2.0/QĐ6858-2016,false
+31,B4.2,Triển khai thực hiện văn bản chỉ đạo dành cho bệnh viện,B,B4,CHƯƠNG B4. LÃNH ĐẠO BỆNH VIỆN,5,2.0/QĐ6858-2016,false
+32,B4.3,Bảo đảm chất lượng nguồn nhân lực quản lý bệnh viện,B,B4,CHƯƠNG B4. LÃNH ĐẠO BỆNH VIỆN,5,2.0/QĐ6858-2016,false
+33,B4.4,"Bồi dưỡng, phát triển đội ngũ lãnh đạo và quản lý kế cận",B,B4,CHƯƠNG B4. LÃNH ĐẠO BỆNH VIỆN,5,2.0/QĐ6858-2016,false
+34,C1.1,"Bảo đảm an ninh, trật tự bệnh viện",C,C1,"CHƯƠNG C1. AN NINH, TRẬT TỰ VÀ AN TOÀN CHÁY NỔ",5,2.0/QĐ6858-2016,false
+35,C1.2,"Bảo đảm an toàn điện và phòng cháy, chữa cháy",C,C1,"CHƯƠNG C1. AN NINH, TRẬT TỰ VÀ AN TOÀN CHÁY NỔ",5,2.0/QĐ6858-2016,false
+36,C2.1,"Hồ sơ bệnh án được lập đầy đủ, chính xác, khoa học",C,C2,CHƯƠNG C2. QUẢN LÝ HỒ SƠ BỆNH ÁN,5,2.0/QĐ6858-2016,false
+37,C2.2,"Hồ sơ bệnh án được quản lý chặt chẽ, đầy đủ, khoa học",C,C2,CHƯƠNG C2. QUẢN LÝ HỒ SƠ BỆNH ÁN,5,2.0/QĐ6858-2016,false
+38,C3.1,Quản lý tốt cơ sở dữ liệu và thông tin y tế,C,C3,CHƯƠNG C3. CÔNG NGHỆ THÔNG TIN Y TẾ,5,2.0/QĐ6858-2016,false
+39,C3.2,Thực hiện các giải pháp ứng dụng công nghệ thông tin trong quản lý và hoạt động chuyên môn,C,C3,CHƯƠNG C3. CÔNG NGHỆ THÔNG TIN Y TẾ,5,2.0/QĐ6858-2016,false
+40,C4.1,Thiết lập và hoàn thiện hệ thống kiểm soát nhiễm khuẩn,C,C4,CHƯƠNG C4. PHÒNG NGỪA VÀ KIỂM SOÁT NHIỄM KHUẨN,5,2.0/QĐ6858-2016,false
+41,C4.2,Xây dựng và hướng dẫn nhân viên y tế thực hiện các quy trình kiểm soát nhiễm khuẩn trong bệnh viện,C,C4,CHƯƠNG C4. PHÒNG NGỪA VÀ KIỂM SOÁT NHIỄM KHUẨN,5,2.0/QĐ6858-2016,false
+42,C4.3,Triển khai chương trình và giám sát tuân thủ vệ sinh tay,C,C4,CHƯƠNG C4. PHÒNG NGỪA VÀ KIỂM SOÁT NHIỄM KHUẨN,5,2.0/QĐ6858-2016,false
+43,C4.4,"Giám sát, đánh giá việc triển khai kiểm soát nhiễm khuẩn trong bệnh viện",C,C4,CHƯƠNG C4. PHÒNG NGỪA VÀ KIỂM SOÁT NHIỄM KHUẨN,5,2.0/QĐ6858-2016,false
+44,C4.5,"Chất thải rắn y tế được quản lý chặt chẽ, xử lý an toàn và tuân thủ theo đúng quy định",C,C4,CHƯƠNG C4. PHÒNG NGỪA VÀ KIỂM SOÁT NHIỄM KHUẨN,5,2.0/QĐ6858-2016,false
+45,C4.6,"Chất thải lỏng y tế được quản lý chặt chẽ, xử lý an toàn và tuân thủ theo đúng quy định",C,C4,CHƯƠNG C4. PHÒNG NGỪA VÀ KIỂM SOÁT NHIỄM KHUẨN,5,2.0/QĐ6858-2016,false
+46,C5.1,Thực hiện danh mục kỹ thuật theo phân tuyến kỹ thuật,C,C5,CHƯƠNG C5. CHẤT LƯỢNG LÂM SÀNG,5,2.0/QĐ6858-2016,false
+47,C5.2,"Nghiên cứu và triển khai áp dụng các kỹ thuật mới, phương pháp mới",C,C5,CHƯƠNG C5. CHẤT LƯỢNG LÂM SÀNG,5,2.0/QĐ6858-2016,false
+48,C5.3,"Áp dụng các hướng dẫn quy trình kỹ thuật khám bệnh, chữa bệnh và triển khai các biện pháp giám sát chất lượng",C,C5,CHƯƠNG C5. CHẤT LƯỢNG LÂM SÀNG,5,2.0/QĐ6858-2016,false
+49,C5.4,Xây dựng các hướng dẫn chẩn đoán và điều trị,C,C5,CHƯƠNG C5. CHẤT LƯỢNG LÂM SÀNG,5,2.0/QĐ6858-2016,false
+50,C5.5,Áp dụng các hướng dẫn chẩn đoán và điều trị đã ban hành và giám sát việc thực hiện,C,C5,CHƯƠNG C5. CHẤT LƯỢNG LÂM SÀNG,5,2.0/QĐ6858-2016,false
+51,C6.1,Hệ thống quản lý điều dưỡng được thiết lập đầy đủ và hoạt động hiệu quả,C,C6,CHƯƠNG C6. HOẠT ĐỘNG ĐIỀU DƯỠNG VÀ CHĂM SÓC NGƯỜI BỆNH,5,2.0/QĐ6858-2016,false
+52,C6.2,"Người bệnh được tư vấn, giáo dục sức khỏe khi điều trị và trước khi ra viện",C,C6,CHƯƠNG C6. HOẠT ĐỘNG ĐIỀU DƯỠNG VÀ CHĂM SÓC NGƯỜI BỆNH,5,2.0/QĐ6858-2016,false
+53,C6.3,"Người bệnh được theo dõi, chăm sóc phù hợp với tình trạng bệnh và phân cấp chăm sóc",C,C6,CHƯƠNG C6. HOẠT ĐỘNG ĐIỀU DƯỠNG VÀ CHĂM SÓC NGƯỜI BỆNH,5,2.0/QĐ6858-2016,false
+54,C7.1,Hệ thống tổ chức thực hiện công tác dinh dưỡng và tiết chế được thiết lập đầy đủ,C,C7,CHƯƠNG C7. DINH DƯỠNG VÀ TIẾT CHẾ,5,2.0/QĐ6858-2016,false
+55,C7.2,Bảo đảm cơ sở vật chất thực hiện công tác dinh dưỡng và tiết chế,C,C7,CHƯƠNG C7. DINH DƯỠNG VÀ TIẾT CHẾ,5,2.0/QĐ6858-2016,false
+56,C7.3,"Người bệnh được đánh giá, theo dõi tình trạng dinh dưỡng trong thời gian nằm viện",C,C7,CHƯƠNG C7. DINH DƯỠNG VÀ TIẾT CHẾ,5,2.0/QĐ6858-2016,false
+57,C7.4,"Người bệnh được hướng dẫn, tư vấn chế độ ăn phù hợp với bệnh lý",C,C7,CHƯƠNG C7. DINH DƯỠNG VÀ TIẾT CHẾ,5,2.0/QĐ6858-2016,false
+58,C7.5,Người bệnh được cung cấp chế độ dinh dưỡng phù hợp với bệnh lý trong thời gian nằm viện,C,C7,CHƯƠNG C7. DINH DƯỠNG VÀ TIẾT CHẾ,5,2.0/QĐ6858-2016,false
+59,C8.1,Bảo đảm năng lực thực hiện các xét nghiệm theo phân tuyến kỹ thuật,C,C8,CHƯƠNG C8. CHẤT LƯỢNG XÉT NGHIỆM,5,2.0/QĐ6858-2016,false
+60,C8.2,Thực hiện quản lý chất lượng các xét nghiệm,C,C8,CHƯƠNG C8. CHẤT LƯỢNG XÉT NGHIỆM,5,2.0/QĐ6858-2016,false
+61,C9.1,Bệnh viện thiết lập hệ thống tổ chức hoạt động dược,C,C9,CHƯƠNG C9. QUẢN LÝ CUNG ỨNG VÀ SỬ DỤNG THUỐC,5,2.0/QĐ6858-2016,false
+62,C9.2,Bảo đảm cơ sở vật chất và các quy trình kỹ thuật cho hoạt động dược,C,C9,CHƯƠNG C9. QUẢN LÝ CUNG ỨNG VÀ SỬ DỤNG THUỐC,5,2.0/QĐ6858-2016,false
+63,C9.3,"Cung ứng thuốc và vật tư y tế tiêu hao đầy đủ, kịp thời, bảo đảm chất lượng",C,C9,CHƯƠNG C9. QUẢN LÝ CUNG ỨNG VÀ SỬ DỤNG THUỐC,5,2.0/QĐ6858-2016,false
+64,C9.4,"Sử dụng thuốc an toàn, hợp lý",C,C9,CHƯƠNG C9. QUẢN LÝ CUNG ỨNG VÀ SỬ DỤNG THUỐC,5,2.0/QĐ6858-2016,false
+65,C9.5,"Thông tin thuốc, theo dõi và báo cáo phản ứng có hại của thuốc kịp thời, đầy đủ và có chất lượng",C,C9,CHƯƠNG C9. QUẢN LÝ CUNG ỨNG VÀ SỬ DỤNG THUỐC,5,2.0/QĐ6858-2016,false
+66,C9.6,Hội đồng thuốc và điều trị được thiết lập và hoạt động hiệu quả,C,C9,CHƯƠNG C9. QUẢN LÝ CUNG ỨNG VÀ SỬ DỤNG THUỐC,5,2.0/QĐ6858-2016,false
+67,C10.1,Tích cực triển khai hoạt động nghiên cứu khoa học,C,C10,CHƯƠNG C10. NGHIÊN CỨU KHOA HỌC,5,2.0/QĐ6858-2016,false
+68,C10.2,"Áp dụng kết quả nghiên cứu khoa học vào việc cải tiến chất lượng khám, chữa bệnh và nâng cao hoạt động bệnh viện",C,C10,CHƯƠNG C10. NGHIÊN CỨU KHOA HỌC,5,2.0/QĐ6858-2016,false
+69,D1.1,Thiết lập hệ thống quản lý chất lượng bệnh viện,D,D1,CHƯƠNG D1. THIẾT LẬP HỆ THỐNG VÀ CẢI TIẾN CHẤT LƯỢNG,5,2.0/QĐ6858-2016,false
+70,D1.2,"Xây dựng, triển khai kế hoạch và đề án cải tiến chất lượng",D,D1,CHƯƠNG D1. THIẾT LẬP HỆ THỐNG VÀ CẢI TIẾN CHẤT LƯỢNG,5,2.0/QĐ6858-2016,false
+71,D1.3,Xây dựng văn hóa chất lượng bệnh viện,D,D1,CHƯƠNG D1. THIẾT LẬP HỆ THỐNG VÀ CẢI TIẾN CHẤT LƯỢNG,5,2.0/QĐ6858-2016,false
+72,D2.1,"Phòng ngừa các nguy cơ, diễn biến bất thường xảy ra với người bệnh",D,D2,CHƯƠNG D2. PHÒNG NGỪA CÁC SỰ CỐ VÀ KHẮC PHỤC,5,2.0/QĐ6858-2016,false
+73,D2.2,"Xây dựng hệ thống báo cáo, phân tích sự cố y khoa và tiến hành các giải pháp khắc phục",D,D2,CHƯƠNG D2. PHÒNG NGỪA CÁC SỰ CỐ VÀ KHẮC PHỤC,5,2.0/QĐ6858-2016,false
+74,D2.3,Thực hiện các biện pháp phòng ngừa để giảm thiểu các sự cố y khoa,D,D2,CHƯƠNG D2. PHÒNG NGỪA CÁC SỰ CỐ VÀ KHẮC PHỤC,5,2.0/QĐ6858-2016,false
+75,D2.4,Bảo đảm xác định chính xác người bệnh khi cung cấp dịch vụ,D,D2,CHƯƠNG D2. PHÒNG NGỪA CÁC SỰ CỐ VÀ KHẮC PHỤC,5,2.0/QĐ6858-2016,false
+76,D2.5,Phòng ngừa nguy cơ người bệnh bị trượt ngã,D,D2,CHƯƠNG D2. PHÒNG NGỪA CÁC SỰ CỐ VÀ KHẮC PHỤC,5,2.0/QĐ6858-2016,false
+77,D3.1,Đánh giá chính xác thực trạng và công bố công khai chất lượng bệnh viện,D,D3,"CHƯƠNG D3. ĐÁNH GIÁ, ĐO LƯỜNG, HỢP TÁC VÀ CẢI TIẾN CHẤT LƯỢNG",5,2.0/QĐ6858-2016,false
+78,D3.2,Đo lường và giám sát cải tiến chất lượng bệnh viện,D,D3,"CHƯƠNG D3. ĐÁNH GIÁ, ĐO LƯỜNG, HỢP TÁC VÀ CẢI TIẾN CHẤT LƯỢNG",5,2.0/QĐ6858-2016,false
+79,D3.3,"Hợp tác với cơ quan quản lý trong việc xây dựng công cụ, triển khai, báo cáo hoạt động quản lý chất lượng bệnh viện",D,D3,"CHƯƠNG D3. ĐÁNH GIÁ, ĐO LƯỜNG, HỢP TÁC VÀ CẢI TIẾN CHẤT LƯỢNG",5,2.0/QĐ6858-2016,false
+80,E1.1,Thiết lập hệ thống tổ chức chăm sóc sản khoa và sơ sinh,E,E1,CHƯƠNG E1. TIÊU CHÍ SẢN KHOA,5,2.0/QĐ6858-2016,true
+81,E1.2,"Hoạt động truyền thông về sức khỏe sinh sản, sức khỏe bà mẹ, trẻ em",E,E1,CHƯƠNG E1. TIÊU CHÍ SẢN KHOA,5,2.0/QĐ6858-2016,true
+82,E1.3,Thực hành tốt nuôi con bằng sữa mẹ,E,E1,CHƯƠNG E1. TIÊU CHÍ SẢN KHOA,5,2.0/QĐ6858-2016,true
+83,E2.1,Bệnh viện thiết lập hệ thống tổ chức chăm sóc nhi khoa,E,E2,CHƯƠNG E2. TIÊU CHÍ NHI KHOA,5,2.0/QĐ6858-2016,true

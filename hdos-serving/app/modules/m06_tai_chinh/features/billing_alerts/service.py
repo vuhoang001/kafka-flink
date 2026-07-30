@@ -1,0 +1,105 @@
+"""Business logic /billing-alerts — bảng Cảnh báo sai lệch chỉ định/thanh toán.
+
+Bốn cột spec đánh Display = Yes: Nguồn (khoa) · Mô tả (lỗi RPA) · Số tiền (rủi ro
+xuất toán) · và ngữ cảnh hồ sơ. Cột "Phát hiện" và "Action" spec đánh Display =
+No — Action là chức năng phát triển sau, còn "Phát hiện" trùng thông tin với mốc
+đối soát đã có trong `time_doi_soat`.
+
+BẢNG NÀY LÀ ĐÍCH ĐẾN CỦA CARD "SAI LỆCH RPA PHÁT HIỆN": bấm vào card là mở bảng
+với ĐÚNG bộ lọc của card (ngày đối soát mới nhất có lỗi). Vì thế tổng tiền của
+bảng phải bằng số trên card — hai bên dùng chung điều kiện `kq_ra_soat <> 'OK'`
+và cùng một ngày neo, không phải hai câu tự viết.
+
+`de_xuat` được trả cùng `loi_rpa`: một cảnh báo không kèm hành động thì kế toán
+phải tự tra quy trình, và mỗi người tra ra một cách xử lý khác nhau.
+"""
+
+from app.shared import gold
+
+from ...common.tien import nhan_tien
+from .repository import BillingAlertsRepository
+
+TRANG_MAC_DINH, TRANG_TRAN = 20, 100
+CHUA_DOC_DUOC = "chưa đọc được kho dữ liệu"
+
+
+class BillingAlertsService:
+    def __init__(self, repo: BillingAlertsRepository):
+        self.repo = repo
+
+    def alerts(self, ngay=None, ma_phong_ban=None, limit=None, offset=None) -> dict:
+        n = gold.safe_limit(limit, default=TRANG_MAC_DINH, maximum=TRANG_TRAN)
+        off = max(0, int(offset or 0))
+        khoa = gold.safe_str(ma_phong_ban) if ma_phong_ban else None
+        # Ngày do người dùng chọn phải đúng dạng ISO trước khi ghép vào `DATE '…'`:
+        # chuỗi lạ là LỖI CÚ PHÁP SQL, cả câu hỏng chứ không phải lọc trượt.
+        chon = gold.safe_date(ngay, "ngay") if ngay else None
+        neo = self.repo.ngay_doi_soat_moi()
+        dang_xem = chon or neo
+
+        rows = self.repo.danh_sach(dang_xem, khoa, n, off)
+        tong = self.repo.tong_hop(dang_xem, khoa)
+        if rows is None:
+            return {"items": [], "total": 0, "limit": n, "offset": off,
+                    "ngay": dang_xem, "nhan": CHUA_DOC_DUOC, "ma_phong_ban": khoa,
+                    "tong_rui_ro": 0, "tong_rui_ro_nhan": nhan_tien(0), "so_khoa": 0}
+
+        rui_ro = float((tong or {}).get("tong_rui_ro") or 0)
+        return {
+            "items": [self._row(r) for r in rows],
+            "total": (tong or {}).get("tong") or 0,
+            "limit": n, "offset": off,
+            "ngay": dang_xem,
+            "nhan": (f"đối soát {dang_xem[8:10]}/{dang_xem[5:7]}" if dang_xem
+                     else "chưa hồ sơ nào được đối soát"),
+            "ma_phong_ban": khoa,
+            "tong_rui_ro": rui_ro,
+            "tong_rui_ro_nhan": nhan_tien(rui_ro),
+            "so_khoa": (tong or {}).get("so_khoa") or 0,
+        }
+
+    def _row(self, r: dict) -> dict:
+        return {
+            "ma_ho_so": r["ma_ho_so"],
+            "ma_benh_nhan": r.get("ma_benh_nhan"),
+            "ten_benh_nhan": r.get("ten_benh_nhan"),
+            # "Nguồn" của spec = phòng ban phát sinh sai lệch.
+            "ma_phong_ban": r.get("ma_phong_ban"),
+            "ten_phong_ban": r.get("ten_phong_ban"),
+            "ma_benh_chinh": r.get("ma_benh_chinh"),
+            "ten_benh_chinh": r.get("ten_benh_chinh"),
+            "tong_chi": self._f(r.get("tong_chi")),
+            "bhxh_de_nghi_tt": self._f(r.get("bhxh_de_nghi_tt")),
+            "bn_tu_tra": self._f(r.get("bn_tu_tra")),
+            "kq_ra_soat": r.get("kq_ra_soat"),
+            "so_tien_rui_ro": self._f(r.get("so_tien_rui_ro")),
+            "loi_rpa": r.get("loi_rpa"),
+            "de_xuat": r.get("de_xuat"),
+            "lan_nop_dau": None if r.get("lan_nop_dau") is None else bool(r["lan_nop_dau"]),
+            "trang_thai": r.get("trang_thai_hien_tai"),
+            "trang_thai_label": r.get("mo_ta_trang_thai"),
+            "time_doi_soat": self._iso(r.get("time_doi_soat")),
+            "time_gui_ho_so": self._iso(r.get("time_gui_ho_so")),
+            "time_bhxh_tra_ket_qua": self._iso(r.get("time_bhxh_tra_ket_qua")),
+            # `ngay_cho` chỉ có nghĩa khi hồ sơ ĐÃ GỬI — chưa gửi thì chưa có gì để
+            # chờ, và một số ngày ở đó sẽ bị đọc thành "đang tồn đọng".
+            "ngay_cho": r.get("ngay_cho") if r.get("time_gui_ho_so") else None,
+            # Tỷ lệ rủi ro trên tổng chi của CHÍNH hồ sơ đó — đây là con số spec
+            # gọi là "lệch 1,2%". Chia cho doanh thu toàn viện là ra một số khác
+            # hẳn và không dùng để xử lý hồ sơ được.
+            "ty_le_lech": self._ty_le(r.get("so_tien_rui_ro"), r.get("tong_chi")),
+        }
+
+    @staticmethod
+    def _f(v) -> float | None:
+        return None if v is None else float(v)
+
+    @staticmethod
+    def _iso(v) -> str | None:
+        return None if v is None else str(v).replace(" ", "T")[:19]
+
+    @staticmethod
+    def _ty_le(tu, mau) -> float | None:
+        if not mau:
+            return None
+        return round(float(tu or 0) / float(mau) * 100, 2)

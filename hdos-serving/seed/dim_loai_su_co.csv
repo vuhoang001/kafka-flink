@@ -1,0 +1,5 @@
+id_loai_su_co,ma_loai_su_co,loai_su_co_decs
+1,NC0,Sự cố suýt xảy ra (near-miss) — đã được phát hiện và ngăn chặn kịp thời trước khi ảnh hưởng tới người bệnh
+2,NC1,Tổn thương nhẹ — người bệnh tự hồi phục hoặc không cần can thiệp điều trị
+3,NC2,"Tổn thương trung bình — cần can thiệp điều trị, kéo dài thời gian nằm viện, có thể ảnh hưởng chức năng tạm thời"
+4,NC3,"Tổn thương nặng — cần cấp cứu/can thiệp điều trị lớn, gây mất chức năng vĩnh viễn hoặc tử vong"

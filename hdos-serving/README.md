@@ -8,7 +8,7 @@ toàn bộ bảng/biểu đồ của 21 module + Executive Dashboard, tổ chứ
 ```
 hdos-serving/
 ├── requirements.txt
-├── seed/*.csv                  # bộ seed cố định 33 bảng (M01→M04)
+├── seed/*.csv                  # bộ seed cố định 56 bảng (M01→M04, M06, M07, M10)
 ├── tools/seed_reset.py         # XOÁ raw+silver rồi nạp lại seed — `make seed-reset`
 ├── tools/seed_build.py         # sinh lại bộ seed/*.csv
 └── app/
@@ -96,11 +96,11 @@ docker run -d --name hdos-serving --restart unless-stopped -p 8000:8000 hdos-ser
 | M03 Cận lâm sàng | `/api/v1/m03` | `/lab/kpis` `/lab/critical-values` `/lab/tat` `/lab/sample-pipeline` `/radiology/kpis` `/radiology/orders` `/ai/kpis` `/ai/flags` |
 | M04 Phẫu thuật & GM | `/api/v1/m04` | `/kpis` `/operating-rooms` `/active-surgery` `/supplies` |
 | M05 AI Lâm sàng | `/api/v1/m05` | `/kpis` `/cdss-alerts` `/news2` `/sepsis-bundle` `/voice-emr` |
-| M06 Tài chính | `/api/v1/m06` | `/kpis` `/revenue/hourly` `/revenue/breakdown` `/billing-alerts` `/rcm` `/insurance-claims` `/drg` `/profitability` |
+| M06 Tài chính | `/api/v1/m06` | `/kpis` `/kpis/detail?card=` `/revenue/hourly` `/revenue/breakdown` `/revenue/detail` `/billing-alerts` `/rcm/kpis` `/insurance-claims` |
 | M07 Chuỗi cung ứng | `/api/v1/m07` | `/kpis` `/inventory?status=OUT` `/purchase-orders` `/vendors` `/cold-chain` `/tenders` |
 | M08 Tài sản & TB | `/api/v1/m08` | `/kpis` `/lifecycle` `/rtls` `/maintenance` |
 | M09 Nhân sự | `/api/v1/m09` | `/kpis` `/staff?dept=&status=` `/shifts` `/alerts` `/credentials/expiring` `/cme` `/payroll` |
-| M10 Chất lượng & ATBN | `/api/v1/m10` | `/kpis` `/byt-criteria` `/hai` `/incidents` |
+| M10 Chất lượng & ATBN | `/api/v1/m10` | `/kpis` `/byt-criteria` `/byt-criteria/detail` `/hai` `/hai/detail` `/incidents` `/filters` |
 | M11 EMS 115 | `/api/v1/m11` | `/kpis` `/vehicles?status=available` `/active-cases` `/stroke-timeline` `/monthly-kpis` |
 | M12 Patient Journey | `/api/v1/m12` | `/kpis` `/journey-stages` `/channels` `/nps-touchpoints` `/customer-360` |
 | M13 Ecosystem | `/api/v1/m13` | `/government-connections` `/private-partners` `/wearables` `/api-traffic` |
@@ -151,11 +151,11 @@ trường lạ vẫn được giữ nguyên — raw phải bảo toàn payload g
 
 ### Sinh mock data
 
-Bộ seed **cố định** cho cả 33 bảng nằm ở `seed/*.csv`. Nạp bằng một lệnh:
+Bộ seed **cố định** cho cả 56 bảng nằm ở `seed/*.csv`. Nạp bằng một lệnh:
 
 ```bash
 make seed-reset-dry     # xem trước sẽ xoá/nạp gì
-make seed-reset         # XOÁ SẠCH raw + silver (33 bảng) rồi nạp lại
+make seed-reset         # XOÁ SẠCH raw + silver (56 bảng) rồi nạp lại
 ```
 
 Ba tính chất đáng để ý:

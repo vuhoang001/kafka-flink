@@ -26,7 +26,7 @@ class OrSuppliesRepository(BasePhauThuatRepository):
             f"       CAST(sum(v.so_luong) AS integer) AS so_luong, "
             f"       CAST(count(DISTINCT v.ca_phau_thuat_id) AS integer) AS so_ca "
             f"FROM {self.t('fact_vat_tu_phau_thuat')} v "
-            f"JOIN {self.t('fact_phau_thuat')} f "
+            f"JOIN {self.bang_ca()} f "
             f"     ON f.ca_phau_thuat_id = v.ca_phau_thuat_id "
             f"LEFT JOIN {self.t('dim_vat_tu')} vt ON vt.ma_vat_tu = v.ma_vat_tu "
             f"LEFT JOIN {self.t('dim_dvt')} dv ON dv.dvt_ma = v.dvt_ma "

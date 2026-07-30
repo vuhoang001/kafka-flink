@@ -1,0 +1,123 @@
+"""Business logic /kpis — 4 card KPI chính của Executive Dashboard.
+
+Card theo spec 1–7, mỗi card một chỉ số chính + một sub chỉ số nằm ở dòng `trend`:
+
+  0. "Lượt khám hôm nay" (1) · trend = tỷ lệ tăng so CÙNG THỜI ĐIỂM hôm qua (2)
+  1. "Doanh thu"         (3) · trend = tỷ lệ % so kế hoạch ngày                (4)
+  2. "BN nội trú"        (5) · trend = số bệnh nhân nhập viện trong ngày       (6)
+  3. "BOR toàn viện"     (7) · trend = khoa căng nhất
+
+CHỈ 4 CARD. Spec đánh Display = No cho "Cảnh báo active" (8) và "Xe 115 hoạt động"
+(9), nên hai tile đó bị cắt khỏi dải KPI — dù `data.KPIS` vẫn còn phần mock của
+chúng ở cuối và endpoint /alerts, /ems vẫn sống (xem `features/legacy`). Muốn hiện
+lại thì đổi `data.KPIS[:4]` thành `data.KPIS` và bổ sung nguồn thật cho chúng.
+
+THỨ TỰ CARD LÀ HỢP ĐỒNG với front-end (`toKpi` khớp theo `label`), nên đổi nhãn ở
+đây thì phải soát lại phía FE — cùng cái bẫy `m02/features/kpis/service.py` ghi lại.
+
+Số nào chưa đọc được thì card GIỮ NGUYÊN mock của `data.KPIS`, không về 0: dải KPI
+là thứ đầu tiên người ta thấy, để 0 hết trông như hệ thống sập. Nhãn `trend` luôn
+nói rõ số đến từ đâu (mốc ngày với nguồn gold, "kế hoạch mock" khi chưa có bảng kế
+hoạch), nên không có chuyện số mock đi qua mà không ai biết.
+"""
+
+from app.shared import gold
+from app.shared.trino_client import dmy
+
+from ... import data
+from ...common.status import bor_status, growth_status, plan_status
+from .repository import KpisRepository
+
+# 1 tỷ VND — card doanh thu hiển thị theo tỷ (spec: "Doanh thu của bệnh viện").
+TY = 1e9
+
+
+class KpisService:
+    def __init__(self, repo: KpisRepository):
+        self.repo = repo
+
+    def kpis(self) -> list[dict]:
+        cards = [dict(c) for c in data.KPIS[:4]]
+        self._luot_kham(cards)
+        self._doanh_thu(cards)
+        self._noi_tru(cards)
+        self._bor(cards)
+        return cards
+
+    # ── Card 0: Lượt khám hôm nay (spec 1–2) ─────────────────────────────────
+    def _luot_kham(self, cards: list[dict]) -> None:
+        row = self.repo.luot_kham()
+        if row is None:
+            return
+        hom_nay = int(row["hom_nay"] or 0)
+        hom_qua = int(row["hom_qua"] or 0)
+
+        if hom_qua:
+            pct = (hom_nay - hom_qua) / hom_qua * 100
+            trend = f"{'▲' if pct >= 0 else '▼'} {abs(pct):.0f}% so cùng giờ hôm qua"
+        else:
+            # Không có nền so sánh thì nói thẳng, đừng hiện "▲ 100%".
+            trend, pct = "chưa có số cùng giờ hôm qua", None
+
+        cards[0] = {**cards[0], "value": hom_nay, "trend": trend,
+                    "status": growth_status(pct)}
+
+    # ── Card 1: Doanh thu + tỷ lệ so kế hoạch ngày (spec 3–4) ────────────────
+    def _doanh_thu(self, cards: list[dict]) -> None:
+        """Nhãn của card PHỤ THUỘC NGUỒN, vì hai nguồn đo hai kỳ khác nhau.
+
+        Chỉ nguồn `silver` là doanh thu HÔM NAY, mới so được với kế hoạch NGÀY (spec
+        4). Nguồn `gold` là cộng dồn cả kỳ mart (xem `_gold_doanh_thu_ky`) — chia nó
+        cho kế hoạch một ngày ra số vô nghĩa, nên đường đó KHÔNG hiện tỷ lệ kế hoạch,
+        chỉ ghi rõ đang xem kỳ nào.
+        """
+        dt = self.repo.doanh_thu()
+        if dt is None:
+            return
+
+        ty = dt["doanh_thu"] / TY
+
+        if dt["nguon"] != "silver":
+            # Cộng dồn cả kỳ: nói thẳng kỳ nào, không gán tone theo kế hoạch.
+            ky = (f"kỳ dữ liệu {dmy(dt['tu'])}–{dmy(dt['den'])}"
+                  if dt.get("tu") and dt.get("den") else "kỳ dữ liệu mart")
+            cards[1] = {**cards[1], "value": round(ty, 2), "unit": "tỷ",
+                        "trend": ky, "status": "info"}
+            return
+
+        ke_hoach = self.repo.ke_hoach_ngay()
+        if ke_hoach:
+            pct = dt["doanh_thu"] / ke_hoach * 100
+            nhan_kh = f"{pct:.0f}% KH ngày"
+        else:
+            # Chưa có bảng kế hoạch → so với kế hoạch mock, và NÓI RÕ là mock.
+            ke_hoach_mock = data.REVENUE_SUMMARY["plan_billion"]
+            pct = ty / ke_hoach_mock * 100 if ke_hoach_mock else None
+            nhan_kh = f"{pct:.0f}% KH ngày (KH mock)" if pct is not None else "chưa có kế hoạch"
+
+        cards[1] = {**cards[1], "value": round(ty, 2), "unit": "tỷ",
+                    "trend": nhan_kh, "status": plan_status(pct)}
+
+    # ── Card 2: BN nội trú + số nhập viện trong ngày (spec 5–6) ──────────────
+    def _noi_tru(self, cards: list[dict]) -> None:
+        row = self.repo.noi_tru()
+        if row is None:
+            return
+        dang_nam = int(row["dang_nam"] or 0)
+        nhap = int(row["nhap_hom_nay"] or 0)
+        cards[2] = {**cards[2], "value": dang_nam,
+                    "trend": f"▲ {nhap} nhập viện hôm nay" if nhap else "chưa có ca nhập viện",
+                    "status": "info"}
+
+    # ── Card 3: BOR toàn viện (spec 7) ───────────────────────────────────────
+    def _bor(self, cards: list[dict]) -> None:
+        depts = gold.with_bor(self.repo.bed_occupancy())
+        if not depts:
+            return
+        bor = gold.bor_toan_vien(depts)
+        if bor is None:
+            return
+        cao = max(depts, key=lambda d: d["bor_pct"])
+        cards[3] = {**cards[3], "value": bor, "unit": "%",
+                    "trend": f"cao nhất {cao['name']} {cao['bor_pct']}%",
+                    "status": bor_status(bor)}
