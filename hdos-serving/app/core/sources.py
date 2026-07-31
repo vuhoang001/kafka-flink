@@ -260,6 +260,44 @@ def default_tai_chinh_sources() -> TaiChinhSources:
 
 
 @dataclass(frozen=True)
+class NhanSuSources:
+    """Bộ nguồn cho module Nhân sự & Credentialing (m09).
+
+    CHỈ MỘT NGUỒN, giống m06 và m10, và vì cùng loại lý do: hồ sơ nhân sự, chứng
+    chỉ hành nghề, giờ CME và lịch trực là dữ liệu do PHÒNG TCCB quản lý và nộp
+    theo kỳ — warehouse HIS của partner chứa hoạt động khám chữa bệnh, không chứa
+    bằng cấp của nhân viên. Không có mart nào bên kia để đọc.
+
+    ĐÃ BỎ `mart_staff_workload` mà router cũ đọc ở `/workload`: đó là mart khối
+    lượng công việc của partner, khoá theo `ho_ten` (CHUỖI TÊN NGƯỜI) chứ không
+    theo `ma_nhan_vien` — nối sang `dim_nhan_vien` của ta bằng tên là cách chắc
+    chắn nhất để hai người trùng tên gộp làm một, và để một người đổi cách viết
+    dấu là biến mất khỏi báo cáo. Không consumer nào gọi endpoint đó (front-end
+    M09 chỉ đọc /kpis, /staff, /credentials/expiring).
+
+    BỐN DIM DÙNG CHUNG, KHÔNG KHAI RIÊNG: `dim_nhan_vien`, `dim_phong_ban`,
+    `dim_date`, `dim_time` là bảng của bộ chung — M09 đọc lại chứ không nạp bản
+    thứ hai. Nhờ vậy số nhân sự ở đây khớp đúng những bác sĩ mà M01–M04 gán vào
+    lượt khám và ca mổ.
+
+    Dùng CHUNG `HDOS_SILVER_SCHEMA` với m01/m02/m03/m04/m06/m07/m10 — tám module
+    không được trỏ lệch nhau.
+    """
+
+    silver: Source  # silver luồng ingest — 4 dim + 3 fact của M09
+
+
+def default_nhan_su_sources() -> NhanSuSources:
+    """Dựng bộ nguồn m09 từ ENV."""
+    return NhanSuSources(
+        silver=Source(
+            os.environ.get("HDOS_SILVER_SCHEMA", "hdos_silver.hdos_silver"),
+            time_is_varchar=_flag("HDOS_SILVER_TIME_VARCHAR"),
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class ExecutiveSources:
     """Bộ nguồn cho Executive Dashboard (màn tổng hợp toàn viện).
 

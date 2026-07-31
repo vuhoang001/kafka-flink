@@ -1,99 +1,73 @@
-from fastapi import APIRouter, Query
+"""M09 Nhân sự & Credentialing. ROUTER TỔNG (aggregator).
 
-from app.shared import data as shared
-from . import data
-from app.shared.trino_client import query_or
+Không còn chứa endpoint nào trực tiếp: mỗi NGHIỆP VỤ là một vertical slice trong
+`features/<ten>/` gồm router/service/schemas/repository riêng. File này chỉ gom
+các sub-router lại dưới cùng prefix /api/v1/m09.
 
-router = APIRouter(prefix="/api/v1/m09", tags=["M09 · Nhân sự & Credentialing"])
+Thêm nghiệp vụ mới = tạo 1 folder trong features/ rồi include router của nó ở
+đây. Phần dùng chung: `common/` (schemas chia sẻ, base repository, quy tắc ngưỡng),
+`dependencies.py` (wiring). Nguồn dữ liệu: app/core/sources.py (NhanSuSources).
 
+KHÔNG CÒN `data.py` — module này ĐÃ BỎ SẠCH MOCK, đúng như m03/m04/m06/m10.
+Endpoint nào chưa có nguồn thì trả RỖNG kèm nhãn nói rõ, không bao giờ trả số
+bịa: trên giao diện số bịa trông y hệt số thật.
 
-def _salary(staff: dict) -> dict:
-    """Tính bảng lương mô phỏng theo đúng công thức trên UI."""
-    title = staff["title"]
-    if "CKII" in title:
-        base = 18
-    elif "CKI" in title or "Bác sĩ" in title:
-        base = 15
-    elif "Điều dưỡng" in title or "KTV" in title:
-        base = 10
-    else:
-        base = 9
-    shift = 4.2 if "Bác sĩ" in title else 2.8
-    hazard = 1.2
-    bonus = round(base * staff["kpi"] / 100 * 0.15, 1)
-    return {
-        "name": staff["name"],
-        "base_million": base,
-        "shift_allowance_million": shift,
-        "hazard_allowance_million": hazard,
-        "kpi_bonus_million": bonus,
-        "total_million": round(base + shift + hazard + bonus, 1),
-    }
+TÌNH TRẠNG NGUỒN — 5/5 endpoint đọc SỐ THẬT từ SILVER luồng ingest:
 
+  Từ `dim_nhan_vien` + `dim_phong_ban` (dùng chung với M01–M07):
+    /kpis (thẻ 1) · /staff · /cme/progress · /credentials/expiring
+  Từ `fact_kpi_van_hanh` + `dim_trang_thai_lam_viec`:
+    /kpis (thẻ 2) · /staff (cột KPI tháng, cột Trạng thái)
+  Từ `fact_ca_truc_khoa_ngay` + `dim_ca_truc`:
+    /kpis (thẻ 3) · /shift-gaps
+  Từ `dim_chung_chi_hanh_nghe` + `dim_loai_chung_chi`:
+    /kpis (thẻ 4) · /staff (cột CCHN) · /credentials/expiring
+  Từ `fact_cme_tich_luy`:
+    /staff (cột CME) · /cme/progress
 
-@router.get("/kpis")
-def kpis():
-    """Card tổng nhân sự = số thật từ dim_staff; ca trực/CCHN chưa có nguồn → mock.
-    (isdanglamviec trong HIS test = 0 toàn bộ nên không dùng để đếm 'đang làm việc')."""
-    cards = [dict(c) for c in data.KPIS]
-    rows = query_or("SELECT count(*) AS n FROM dim_staff", None)
-    if rows:
-        cards[0] = {**cards[0], "value": rows[0]["n"], "trend": "hồ sơ nhân viên trong HIS"}
-    return cards
+BỐN MỐC NEO TRÊN CÙNG MỘT MÀN HÌNH — điều quan trọng nhất phải biết về module này.
+Hồ sơ nhân sự là SĨ SỐ HIỆN TẠI, KPI và CME chốt theo THÁNG, lịch trực theo NGÀY,
+còn hạn chứng chỉ so với HÔM NAY. Bốn nhịp đó không bao giờ cùng mốc, nên MỖI THẺ
+MANG NHÃN MỐC RIÊNG trong `trend` thay vì một nhãn chung ở đầu trang. Chi tiết và
+lý do: `common/repository.py`, bẫy #1.
 
+BỐN ENDPOINT CŨ ĐÃ BỎ trong đợt dựng lại này:
 
-@router.get("/staff")
-def staff(dept: str | None = Query(None), status: str | None = Query(None, description="ON / OFF / LEAVE")):
-    """Danh sách nhân viên (KPI, CME, CCHN, trạng thái trực)."""
-    rows = shared.STAFF
-    if dept:
-        rows = [s for s in rows if s["dept"] == dept]
-    if status:
-        rows = [s for s in rows if s["status"] == status.upper()]
-    return rows
+  · `/shifts`     — lịch trực tuần "AI generated", TOÀN BỘ mock (sáng/chiều/đêm vs
+    nhu cầu). Nội dung thật của nó nay là `/shift-gaps`, đọc
+    `fact_ca_truc_khoa_ngay` — có định biên và số đã phân công thật.
+  · `/alerts`     — 4 dòng cảnh báo mock cứng. Không có nguồn: HIS không ghi
+    "BS X nghỉ đột xuất". Thẻ KPI + /shift-gaps + /credentials/expiring đã nói
+    đúng những gì suy được từ dữ liệu.
+  · `/payroll`    — bảng lương mô phỏng, tính bằng một công thức bịa ngay trong
+    router (`_salary`: lương cơ bản suy từ chuỗi "CKII" trong chức danh). Lương
+    nằm ở phần mềm nhân sự NGOÀI HIS; dựng bằng mock là dựng một bảng lương giả
+    cho một bệnh viện thật.
+  · `/workload`   — đọc `mart_staff_workload` của partner, khoá theo `ho_ten`
+    (CHUỖI TÊN NGƯỜI). Nối sang `dim_nhan_vien` bằng tên là cách chắc chắn nhất
+    để hai người trùng tên gộp làm một — xem `NhanSuSources`.
 
+⚠️ FRONT-END `hdos-v3` CHỈ GỌI 3 ENDPOINT (`/kpis`, `/staff`,
+`/credentials/expiring`) và cả ba đều GIỮ NGUYÊN HỢP ĐỒNG WIRE, nên màn M09 không
+vỡ. Hai endpoint mới (`/shift-gaps`, `/cme/progress`) là phần spec yêu cầu mà FE
+chưa dựng: tab "Credentialing & CME" hiện mới có bảng chứng chỉ, chưa có bảng CME
+progress.
 
-@router.get("/shifts")
-def shifts():
-    """Lịch trực tuần này — AI generated (Sáng/Chiều/Đêm vs nhu cầu)."""
-    return [
-        {**s, "total": s["morning"] + s["afternoon"] + s["night"],
-         "sufficient": s["morning"] + s["afternoon"] + s["night"] >= s["required"]}
-        for s in data.SHIFTS
-    ]
+THỨ TỰ INCLUDE CÓ Ý NGHĨA: `/credentials/expiring` và `/cme/progress` đều là route
+TĨNH nên hôm nay không đụng nhau, nhưng thêm bất kỳ route bắt tham số nào dạng
+`/credentials/{id}` về sau thì nó BẮT BUỘC phải đứng sau, không thì FastAPI nuốt
+"expiring" vào tham số.
+"""
 
+from fastapi import APIRouter
 
-@router.get("/alerts")
-def hr_alerts():
-    """Cảnh báo nhân sự."""
-    return data.HR_ALERTS
+from .features.cme_progress.router import router as cme_progress
+from .features.credentials_expiring.router import router as credentials_expiring
+from .features.kpis.router import router as kpis
+from .features.shift_gaps.router import router as shift_gaps
+from .features.staff.router import router as staff
 
+router = APIRouter(prefix="/api/v1/m09")
 
-@router.get("/credentials/expiring")
-def expiring_credentials():
-    """Chứng chỉ sắp hết hạn 90 ngày tới."""
-    return data.EXPIRING_CREDENTIALS
-
-
-@router.get("/cme")
-def cme_progress():
-    """CME Progress theo TT 22/2013/TT-BYT (60 giờ/5 năm)."""
-    return [
-        {"name": s["name"], "cme_hours": s["cme_hours"], "required_hours": 60,
-         "pct": round(s["cme_hours"] / 60 * 100)}
-        for s in shared.STAFF
-    ]
-
-
-@router.get("/payroll")
-def payroll():
-    """Bảng lương mô phỏng (lương CB + PC trực + PC độc hại + thưởng KPI)."""
-    return {"kpis": data.PAYROLL_KPIS, "rows": [_salary(s) for s in shared.STAFF]}
-
-
-@router.get("/workload")
-def workload():
-    """Khối lượng công việc theo nhân viên — gold mart thật."""
-    return query_or(
-        "SELECT ho_ten, chuc_vu, so_hoat_dong, tong_phut "
-        "FROM mart_staff_workload", [])
+for _sub in (kpis, staff, shift_gaps, credentials_expiring, cme_progress):
+    router.include_router(_sub, tags=["M09 · Nhân sự & Credentialing"])

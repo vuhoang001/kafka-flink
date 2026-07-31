@@ -664,6 +664,74 @@ def main() -> int:
                  - float(r["bn_tu_tra"])) < 1 for r in hs),
          "M06: tong_chi ≠ bhxh_de_nghi_tt + bn_tu_tra")
 
+    # ── M09 · Nhân sự & Credentialing ────────────────────────────────────────
+    lcc = _rd(D, "dim_loai_chung_chi")
+    ttlv = _rd(D, "dim_trang_thai_lam_viec")
+    ca_dm = _rd(D, "dim_ca_truc")
+    chung_chi = _rd(D, "dim_chung_chi_hanh_nghe")
+    kpi = _rd(D, "fact_kpi_van_hanh")
+    cme = _rd(D, "fact_cme_tich_luy")
+    ca_ng = _rd(D, "fact_ca_truc_khoa_ngay")
+
+    # `nv` / `pb` đã là TẬP MÃ dựng ở đầu main() — dùng lại, không đọc lại file.
+    ma_nv, ma_pb = nv, pb
+    # A. Toàn vẹn tham chiếu — M09 phải dùng ĐÚNG nhân viên/khoa của bộ seed
+    # chung, không tự bịa. Đây là điều kiện để bảng "Giám sát tuân thủ" join được
+    # sang khoa thật và để số nhân sự khớp bác sĩ mà M01–M04 gán vào lượt khám.
+    kiem({r["ma_loai_chung_chi"] for r in chung_chi} <= {r["ma_loai"] for r in lcc},
+         "M09: chứng chỉ trỏ tới loại chứng chỉ không có trong danh mục")
+    kiem({r["ma_nhan_vien"] for r in chung_chi} <= ma_nv,
+         "M09: chứng chỉ trỏ tới nhân viên không có trong dim_nhan_vien")
+    kiem({r["ma_nhan_vien"] for r in kpi} <= ma_nv,
+         "M09: fact_kpi_van_hanh trỏ tới nhân viên lạ")
+    kiem({r["ma_phong_ban"] for r in kpi if r["ma_phong_ban"]} <= ma_pb,
+         "M09: fact_kpi_van_hanh trỏ tới khoa lạ")
+    kiem({r["ma_nhan_vien"] for r in cme} <= ma_nv,
+         "M09: fact_cme_tich_luy trỏ tới nhân viên lạ")
+    kiem({r["id_chung_chi_hanh_nghe"] for r in cme if r["id_chung_chi_hanh_nghe"]}
+         <= {r["id_chung_chi"] for r in chung_chi},
+         "M09: CME trỏ tới chứng chỉ không tồn tại")
+    kiem({r["ma_ca_truc"] for r in ca_ng} <= {r["ma_ca_truc"] for r in ca_dm},
+         "M09: lịch trực trỏ tới ca không có trong dim_ca_truc")
+    kiem({r["ma_phong_ban"] for r in ca_ng} <= ma_pb,
+         "M09: lịch trực trỏ tới khoa lạ")
+    kiem({r["ma_trang_thai_hoat_dong"] for r in kpi if r["ma_trang_thai_hoat_dong"]}
+         <= {r["ma_trang_thai"] for r in ttlv},
+         "M09: KPI trỏ tới trạng thái làm việc lạ")
+
+    # D. Nhất quán nội tại — `so_thieu` là cột DẪN XUẤT mà bên gửi khai tường
+    # minh (xem TABLE_SPECS). Khai tường minh chỉ an toàn nếu có chỗ canh: lệch
+    # một dòng là thẻ "Thiếu ca trực" đếm một kiểu còn bảng chi tiết cộng kiểu khác.
+    lech_ca = [r["id_ca_truc_khoa"] if "id_ca_truc_khoa" in r
+               else f"{r['ngay_key']}/{r['ma_phong_ban']}/{r['ma_ca_truc']}"
+               for r in ca_ng
+               if int(r["so_thieu"]) != int(r["so_dinh_bien"]) - int(r["so_da_phan_cong"])]
+    kiem(not lech_ca,
+         f"M09: so_thieu ≠ định biên − đã phân công ({len(lech_ca)} dòng)")
+    kiem(all(int(r["so_gio_tich_luy"]) >= 0 and int(r["dinh_muc_gio"]) > 0 for r in cme),
+         "M09: CME có giờ tích luỹ âm hoặc định mức ≤ 0 (chia cho 0 khi tính %)")
+    kiem(all(r["ngay_cap"] < r["ngay_het_han"] for r in chung_chi if r["ngay_het_han"]),
+         "M09: có chứng chỉ hết hạn TRƯỚC ngày cấp")
+
+    # C. Độ phủ trạng thái — ba nhánh của quy tắc cảnh báo CCHN (spec: >=90 Còn
+    # hạn · 0..89 Sắp hết hạn · <0 Quá hạn) đều phải có dòng. Thiếu một nhánh thì
+    # nhánh đó không bao giờ chạy trên dữ liệu thật, và nếu nó sai thì chỉ lộ ra ở
+    # môi trường của khách. Cùng lập luận với ba ngưỡng màu của CME.
+    con_lai = [(date.fromisoformat(r["ngay_het_han"]) - ANCHOR).days
+               for r in chung_chi if r["ngay_het_han"]]
+    kiem(any(x < 0 for x in con_lai), "M09: không có chứng chỉ QUÁ HẠN nào để thử nhánh đỏ")
+    kiem(any(0 <= x < 90 for x in con_lai),
+         "M09: không có chứng chỉ nào rơi vào cửa sổ cảnh báo 90 ngày")
+    kiem(any(x >= 90 for x in con_lai), "M09: không có chứng chỉ nào còn hạn xa")
+    ty_le_cme = [int(r["so_gio_tich_luy"]) / int(r["dinh_muc_gio"]) * 100 for r in cme]
+    kiem(any(x < 50 for x in ty_le_cme) and any(50 <= x < 100 for x in ty_le_cme)
+         and any(x >= 100 for x in ty_le_cme),
+         "M09: ba ngưỡng màu CME (<50 · 50–99 · =100) không đủ dữ liệu để thử")
+    kiem(any(int(r["so_thieu"]) > 0 for r in ca_ng),
+         "M09: không ca trực nào thiếu người — thẻ 'Thiếu ca trực' luôn bằng 0")
+    kiem(any(r["la_vang_mat"] == "true" for r in ttlv),
+         "M09: không trạng thái nào được đánh dấu vắng mặt")
+
     # ── Kết luận ─────────────────────────────────────────────────────────────
     print()
     if LOI:
@@ -683,6 +751,12 @@ def main() -> int:
     print(f"  M06: chỉ định {len(cd)} · phiếu thu {len(tn)} "
           f"(doanh thu ngày neo {dt_neo:,.0f}đ / {len(dt_hom_nay)} dòng) · "
           f"hồ sơ BHYT {len(hs)} ({len(co_kq)} đã có kết quả) · kế hoạch {len(khdt)} dòng")
+    print(f"  M09: {len(chung_chi)} chứng chỉ / {len(lcc)} loại "
+          f"(quá hạn {sum(1 for x in con_lai if x < 0)} · "
+          f"sắp hết hạn {sum(1 for x in con_lai if 0 <= x < 90)} · "
+          f"còn hạn {sum(1 for x in con_lai if x >= 90)}) · "
+          f"KPI {len(kpi)} dòng · CME {len(cme)} · "
+          f"lịch trực {len(ca_ng)} ({sum(1 for r in ca_ng if int(r['so_thieu']) > 0)} ca thiếu người)")
     return 0
 
 

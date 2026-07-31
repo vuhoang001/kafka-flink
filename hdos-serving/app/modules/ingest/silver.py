@@ -959,6 +959,115 @@ TABLE_SPECS = {
             ("ke_hoach_doanh_thu", pa.float64(), _float),
         ],
     },
+
+    # ── Nhân sự & Credentialing (M09) ───────────────────────────────────────
+    # Bốn dim + ba fact. `dim_nhan_vien` / `dim_phong_ban` / `dim_date` /
+    # `dim_time` dùng chung bản đã khai ở trên, không khai lại.
+    "dim_loai_chung_chi": {
+        "key": "ma_loai",
+        "cols": [
+            ("ma_loai", pa.string(), _str),              # CCHN | ACLS | BLS | …
+            ("ten_loai", pa.string(), _str),
+        ],
+    },
+    "dim_trang_thai_lam_viec": {
+        # `la_vang_mat` là CỜ PHÂN LOẠI, không phải nhãn: card "Đang nghỉ/phép"
+        # đếm theo cột này thay vì so danh sách chuỗi trong code. "Đào tạo (CME)"
+        # và "Công tác" KHÔNG phải vắng mặt — người đó vẫn đang làm việc cho viện.
+        "key": "ma_trang_thai",
+        "cols": [
+            ("ma_trang_thai", pa.string(), _str),        # TT01..TT10
+            ("ten_trang_thai", pa.string(), _str),
+            ("la_vang_mat", pa.bool_(), _bool),
+        ],
+    },
+    "dim_ca_truc": {
+        # `gio_ket_thuc` < `gio_bat_dau` nghĩa là ca QUA ĐÊM (22:00–06:00). Giữ
+        # kiểu chuỗi 'HH:MM' chứ không pa.time32: hai cột này chỉ để hiện nhãn ca
+        # trên màn hình, chưa phép tính nào trừ chúng cho nhau.
+        "key": "ma_ca_truc",
+        "cols": [
+            ("ma_ca_truc", pa.string(), _str),           # CA_SANG | CA_CHIEU | CA_DEM
+            ("ten_ca", pa.string(), _str),
+            ("gio_bat_dau", pa.string(), _str),          # 'HH:MM'
+            ("gio_ket_thuc", pa.string(), _str),         # nhỏ hơn giờ đầu = qua đêm
+        ],
+    },
+    "dim_chung_chi_hanh_nghe": {
+        # GRAIN = 1 tờ chứng chỉ của 1 người (một người có nhiều tờ).
+        #
+        # `ngay_het_han` NULL = VÔ THỜI HẠN, không phải "chưa biết" — dòng đó phải
+        # bị LOẠI khỏi cảnh báo 90 ngày chứ không rơi vào nhóm quá hạn.
+        # `co_con_hieu_luc` là cờ THU HỒI/ĐÌNH CHỈ do bên gửi khai, KHÔNG suy ra
+        # được từ ngày: chứng chỉ còn hạn vẫn có thể đã bị thu hồi.
+        "key": "id_chung_chi",
+        "cols": [
+            ("id_chung_chi", pa.string(), _str),         # "CC-NV001-CCHN"
+            ("ma_nhan_vien", pa.string(), _str),         # -> dim_nhan_vien
+            ("ma_loai_chung_chi", pa.string(), _str),    # -> dim_loai_chung_chi.ma_loai
+            ("ma_so_chung_chi", pa.string(), _str),
+            ("ngay_cap", pa.date32(), _date),
+            ("ngay_het_han", pa.date32(), _date),        # NULL = vô thời hạn
+            ("co_con_hieu_luc", pa.bool_(), _bool),
+        ],
+    },
+    "fact_kpi_van_hanh": {
+        # GRAIN = 1 nhân viên × 1 THÁNG. `thang_key` là YYYYMM — cùng quy ước và
+        # cùng cái bẫy với `fact_ke_hoach_doanh_thu`: `dim_date` khoá theo NGÀY nên
+        # không join thẳng được.
+        #
+        # `kpi_muc_tieu` là CỘT, không phải hằng 100: mục tiêu khác nhau theo vị
+        # trí và theo kỳ. Hardcode trong service là làm sai đúng những người có
+        # mục tiêu riêng.
+        "key": "id_kpi_van_hanh",
+        "key_parts": ("thang_key", "ma_nhan_vien"),
+        "cols": [
+            ("id_kpi_van_hanh", pa.string(), _str),      # tự sinh: "<thang>_<nv>"
+            ("thang_key", pa.int32(), _int),             # YYYYMM
+            ("ma_nhan_vien", pa.string(), _str),         # -> dim_nhan_vien
+            ("ma_phong_ban", pa.string(), _str),         # khoa LÚC CHỐT KỲ
+            ("kpi_phan_tram", pa.float64(), _float),
+            ("kpi_muc_tieu", pa.float64(), _float),
+            ("ma_trang_thai_hoat_dong", pa.string(), _str),  # -> dim_trang_thai_lam_viec
+        ],
+    },
+    "fact_cme_tich_luy": {
+        # GRAIN = 1 nhân viên × 1 kỳ. `dinh_muc_gio` là CỘT vì spec tự mâu thuẫn
+        # (60 giờ ở bảng tổng quan · 48 giờ/2 năm theo TT 22/2013 · "5 năm" ở tab
+        # CME) — đọc định mức từ dòng dữ liệu thì không chỗ nào phải chọn hộ.
+        # KHÔNG có cột `phan_tram_hoan_thanh`: suy ra được từ hai cột ngay cạnh.
+        "key": "id_cme_tich_luy",
+        "key_parts": ("thang_key", "ma_nhan_vien"),
+        "cols": [
+            ("id_cme_tich_luy", pa.string(), _str),      # tự sinh: "<thang>_<nv>"
+            ("thang_key", pa.int32(), _int),             # YYYYMM
+            ("ma_nhan_vien", pa.string(), _str),         # -> dim_nhan_vien
+            ("id_chung_chi_hanh_nghe", pa.string(), _str),   # -> dim_chung_chi_hanh_nghe
+            ("dinh_muc_gio", pa.int32(), _int),
+            ("so_gio_tich_luy", pa.int32(), _int),
+            ("so_hieu_cc_dt", pa.string(), _str),        # số hiệu chứng chỉ ĐÀO TẠO
+            ("ngay_cap_cc_dt", pa.date32(), _date),
+        ],
+    },
+    "fact_ca_truc_khoa_ngay": {
+        # GRAIN = 1 khoa × 1 ca × 1 NGÀY.
+        #
+        # `so_thieu` là cột DẪN XUẤT (định biên − đã phân công) mà bên gửi khai
+        # tường minh, cùng lập luận với `phan_loai_su_co` của M10: số này hiện
+        # thẳng lên thẻ cảnh báo. KHÔNG kẹp âm ở đây — phân công thừa người là
+        # chuyện có thật; tầng đọc mới lọc `so_thieu > 0`.
+        "key": "id_ca_truc_khoa",
+        "key_parts": ("ngay_key", "ma_phong_ban", "ma_ca_truc"),
+        "cols": [
+            ("id_ca_truc_khoa", pa.string(), _str),      # tự sinh: "<ngay>_<khoa>_<ca>"
+            ("ngay_key", pa.int32(), _int),              # YYYYMMDD -> dim_date
+            ("ma_phong_ban", pa.string(), _str),         # -> dim_phong_ban
+            ("ma_ca_truc", pa.string(), _str),           # -> dim_ca_truc
+            ("so_dinh_bien", pa.int32(), _int),
+            ("so_da_phan_cong", pa.int32(), _int),
+            ("so_thieu", pa.int32(), _int),              # có thể ÂM (thừa người)
+        ],
+    },
 }
 
 

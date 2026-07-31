@@ -1425,6 +1425,174 @@ class FactKeHoachDoanhThu(RawDim):
     ke_hoach_doanh_thu: Float | None         # VNĐ
 
 
+# ── Nhân sự & Credentialing (M09) ────────────────────────────────────────────
+#
+# BỐN DIM + BA FACT. KHÔNG khai lại `dim_nhan_vien` / `dim_phong_ban` / `dim_date`
+# / `dim_time` — M09 dùng chung bốn dim đã có, đúng như M06 dùng chung chúng.
+#
+# SPEC ĐÁNH KHOÁ THAY THẾ KIỂU SỐ (`id_nhan_vien` 20001, `id_khoa` 12,
+# `id_ca_truc` 3…), NHƯNG Ở ĐÂY DÙNG KHOÁ TỰ NHIÊN DẠNG CHUỖI (`ma_nhan_vien`
+# 'NV001', `ma_phong_ban` 'PB001'). Đây là chuyển đổi CÓ CHỦ Ý, không phải bỏ sót:
+# toàn bộ 56 bảng đang chạy đều khoá tự nhiên (xem `fact_su_co_y_khoa` dùng
+# `ma_loai_su_co` / `ma_phong_ban`), và `dim_nhan_vien` hiện có đúng `ma_nhan_vien`
+# chứ không có `id_nhan_vien`. Khai theo spec thì M09 là module DUY NHẤT không
+# join được với sáu module còn lại. Số thay thế là việc của tầng warehouse, không
+# phải của cửa ingest.
+
+
+class DimLoaiChungChi(RawDim):
+    """Danh mục LOẠI chứng chỉ — CCHN, ACLS, chứng chỉ vận hành thiết bị…
+
+    TÁCH KHỎI `dim_chung_chi_hanh_nghe` vì hai thứ khác cấp: đây là DANH MỤC
+    (7 dòng, đổi vài năm một lần), còn kia là chứng chỉ CỦA TỪNG NGƯỜI (một dòng
+    một tờ giấy). Gộp lại thì mỗi lần đổi tên loại phải sửa hàng trăm dòng.
+    """
+
+    ma_loai: Str                             # KHOÁ: CCHN | ACLS | BLS | CT | …
+    ten_loai: str                            # "Chứng chỉ hành nghề"
+
+
+class DimTrangThaiLamViec(RawDim):
+    """Trạng thái làm việc tại một thời điểm — 10 giá trị theo spec.
+
+    Spec liệt kê: Hành chính · Đang trực · Trực thường trú · Nghỉ phép · Nghỉ ốm ·
+    Off ca · Thai sản · Không lương · Đào tạo (CME) · Công tác.
+
+    `la_vang_mat` LÀ CỘT PHÂN LOẠI, và nó tồn tại để card "Đang nghỉ/phép" không
+    phải hardcode danh sách chuỗi. Bốn trạng thái tính là vắng mặt: Nghỉ phép,
+    Nghỉ ốm, Thai sản, Không lương. "Đào tạo (CME)" và "Công tác" thì KHÔNG —
+    người đó vẫn đang làm việc cho bệnh viện, chỉ là không ở viện; gộp vào tỷ lệ
+    nghỉ là thổi phồng con số mà lãnh đạo dùng để quyết định tuyển thêm.
+    """
+
+    ma_trang_thai: Str                       # KHOÁ: TT01..TT10
+    ten_trang_thai: str                      # "Đang trực"
+    la_vang_mat: Bool | None = None          # True = tính vào "Đang nghỉ/phép"
+
+
+class DimCaTruc(RawDim):
+    """Danh mục ca trực. `gio_ket_thuc` < `gio_bat_dau` nghĩa là ca QUA ĐÊM.
+
+    Ca đêm 22:00–06:00 là ca vắt qua nửa đêm — mọi phép tính độ dài ca phải cộng
+    24h khi thấy giờ kết thúc nhỏ hơn giờ bắt đầu, không thì ra độ dài âm.
+    """
+
+    ma_ca_truc: Str                          # KHOÁ: CA_SANG | CA_CHIEU | CA_DEM
+    ten_ca: str                              # "Ca đêm"
+    gio_bat_dau: str | None                  # 'HH:MM'
+    gio_ket_thuc: str | None                 # 'HH:MM' — nhỏ hơn giờ đầu = qua đêm
+
+
+class DimChungChiHanhNghe(RawDim):
+    """GRAIN = 1 CHỨNG CHỈ của 1 nhân viên. Một người có thể có nhiều chứng chỉ.
+
+    LÀ DIM CHỨ KHÔNG PHẢI FACT dù có mốc thời gian: nó mô tả một THUỘC TÍNH bền
+    của nhân viên (tờ chứng chỉ đang giữ), không phải một sự kiện xảy ra trong kỳ.
+    Spec cũng xếp nó ở cột Dimension.
+
+    ⚠️ `co_con_hieu_luc` LÀ CỜ BÊN GỬI KHAI, KHÔNG PHẢI SỰ THẬT VỀ NGÀY. Nó ghi
+    nhận chứng chỉ có bị thu hồi / đình chỉ hay không — một chứng chỉ còn hạn vẫn
+    có thể hết hiệu lực. Phép so "sắp hết hạn 90 ngày" phải tính từ `ngay_het_han`
+    so với hôm nay, KHÔNG được đọc cờ này thay thế; ngược lại chứng chỉ đã thu hồi
+    thì không được hiện trong danh sách "còn hạn" chỉ vì ngày còn xa.
+
+    `ngay_het_han` để None nghĩa là VÔ THỜI HẠN (vài loại chứng chỉ không hết
+    hạn), không phải "chưa biết" — dòng đó phải bị loại khỏi cảnh báo 90 ngày chứ
+    không tính thành quá hạn.
+    """
+
+    id_chung_chi: Str                        # PK degenerate, vd "CC-NV001-CCHN"
+    ma_nhan_vien: Str                        # -> dim_nhan_vien
+    ma_loai_chung_chi: Str                   # -> dim_loai_chung_chi.ma_loai
+    ma_so_chung_chi: str | None              # số ghi trên tờ chứng chỉ
+    ngay_cap: str | None                     # ISO 'YYYY-MM-DD'
+    ngay_het_han: str | None                 # ISO; None = vô thời hạn
+    co_con_hieu_luc: Bool | None = None      # cờ thu hồi/đình chỉ — xem docstring
+
+
+class FactKpiVanHanh(RawDim):
+    """GRAIN = 1 nhân viên × 1 THÁNG. Nguồn của bảng "Giám sát tuân thủ".
+
+    `thang_key` LÀ YYYYMM, cùng quy ước `fact_ke_hoach_doanh_thu` và cùng cái bẫy:
+    `dim_date` khoá theo NGÀY nên KHÔNG join thẳng được (spec ghi FK → dim_thoi_gian
+    nhưng bảng đó không tồn tại ở đây).
+
+    `kpi_muc_tieu` LÀ CỘT CỦA FACT, không phải hằng số 100 — mục tiêu KPI khác nhau
+    theo vị trí và theo kỳ. Hardcode 100 trong service là chỗ làm mọi tỷ lệ "% đạt"
+    sai với đúng những người có mục tiêu riêng.
+
+    `ma_trang_thai_hoat_dong` là trạng thái TẠI THỜI ĐIỂM CHỐT THÁNG. Card "Đang
+    nghỉ/phép" của spec ghi nhịp "Thời gian thực / Hằng ngày" nhưng bảng này chỉ có
+    hạt THÁNG — nên con số đó là ảnh chụp cuối tháng gần nhất, và nhãn phải nói ra.
+    Muốn realtime thật thì cần bảng chấm công theo ngày, chưa ai dựng.
+    """
+
+    # ⚠️ KHÔNG khai `id_kpi_van_hanh` — KHOÁ GHÉP (thang_key, ma_nhan_vien) nên
+    # `upsert_batch` tự dựng id, bên gửi không gửi. Khai ở đây thành trường bắt
+    # buộc thì mọi payload hợp lệ đều bị 422 "Field required" (đúng như
+    # `FactKeHoachDoanhThu` cố ý không khai `id_ke_hoach`). Cột VẪN tồn tại trong
+    # silver — xem `TABLE_SPECS`.
+    thang_key: Int                           # YYYYMM
+    ma_nhan_vien: Str                        # -> dim_nhan_vien
+    ma_phong_ban: Str | None                 # -> dim_phong_ban (khoa lúc chốt kỳ)
+    kpi_phan_tram: Float | None              # % đạt trong tháng
+    kpi_muc_tieu: Float | None               # % mục tiêu — KHÔNG mặc định 100
+    ma_trang_thai_hoat_dong: Str | None      # -> dim_trang_thai_lam_viec
+
+
+class FactCaTrucKhoaNgay(RawDim):
+    """GRAIN = 1 khoa × 1 ca × 1 NGÀY. Nguồn của card "Thiếu ca trực".
+
+    `so_thieu` LÀ CỘT DẪN XUẤT (`so_dinh_bien - so_da_phan_cong`) và spec khai
+    tường minh — giữ đúng vậy, cùng lập luận với `phan_loai_su_co` của M10: số này
+    hiện thẳng trên thẻ cảnh báo nên để bên gửi khai thì lệch quy ước là thấy ngay.
+    Bù lại phải kiểm bất biến; đừng tự tính lại trong SQL rồi lặng lẽ cho ra số
+    khác cột đã nhận.
+
+    KHÔNG kẹp âm ở tầng ingest: phân công THỪA người (so_da_phan_cong > định biên)
+    là chuyện có thật và `so_thieu` âm chính là cách nó được ghi nhận. Tầng đọc mới
+    là nơi lọc `so_thieu > 0` cho card "đang thiếu".
+    """
+
+    # KHÔNG khai `id_ca_truc_khoa` — khoá ghép, ingest tự dựng (xem FactKpiVanHanh).
+    ngay_key: Int                            # YYYYMMDD -> dim_date.ngay_key
+    ma_phong_ban: Str                        # -> dim_phong_ban
+    ma_ca_truc: Str                          # -> dim_ca_truc.ma_ca_truc
+    so_dinh_bien: Int | None                 # số người ca này cần
+    so_da_phan_cong: Int | None              # số người đã xếp
+    so_thieu: Int | None                     # định biên − đã phân công (có thể âm)
+
+
+class FactCmeTichLuy(RawDim):
+    """GRAIN = 1 nhân viên × 1 KỲ. Số giờ đào tạo liên tục đã tích luỹ.
+
+    ⚠️ SPEC TỰ MÂU THUẪN VỀ ĐỊNH MỨC, và đó là lý do `dinh_muc_gio` phải là CỘT:
+    bảng tổng quan ghi "CME (giờ/60)" (60 giờ), phần fact ghi "mặc định 48 giờ/2
+    năm theo TT 22/2013/TT-BYT", còn tab CME progress lại nói "định mức trong 5
+    năm". Ba con số cho một chỉ số. Đọc định mức TỪ DÒNG DỮ LIỆU thì mỗi kỳ khai
+    đúng mức của kỳ đó và không chỗ nào phải chọn hộ một trong ba; hardcode 60
+    trong service là đóng đinh đúng con số đang tranh cãi.
+
+    `phan_tram_hoan_thanh` KHÔNG khai ở đây dù spec có liệt kê: nó là
+    `so_gio_tich_luy / dinh_muc_gio * 100`, suy ra được nguyên vẹn từ hai cột ngay
+    cạnh. Khác `so_thieu` của ca trực (số đó hiện thẳng lên thẻ và cần bên gửi
+    chịu trách nhiệm) — tỷ lệ này chỉ dùng để tô màu, nên nhận thêm một cột nữa
+    chỉ mở đường cho tử số, mẫu số và tỷ lệ nói ba chuyện khác nhau.
+
+    `id_chung_chi_hanh_nghe` nối sang chứng chỉ mà giờ CME này gia hạn cho. Để
+    None khi giờ tích luỹ chung, chưa gắn vào tờ nào.
+    """
+
+    # KHÔNG khai `id_cme_tich_luy` — khoá ghép, ingest tự dựng (xem FactKpiVanHanh).
+    thang_key: Int                           # YYYYMM — kỳ chốt
+    ma_nhan_vien: Str                        # -> dim_nhan_vien
+    id_chung_chi_hanh_nghe: Str | None       # -> dim_chung_chi_hanh_nghe.id_chung_chi
+    dinh_muc_gio: Int | None                 # giờ CME của kỳ — xem docstring
+    so_gio_tich_luy: Int | None              # giờ đã tích luỹ tới cuối kỳ
+    so_hieu_cc_dt: str | None                # số hiệu chứng chỉ ĐÀO TẠO
+    ngay_cap_cc_dt: str | None               # ISO 'YYYY-MM-DD'
+
+
 # Registry: tên bảng raw ⇄ schema. Thêm dimension mới = thêm 1 dòng ở đây.
 DIM_TABLES: dict[str, type[RawDim]] = {
     "dim_phong_ban": DimPhongBan,
@@ -1480,6 +1648,14 @@ DIM_TABLES: dict[str, type[RawDim]] = {
     "dim_ma_benh_icd10": DimMaBenhIcd10,
     "dim_trang_thai_hs_bhyt": DimTrangThaiHsBhyt,
     "dim_dot_dieu_tri": DimDotDieuTri,          # SCD2, khoá ghép
+    # Nhân sự & Credentialing (M09). `dim_loai_chung_chi` khai TRƯỚC
+    # `dim_chung_chi_hanh_nghe` (chứng chỉ FK sang loại), cùng lý do
+    # `dim_nhom_xn` đứng trước `dim_xet_nghiem`. KHÔNG khai lại `dim_nhan_vien`/
+    # `dim_phong_ban`/`dim_date`/`dim_time` — M09 dùng chung 4 dim đã có.
+    "dim_loai_chung_chi": DimLoaiChungChi,
+    "dim_trang_thai_lam_viec": DimTrangThaiLamViec,
+    "dim_ca_truc": DimCaTruc,
+    "dim_chung_chi_hanh_nghe": DimChungChiHanhNghe,
 }
 
 FACT_TABLES: dict[str, type[RawDim]] = {
@@ -1506,6 +1682,10 @@ FACT_TABLES: dict[str, type[RawDim]] = {
     "fact_thu_ngan": FactThuNgan,                   # nguồn doanh thu DUY NHẤT
     "fact_ra_soat_ho_so_bhyt": FactRaSoatHoSoBhyt,  # accumulating snapshot
     "fact_ke_hoach_doanh_thu": FactKeHoachDoanhThu,
+    # Nhân sự & Credentialing (M09) — hai bảng đầu hạt THÁNG, bảng ca trực hạt NGÀY.
+    "fact_kpi_van_hanh": FactKpiVanHanh,
+    "fact_cme_tich_luy": FactCmeTichLuy,
+    "fact_ca_truc_khoa_ngay": FactCaTrucKhoaNgay,
 }
 
 # Endpoint ingest phục vụ cả hai nhóm — tách dict ra chỉ để biết bảng nào là

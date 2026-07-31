@@ -22,6 +22,7 @@ hoạch), nên không có chuyện số mock đi qua mà không ai biết.
 """
 
 from app.shared import gold
+from app.shared.song_song import nap_truoc
 from app.shared.tien import TY, tien
 from app.shared.trino_client import dmy
 
@@ -35,6 +36,18 @@ class KpisService:
         self.repo = repo
 
     def kpis(self) -> list[dict]:
+        # 4 card = 5 truy vấn KHÔNG phụ thuộc nhau, nhưng bốn hàm `_…` dưới chạy
+        # tuần tự nên độ trễ cộng dồn (1381ms, trong khi câu lâu nhất 427ms). Gọi
+        # trước một lượt song song để chúng nằm sẵn trong cache — bốn hàm dưới giữ
+        # NGUYÊN logic, chỉ khác là không còn phải chờ Trino. Xem `shared/song_song`.
+        nap_truoc(
+            self.repo.luot_kham,
+            self.repo.doanh_thu,
+            self.repo.ke_hoach_ngay,
+            self.repo.noi_tru,
+            self.repo.bed_occupancy,
+        )
+
         cards = [dict(c) for c in data.KPIS[:4]]
         self._luot_kham(cards)
         self._doanh_thu(cards)

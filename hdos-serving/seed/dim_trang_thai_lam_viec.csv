@@ -1,0 +1,11 @@
+ma_trang_thai,ten_trang_thai,la_vang_mat
+TT01,Hành chính,false
+TT02,Đang trực,false
+TT03,Trực thường trú,false
+TT04,Nghỉ phép,true
+TT05,Nghỉ ốm,true
+TT06,Off ca,false
+TT07,Thai sản,true
+TT08,Không lương,true
+TT09,Đào tạo (CME),false
+TT10,Công tác,false

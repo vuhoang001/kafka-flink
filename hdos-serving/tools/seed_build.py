@@ -2619,6 +2619,235 @@ def _lam_phang_ca_mo(ca_mo, vat_tu):
     return rows
 
 
+# ── M09 · Nhân sự & Credentialing ────────────────────────────────────────────
+#
+# Danh mục loại chứng chỉ. `CCHN` là loại BẮT BUỘC — mọi nhân viên lâm sàng đều có
+# đúng một tờ; các loại còn lại là chứng chỉ chuyên môn thêm, gắn theo vai trò để
+# dữ liệu không vô lý (KTV xét nghiệm không có chứng chỉ gây mê hồi sức).
+LOAI_CHUNG_CHI = [
+    ("CCHN", "Chứng chỉ hành nghề"),
+    ("ACLS", "Hồi sức tim mạch nâng cao"),
+    ("BLS", "Hồi sức cơ bản"),
+    ("KSNK", "Kiểm soát nhiễm khuẩn"),
+    ("GMHS", "Gây mê hồi sức"),
+    ("VH_CT", "Vận hành máy CT"),
+    ("VH_XN", "Vận hành thiết bị xét nghiệm"),
+]
+
+# Chứng chỉ chuyên môn hợp lệ theo VAI TRÒ (ngoài CCHN ai cũng có).
+CC_THEO_VAI_TRO = {
+    "BS điều trị": ["ACLS", "BLS"],
+    "BS phẫu thuật": ["ACLS", "KSNK"],
+    "BS gây mê": ["GMHS", "ACLS"],
+    "BS đọc": ["VH_CT"],
+    "Điều dưỡng": ["BLS", "KSNK"],
+    "KTV": ["VH_XN", "BLS"],
+}
+
+# 10 trạng thái làm việc theo spec. Cờ thứ ba = `la_vang_mat`.
+#
+# CHỈ BỐN TRẠNG THÁI TÍNH LÀ VẮNG MẶT: Nghỉ phép · Nghỉ ốm · Thai sản · Không
+# lương. "Đào tạo (CME)" và "Công tác" thì KHÔNG — người đó vẫn đang làm việc cho
+# viện, chỉ là không ở viện. "Off ca" cũng không: hết ca là trạng thái bình thường
+# của lịch trực, gộp vào tỷ lệ nghỉ thì con số phình lên vô nghĩa.
+TRANG_THAI_LAM_VIEC = [
+    ("TT01", "Hành chính", False),
+    ("TT02", "Đang trực", False),
+    ("TT03", "Trực thường trú", False),
+    ("TT04", "Nghỉ phép", True),
+    ("TT05", "Nghỉ ốm", True),
+    ("TT06", "Off ca", False),
+    ("TT07", "Thai sản", True),
+    ("TT08", "Không lương", True),
+    ("TT09", "Đào tạo (CME)", False),
+    ("TT10", "Công tác", False),
+]
+
+# Ca trực. CA_DEM vắt qua nửa đêm (giờ kết thúc < giờ bắt đầu) — xem `dim_ca_truc`.
+CA_TRUC = [
+    ("CA_SANG", "Ca sáng", "06:00", "14:00"),
+    ("CA_CHIEU", "Ca chiều", "14:00", "22:00"),
+    ("CA_DEM", "Ca đêm", "22:00", "06:00"),
+]
+
+# Định mức CME. 48 giờ / 2 năm theo TT 22/2013/TT-BYT — con số spec ghi ở phần
+# fact. Bảng tổng quan của spec lại ghi "CME (giờ/60)" và tab CME nói "5 năm":
+# ba con số cho một chỉ số, nên định mức là CỘT DỮ LIỆU chứ không phải hằng số
+# trong code (xem docstring `FactCmeTichLuy`). Seed theo con số CÓ CĂN CỨ PHÁP LÝ.
+CME_DINH_MUC_GIO = 48
+
+# Số tháng lịch sử của hai fact hạt tháng, và số ngày lịch sử của lịch trực.
+KY_KPI_THANG = 6
+NGAY_CA_TRUC = 30
+
+
+def _thang_key(d: date, lui: int = 0) -> int:
+    """YYYYMM của tháng chứa `d`, lùi `lui` tháng."""
+    tong = d.year * 12 + (d.month - 1) - lui
+    return (tong // 12) * 100 + (tong % 12) + 1
+
+
+def gen_nhan_su(rng, tables) -> dict[str, list[dict]]:
+    """4 dim + 3 fact của M09, dựng trên ĐÚNG 56 nhân viên của `dim_nhan_vien`.
+
+    KHÔNG tự bịa nhân viên hay khoa: mọi `ma_nhan_vien` / `ma_phong_ban` ở đây đều
+    lấy từ dim đã sinh, nên bảng "Giám sát tuân thủ" join được sang khoa thật và
+    số nhân sự của M09 khớp số bác sĩ mà M01–M04 gán vào lượt khám / ca mổ.
+
+    RNG RIÊNG (`seed + 50`) như M10 và M06, và vì cùng lý do: dùng chung chuỗi
+    ngẫu nhiên thì sửa một dòng ở M01–M07 cũng làm xê dịch toàn bộ CSV của M09 và
+    diff không còn đọc được.
+
+    PHÂN BỐ NGÀY HẾT HẠN LÀ CÓ CHỦ Ý, không rải đều: cửa sổ cảnh báo 90 ngày của
+    spec phải có dòng rơi vào, và phải có cả dòng ĐÃ QUÁ HẠN — nếu không thì ba
+    nhánh trạng thái (Còn hạn / Sắp hết hạn / Quá hạn) không bao giờ được chạy thử
+    trên dữ liệu thật, và nhánh sai sẽ chỉ lộ ra ở môi trường của khách.
+    """
+    out: dict[str, list[dict]] = {}
+
+    out["dim_loai_chung_chi"] = [{"ma_loai": m, "ten_loai": t} for m, t in LOAI_CHUNG_CHI]
+    out["dim_trang_thai_lam_viec"] = [
+        {"ma_trang_thai": m, "ten_trang_thai": t, "la_vang_mat": b(v)}
+        for m, t, v in TRANG_THAI_LAM_VIEC]
+    out["dim_ca_truc"] = [
+        {"ma_ca_truc": m, "ten_ca": t, "gio_bat_dau": bd, "gio_ket_thuc": kt}
+        for m, t, bd, kt in CA_TRUC]
+
+    nhan_vien = tables["dim_nhan_vien"]
+
+    # ── dim_chung_chi_hanh_nghe ──────────────────────────────────────────────
+    # Mỗi người 1 CCHN + 0–2 chứng chỉ chuyên môn hợp lệ với vai trò.
+    chung_chi: list[dict] = []
+    for idx, nv in enumerate(nhan_vien):
+        ma_nv = nv["ma_nhan_vien"]
+        loai_them = CC_THEO_VAI_TRO.get(nv["vai_tro"], ["BLS"])
+        so_them = rng.choice([0, 1, 1, 2])
+        for ma_loai in ["CCHN"] + loai_them[:so_them]:
+            # Rải hạn theo VỊ TRÍ trong danh sách chứ không bốc hoàn toàn ngẫu
+            # nhiên, để luôn có đủ cả ba nhánh trạng thái với mọi hạt giống:
+            #   idx % 17 == 0  → ĐÃ QUÁ HẠN (âm ngày)
+            #   idx % 7  == 0  → rơi trong cửa sổ 90 ngày
+            #   còn lại        → còn hạn xa
+            if idx % 17 == 0:
+                con_lai = -rng.randint(5, 120)
+            elif idx % 7 == 0:
+                con_lai = rng.randint(3, 89)
+            else:
+                con_lai = rng.randint(120, 1800)
+            het_han = ANCHOR + timedelta(days=con_lai)
+            cap = het_han - timedelta(days=rng.choice([1825, 1826, 3650]))
+            chung_chi.append({
+                "id_chung_chi": f"CC-{ma_nv}-{ma_loai}",
+                "ma_nhan_vien": ma_nv,
+                "ma_loai_chung_chi": ma_loai,
+                "ma_so_chung_chi": f"{rng.randint(100000, 999999)}/{ma_loai}-BYT",
+                "ngay_cap": cap.isoformat(),
+                "ngay_het_han": het_han.isoformat(),
+                # Một vài tờ bị thu hồi/đình chỉ dù NGÀY còn hạn — đúng trường hợp
+                # mà cờ này sinh ra để ghi nhận, và là thứ khiến phép lọc "còn
+                # hạn" không được suy từ mỗi ngày hết hạn.
+                "co_con_hieu_luc": b(not (idx % 23 == 0 and ma_loai != "CCHN")),
+            })
+    out["dim_chung_chi_hanh_nghe"] = chung_chi
+
+    # ── fact_kpi_van_hanh: 56 người × 6 tháng ────────────────────────────────
+    kpi: list[dict] = []
+    for lui in range(KY_KPI_THANG):
+        tk = _thang_key(ANCHOR, lui)
+        for idx, nv in enumerate(nhan_vien):
+            # Mục tiêu KHÔNG đồng loạt 100: khối lâm sàng 100, khối hỗ trợ 95.
+            # Có hai mức thì service buộc phải đọc cột thay vì chia cho hằng số.
+            muc_tieu = 95.0 if nv["vai_tro"] in ("Kế toán viện phí", "Giám định BHYT") else 100.0
+            dat = round(rng.uniform(62, 99), 1)
+            # Tháng gần nhất mới rải trạng thái vắng mặt; các tháng cũ đã chốt sổ
+            # nên phần lớn là Hành chính.
+            #
+            # ⚠️ KHÔNG rải vòng tròn qua cả 10 trạng thái. Bản đầu làm vậy
+            # (`TRANG_THAI_LAM_VIEC[idx % 10]`) và vì 4/10 trạng thái là vắng mặt,
+            # thẻ "Đang nghỉ/phép" ra 22/56 = 39,3% lực lượng — một con số không
+            # bệnh viện nào có, và người xem demo sẽ kết luận là hệ thống hỏng chứ
+            # không phải dữ liệu mẫu xấu. Tỷ lệ nghỉ thực tế 5–10%, nên ở đây gài
+            # đúng 5 người vắng mặt (8,9%) bằng ba mốc chia hết, còn lại bốc theo
+            # TRỌNG SỐ giữa các trạng thái đang làm việc.
+            if lui == 0:
+                if idx % 19 == 3:
+                    tt = "TT04"                      # Nghỉ phép — 3 người
+                elif idx == 26:
+                    tt = "TT05"                      # Nghỉ ốm   — 1 người
+                elif idx == 44:
+                    tt = "TT07"                      # Thai sản  — 1 người
+                else:
+                    tt = rng.choices(
+                        ["TT01", "TT02", "TT03", "TT06", "TT09", "TT10"],
+                        weights=[40, 20, 8, 20, 7, 5], k=1)[0]
+            else:
+                tt = rng.choice(["TT01", "TT01", "TT02", "TT06"])
+            kpi.append({
+                "thang_key": tk,
+                "ma_nhan_vien": nv["ma_nhan_vien"],
+                "ma_phong_ban": nv["ma_khoa"],
+                "kpi_phan_tram": dat,
+                "kpi_muc_tieu": muc_tieu,
+                "ma_trang_thai_hoat_dong": tt,
+            })
+    out["fact_kpi_van_hanh"] = kpi
+
+    # ── fact_cme_tich_luy: 56 người × tháng gần nhất ─────────────────────────
+    # MỘT KỲ duy nhất (tháng mới nhất) chứ không 6 kỳ như KPI: CME là số TÍCH LUỸ
+    # trong chu kỳ 2 năm, không phải chỉ số đo lại mỗi tháng. Sinh nhiều kỳ thì
+    # phải bảo đảm chúng đơn điệu tăng, mà bộ seed không có gì cưỡng chế điều đó —
+    # một kỳ giảm so với kỳ trước là "tích luỹ" mất nghĩa.
+    tk_moi = _thang_key(ANCHOR)
+    cme: list[dict] = []
+    for idx, nv in enumerate(nhan_vien):
+        ma_nv = nv["ma_nhan_vien"]
+        # Rải theo vị trí để đủ cả ba ngưỡng màu của spec (đỏ <50% · vàng 50–99%
+        # · xanh =100%), cùng lý do với ngày hết hạn chứng chỉ ở trên.
+        if idx % 11 == 0:
+            gio = rng.randint(6, 23)                      # < 50%
+        elif idx % 5 == 0:
+            gio = CME_DINH_MUC_GIO + rng.randint(0, 12)   # đã đạt/vượt
+        else:
+            gio = rng.randint(24, CME_DINH_MUC_GIO - 1)   # 50–99%
+        cap_dt = ANCHOR - timedelta(days=rng.randint(30, 700))
+        cme.append({
+            "thang_key": tk_moi,
+            "ma_nhan_vien": ma_nv,
+            "id_chung_chi_hanh_nghe": f"CC-{ma_nv}-CCHN",
+            "dinh_muc_gio": CME_DINH_MUC_GIO,
+            "so_gio_tich_luy": gio,
+            "so_hieu_cc_dt": f"DT{rng.randint(10000, 99999)}",
+            "ngay_cap_cc_dt": cap_dt.isoformat(),
+        })
+    out["fact_cme_tich_luy"] = cme
+
+    # ── fact_ca_truc_khoa_ngay: 7 khoa × 3 ca × 30 ngày ──────────────────────
+    # `so_thieu` = định biên − đã phân công, KHÔNG kẹp âm: phân công thừa người là
+    # chuyện có thật và cột này chính là chỗ ghi nhận nó (xem TABLE_SPECS).
+    ca_truc: list[dict] = []
+    for lui in range(NGAY_CA_TRUC):
+        ngay = ANCHOR - timedelta(days=lui)
+        for ma_kh, _ten, loai in DEPTS:
+            for ma_ca, _tc, _bd, _kt in CA_TRUC:
+                # Khoa ngoại trú không trực đêm — không sinh dòng, khác hẳn với
+                # sinh dòng định biên 0. Không có ca thì không có gì để thiếu.
+                if loai == "Ngoại trú" and ma_ca == "CA_DEM":
+                    continue
+                dinh_bien = 3 if loai == "Cấp cứu" else rng.choice([2, 2, 3])
+                thieu = rng.choices([0, 0, 0, 0, 1, 1, 2, -1], k=1)[0]
+                da_phan = dinh_bien - thieu
+                ca_truc.append({
+                    "ngay_key": dkey(ngay),
+                    "ma_phong_ban": ma_kh,
+                    "ma_ca_truc": ma_ca,
+                    "so_dinh_bien": dinh_bien,
+                    "so_da_phan_cong": da_phan,
+                    "so_thieu": thieu,
+                })
+    out["fact_ca_truc_khoa_ngay"] = ca_truc
+    return out
+
+
 def build(seed: int) -> dict[str, list[dict]]:
     """Dựng cả 38 bảng từ MỘT dân số 50 bệnh nhân.
 
@@ -2683,6 +2912,13 @@ def build(seed: int) -> dict[str, list[dict]]:
     # nhận: doanh thu VẪN đổi khi hoạt động đổi (đó là chủ ý), chỉ có phần bốc
     # ngẫu nhiên là ổn định.
     tables.update(gen_tai_chinh(random.Random(seed + 30), tables, pop, beds, ca_mo))
+    # M09 đọc DUY NHẤT `dim_nhan_vien` (và `DEPTS`) — nhân sự là dữ liệu hồ sơ,
+    # không suy ra được từ lượt khám hay ca mổ. Nhờ vậy nó chạy được ở bất kỳ đâu
+    # sau `gen_dims`, đặt cuối cho khớp thứ tự module.
+    #
+    # RNG RIÊNG (`seed + 50`), cùng lý do với M10 và M06: sửa một dòng ở M01–M07
+    # mà làm xê dịch cả 7 file CSV của M09 thì diff không còn đọc được.
+    tables.update(gen_nhan_su(random.Random(seed + 50), tables))
     return tables
 
 
@@ -2832,6 +3068,23 @@ COLUMNS: dict[str, list[str]] = {
                                 "trang_thai_hien_tai", "time_BHXH_tra_ket_qua"],
     # `id_ke_hoach` KHÔNG có ở đây: khoá ghép (thang_key, ma_phong_ban).
     "fact_ke_hoach_doanh_thu": ["thang_key", "ma_phong_ban", "ke_hoach_doanh_thu"],
+    # Nhân sự & Credentialing (M09). Ba fact KHÔNG có cột khoá đầu
+    # (`id_kpi_van_hanh` / `id_cme_tich_luy` / `id_ca_truc_khoa`): cả ba dùng khoá
+    # ghép nên ingest tự dựng — gửi lên sẽ lệch sau khi loader tịnh tiến ngày,
+    # đúng cái bẫy `fact_pacs_storage.snapshot_key` ghi ở đầu khối này.
+    "dim_loai_chung_chi": ["ma_loai", "ten_loai"],
+    "dim_trang_thai_lam_viec": ["ma_trang_thai", "ten_trang_thai", "la_vang_mat"],
+    "dim_ca_truc": ["ma_ca_truc", "ten_ca", "gio_bat_dau", "gio_ket_thuc"],
+    "dim_chung_chi_hanh_nghe": ["id_chung_chi", "ma_nhan_vien", "ma_loai_chung_chi",
+                                "ma_so_chung_chi", "ngay_cap", "ngay_het_han",
+                                "co_con_hieu_luc"],
+    "fact_kpi_van_hanh": ["thang_key", "ma_nhan_vien", "ma_phong_ban",
+                          "kpi_phan_tram", "kpi_muc_tieu", "ma_trang_thai_hoat_dong"],
+    "fact_cme_tich_luy": ["thang_key", "ma_nhan_vien", "id_chung_chi_hanh_nghe",
+                          "dinh_muc_gio", "so_gio_tich_luy", "so_hieu_cc_dt",
+                          "ngay_cap_cc_dt"],
+    "fact_ca_truc_khoa_ngay": ["ngay_key", "ma_phong_ban", "ma_ca_truc",
+                               "so_dinh_bien", "so_da_phan_cong", "so_thieu"],
 }
 
 

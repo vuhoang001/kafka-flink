@@ -23,4 +23,15 @@ COPY contract ./contract
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# 4 worker, KHÔNG phải mặc định 1 (sửa 31/07/2026). Mọi handler của app là `def`
+# đồng bộ (253 cái, không có `async def`), nên FastAPI đẩy chúng vào threadpool và
+# một tiến trình phải gánh cả GIL lẫn việc parse JSON trả về từ Trino. Đo trên .60:
+# 8 request song song mất 3.8–4.1s mỗi cái trong khi chạy một mình chỉ 1.0s — còn
+# chính 8 câu SQL đó gửi thẳng vào Trino vẫn giữ 0.22–0.32s. Nghẽn nằm ở tiến
+# trình serving, không ở Trino.
+#
+# Cache truy vấn là THEO TIẾN TRÌNH (`app/shared/trino_client.py`), nên mỗi worker
+# giữ bản riêng: một câu SQL bị chạy nhiều nhất 4 lần mỗi TTL thay vì 1. Đánh đổi
+# có chủ ý — vẫn ít hơn hai bậc so với trước, mà không phải kéo thêm Redis vào
+# compose. Muốn dùng chung một cache thì mới cần tới đó.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"]

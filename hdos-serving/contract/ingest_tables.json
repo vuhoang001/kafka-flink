@@ -11,6 +11,22 @@
       "ten_benh_nhan": "string"
     }
   },
+  "dim_ca_truc": {
+    "fields": [
+      "ma_ca_truc",
+      "ten_ca",
+      "gio_bat_dau",
+      "gio_ket_thuc"
+    ],
+    "key": "ma_ca_truc",
+    "key_parts": null,
+    "types": {
+      "gio_bat_dau": "string",
+      "gio_ket_thuc": "string",
+      "ma_ca_truc": "string",
+      "ten_ca": "string"
+    }
+  },
   "dim_chi_tieu_ksnk": {
     "fields": [
       "id_chi_tieu_ksnk",
@@ -39,6 +55,28 @@
       "ten_chi_tieu_ksnk": "string",
       "ten_mau_so": "string",
       "ten_tu_so": "string"
+    }
+  },
+  "dim_chung_chi_hanh_nghe": {
+    "fields": [
+      "id_chung_chi",
+      "ma_nhan_vien",
+      "ma_loai_chung_chi",
+      "ma_so_chung_chi",
+      "ngay_cap",
+      "ngay_het_han",
+      "co_con_hieu_luc"
+    ],
+    "key": "id_chung_chi",
+    "key_parts": null,
+    "types": {
+      "co_con_hieu_luc": "bool",
+      "id_chung_chi": "string",
+      "ma_loai_chung_chi": "string",
+      "ma_nhan_vien": "string",
+      "ma_so_chung_chi": "string",
+      "ngay_cap": "string",
+      "ngay_het_han": "string"
     }
   },
   "dim_date": {
@@ -216,6 +254,18 @@
       "ngay_ket_thuc": "string",
       "so_ky": "int",
       "ten_ky": "string"
+    }
+  },
+  "dim_loai_chung_chi": {
+    "fields": [
+      "ma_loai",
+      "ten_loai"
+    ],
+    "key": "ma_loai",
+    "key_parts": null,
+    "types": {
+      "ma_loai": "string",
+      "ten_loai": "string"
     }
   },
   "dim_loai_su_co": {
@@ -526,6 +576,20 @@
       "trang_thai_kham_id": "int"
     }
   },
+  "dim_trang_thai_lam_viec": {
+    "fields": [
+      "ma_trang_thai",
+      "ten_trang_thai",
+      "la_vang_mat"
+    ],
+    "key": "ma_trang_thai",
+    "key_parts": null,
+    "types": {
+      "la_vang_mat": "bool",
+      "ma_trang_thai": "string",
+      "ten_trang_thai": "string"
+    }
+  },
   "dim_trang_thai_phong_mo": {
     "fields": [
       "ma_trang_thai_phong_mo",
@@ -624,6 +688,30 @@
       "ten_xn": "string"
     }
   },
+  "fact_ca_truc_khoa_ngay": {
+    "fields": [
+      "ngay_key",
+      "ma_phong_ban",
+      "ma_ca_truc",
+      "so_dinh_bien",
+      "so_da_phan_cong",
+      "so_thieu"
+    ],
+    "key": "id_ca_truc_khoa",
+    "key_parts": [
+      "ngay_key",
+      "ma_phong_ban",
+      "ma_ca_truc"
+    ],
+    "types": {
+      "ma_ca_truc": "string",
+      "ma_phong_ban": "string",
+      "ngay_key": "int",
+      "so_da_phan_cong": "int",
+      "so_dinh_bien": "int",
+      "so_thieu": "int"
+    }
+  },
   "fact_cdha": {
     "fields": [
       "id_cdha",
@@ -694,6 +782,31 @@
       "thanh_tien": "float",
       "time_key": "int",
       "trang_thai": "string"
+    }
+  },
+  "fact_cme_tich_luy": {
+    "fields": [
+      "thang_key",
+      "ma_nhan_vien",
+      "id_chung_chi_hanh_nghe",
+      "dinh_muc_gio",
+      "so_gio_tich_luy",
+      "so_hieu_cc_dt",
+      "ngay_cap_cc_dt"
+    ],
+    "key": "id_cme_tich_luy",
+    "key_parts": [
+      "thang_key",
+      "ma_nhan_vien"
+    ],
+    "types": {
+      "dinh_muc_gio": "int",
+      "id_chung_chi_hanh_nghe": "string",
+      "ma_nhan_vien": "string",
+      "ngay_cap_cc_dt": "string",
+      "so_gio_tich_luy": "int",
+      "so_hieu_cc_dt": "string",
+      "thang_key": "int"
     }
   },
   "fact_danh_gia_tieu_chi_chat_luong": {
@@ -961,6 +1074,29 @@
       "trang_thai_nhap_vien": "bool",
       "trang_thai_xn_id": "int",
       "trang_thai_ylenh_thuoc": "string"
+    }
+  },
+  "fact_kpi_van_hanh": {
+    "fields": [
+      "thang_key",
+      "ma_nhan_vien",
+      "ma_phong_ban",
+      "kpi_phan_tram",
+      "kpi_muc_tieu",
+      "ma_trang_thai_hoat_dong"
+    ],
+    "key": "id_kpi_van_hanh",
+    "key_parts": [
+      "thang_key",
+      "ma_nhan_vien"
+    ],
+    "types": {
+      "kpi_muc_tieu": "float",
+      "kpi_phan_tram": "float",
+      "ma_nhan_vien": "string",
+      "ma_phong_ban": "string",
+      "ma_trang_thai_hoat_dong": "string",
+      "thang_key": "int"
     }
   },
   "fact_pacs_storage": {

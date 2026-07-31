@@ -53,7 +53,7 @@ không nghỉ, mỗi tick vẫn đóng dấu thời gian THẬT lúc chạy nên
 nay. Muốn vừa dồn vừa chạy tiếp thì `--burst N` xong bật lại vòng lặp thường.
 
 ──────────────────────────────────────────────────────────────────────────────
-CÁI GÌ ĐƯỢC SINH RA (10 bảng fact)
+CÁI GÌ ĐƯỢC SINH RA (12 bảng fact)
 ──────────────────────────────────────────────────────────────────────────────
   M01  fact_kham_chua_benh          đăng ký → đang khám → khám xong
   M02  fact_dieu_tri                nhập viện → (đổi giường) → ra viện
@@ -64,7 +64,9 @@ CÁI GÌ ĐƯỢC SINH RA (10 bảng fact)
        fact_pacs_storage            dung lượng PACS theo khung giờ trong ngày
   M04  fact_phau_thuat              vào mổ (đang mổ) → kết thúc, kèm vật tư
        fact_vat_tu_phau_thuat       dòng vật tư của ca mổ
+  M06  fact_thu_ngan                lập phiếu thu (sự kiện MỘT LẦN, không có bước)
   M07  fact_ton_kho_snapshot        xuất kho làm tồn giảm dần trong ngày
+  M10  fact_su_co_y_khoa            ghi nhận sự cố / near-miss (rất thưa)
 
 ──────────────────────────────────────────────────────────────────────────────
 DẤU VẾT ĐỂ DỌN — và chỗ KHÔNG dọn được
@@ -117,11 +119,18 @@ SIM_SILVER_SCHEMA = os.environ.get(
 
 # Module nào được chạy. Bỏ bớt để nhắm một màn hình, vd SIM_MODULES=m03.
 MODULES = [m.strip() for m in os.environ.get(
-    "SIM_MODULES", "m01,m02,m03,m04,m07").split(",") if m.strip()]
+    "SIM_MODULES", "m01,m02,m03,m04,m06,m07,m10").split(",") if m.strip()]
 
 # Trọng số bốc module mỗi tick — M01 nặng nhất vì phòng khám là nơi đông nhất,
 # M07 nhẹ vì kho chỉ nhúc nhích vài lần một ngày.
-WEIGHTS = {"m01": 40, "m02": 15, "m03": 25, "m04": 12, "m07": 8}
+#
+# M10 CỐ Ý RẤT NHẸ (2): sự cố y khoa là chuyện HIẾM. Để nó ngang M02 thì một ngày
+# demo có vài chục sự cố — con số nói rằng bệnh viện này đang mất kiểm soát, và
+# nó bơm thẳng vào mọi biểu đồ an toàn người bệnh của M10.
+#
+# M06 nặng hơn hoạt động lâm sàng (20) vì một lượt khám đẻ ra nhiều phiếu thu
+# (khám + xét nghiệm + thuốc), nên số phiếu bao giờ cũng nhiều hơn số lượt.
+WEIGHTS = {"m01": 40, "m02": 15, "m03": 25, "m04": 12, "m06": 20, "m07": 8, "m10": 2}
 
 EMERGENCY_PROB = float(os.environ.get("SIM_EMERGENCY_PROB", "0.08"))
 NEW_VISIT_PROB = float(os.environ.get("SIM_NEW_VISIT_PROB", "0.6"))    # M01: mở mới vs đẩy tiếp
@@ -247,6 +256,34 @@ _BEDS_SEED_BUSY = {r["ma_giuong_benh"] for r in _rows("fact_dieu_tri")
 TON_THEO_NGAY: dict[int, list[dict]] = {}
 for _r in _rows("fact_ton_kho_snapshot"):
     TON_THEO_NGAY.setdefault(_shift_key(int(_r["ngay_key"])), []).append(_r)
+
+# ── Danh mục M06 (tài chính) ─────────────────────────────────────────────────
+DV_VIEN_PHI = _rows("dim_dich_vu_vien_phi")
+DOI_TUONG = _rows("dim_doi_tuong_thanh_toan")
+# Thu ngân là NGƯỜI LẬP PHIẾU. Rơi về BS điều trị nếu bộ seed chưa có vai trò này —
+# thà gán một nhân viên có thật còn hơn để NULL rồi màn hình hiện "—" ở cột người thu.
+THU_NGAN = [r["ma_nhan_vien"] for r in _NV if r["vai_tro"] == "Kế toán viện phí"] or BS_DIEU_TRI
+# Đối tượng CÓ BHYT — quyết định phiếu có phần `bhyt_tra` hay bệnh nhân trả hết.
+DOI_TUONG_BHYT = {int(r["doi_tuong_key"]) for r in DOI_TUONG if r.get("nhom") == "Có BH"}
+
+# ── Danh mục M10 (chất lượng & ATNB) ─────────────────────────────────────────
+LOAI_SU_CO = [r["ma_loai_su_co"] for r in _rows("dim_loai_su_co")]
+# Mức độ nặng hiếm dần: near-miss nhiều nhất, NC3 gần như không có. Rải đều 4 mức
+# sẽ cho ra một bệnh viện có 25% sự cố gây tổn thương nặng — con số vô lý và nó
+# bơm thẳng vào biểu đồ phân loại của M10.
+TRONG_SO_SU_CO = {"NC0": 55, "NC1": 30, "NC2": 12, "NC3": 3}
+# Sự cố MỚI ghi nhận thì đang điều tra; các trạng thái sau là kết quả của quá
+# trình xử lý, không phải thứ có ngay lúc báo cáo.
+RCA_MOI = "RCA_DTRA"
+MO_TA_SU_CO = [
+    "Nhầm liều thuốc khi chuẩn bị — điều dưỡng phát hiện lúc đối chiếu y lệnh",
+    "Người bệnh trượt ngã tại hành lang khoa, không chấn thương",
+    "Suýt truyền nhầm nhóm máu — phát hiện khi kiểm tra chéo trước truyền",
+    "Chậm trả kết quả xét nghiệm cấp cứu quá thời gian quy định",
+    "Sai sót ghi chép hồ sơ bệnh án, phát hiện khi bình bệnh án",
+    "Thiết bị theo dõi báo động giả nhiều lần trong ca trực",
+    "Người bệnh phản ứng nhẹ sau tiêm, đã xử trí ổn định",
+]
 
 PTTT = ["Mổ mở", "Mổ nội soi", "Mổ nội soi robot"]
 VO_CAM = ["Gây mê NKQ", "Gây tê tủy sống", "Gây tê tại chỗ", "Gây mê tĩnh mạch"]
@@ -898,8 +935,120 @@ def _tick_m07() -> None:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+# M06 · Thu ngân — mỗi tick lập MỘT phiếu thu
+# ══════════════════════════════════════════════════════════════════════════════
+def _tick_m06() -> None:
+    """Lập 1 phiếu thu (`fact_thu_ngan`) cho một dịch vụ viện phí.
+
+    KHÔNG mô phỏng dòng chảy nhiều bước như M01–M04: phiếu thu là sự kiện MỘT
+    LẦN, thu xong là xong. Vì thế tick này chỉ mở mới, không có nhánh "đẩy tiếp".
+
+    BA BẤT BIẾN TIỀN — sai một cái là mọi biểu đồ doanh thu của M06 lệch, và lệch
+    im lặng vì tổng vẫn ra một con số trông hợp lý (xem `m06/common/repository.py`):
+
+        thanh_tien = bhyt_tra + bn_tra
+        bn_tra     = bncct + bntt
+        la_doanh_thu chỉ TRUE với loại phiếu "Thu tiền"
+
+    Ba loại phiếu còn lại (Tạm ứng · Hoàn ứng · Miễn giảm) là tiền bệnh nhân đưa
+    vào / lấy ra, KHÔNG phải tiền dịch vụ — ghi nhận doanh thu cho chúng là đếm
+    hai lần cùng một đồng. Sinh chúng với tỷ lệ nhỏ là có chủ ý: để màn hình M06
+    có dữ liệu chứng minh bộ lọc `la_doanh_thu` đang hoạt động.
+
+    `time_key` là GIỜ TRÒN (HH00). `dim_time` chỉ có 24 dòng nên join bằng phút
+    khác 0 là hụt dòng và biểu đồ doanh thu theo giờ mất cột — im lặng.
+    """
+    p = _patient()
+    dv = random.choice(DV_VIEN_PHI)
+    dt_key = int(random.choice(DOI_TUONG)["doi_tuong_key"])
+    now = _now()
+
+    # 85% là phiếu thu tiền thật; phần còn lại rải cho 3 loại không tính doanh thu.
+    loai = random.choices(
+        ["Thu tiền", "Tạm ứng", "Hoàn ứng", "Miễn giảm"], weights=[85, 7, 4, 4])[0]
+    la_dt = loai == "Thu tiền"
+
+    tien = round(float(dv["don_gia_chuan"] or 0) * random.choice([1, 1, 1, 2]), 0)
+    if dt_key in DOI_TUONG_BHYT:
+        # Mức hưởng BHYT phổ biến 80/95/100%.
+        bhyt = round(tien * random.choice([0.8, 0.95, 1.0]), 0)
+    else:
+        bhyt = 0.0
+    bn = round(tien - bhyt, 0)
+    # Phần bệnh nhân tự trả tách làm cùng chi trả / tự thanh toán.
+    bncct = round(bn * 0.75, 0)
+    bntt = round(bn - bncct, 0)
+
+    stt = _n("thu_ngan")
+    row = {
+        # Tiền tố TNSIM để `--cleanup` xoá đúng dòng của simulator.
+        "id_thu_ngan": f"TNSIM{now:%Y%m%d%H%M%S}-{stt:04d}",
+        "date_key": _day_key(now),
+        "time_key": now.hour * 100,
+        "ma_benh_nhan": p["ma"],
+        "ma_dich_vu": dv["ma_dich_vu"],
+        "ma_phong_ban": random.choice(DEPT_KCB),
+        "ma_nhan_vien": random.choice(THU_NGAN),
+        "doi_tuong_key": dt_key,
+        "luot_dieu_tri_id": None,
+        "time_vao_vien": None,
+        "time_ra_vien": None,
+        "so_phieu": f"PTSIM-{now:%Y%m%d}-{stt:05d}",
+        "loai_phieu": loai,
+        "thanh_tien": tien,
+        "bhyt_tra": bhyt,
+        "bn_tra": bn,
+        "bncct": bncct,
+        "bntt": bntt,
+        "la_doanh_thu": la_dt,
+    }
+    if _post("fact_thu_ngan", [row]):
+        print(f"  → [M06] phiếu {row['so_phieu']} · {p['ten']} · {dv['ten_dich_vu']} · "
+              f"{tien:,.0f}đ · {loai}{'' if la_dt else ' (không tính doanh thu)'}")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# M10 · An toàn người bệnh — mỗi tick ghi nhận MỘT sự cố
+# ══════════════════════════════════════════════════════════════════════════════
+def _tick_m10() -> None:
+    """Ghi nhận 1 sự cố y khoa (`fact_su_co_y_khoa`).
+
+    `phan_loai_su_co` LÀ CỘT DẪN XUẤT từ `ma_loai_su_co` (NC0 → Near-miss, còn
+    lại → Sự cố) và spec cố ý bắt bên gửi khai tường minh — `tools/seed_check.py`
+    có bất biến canh đúng cặp này, nên tính sai ở đây là bộ kiểm bắt được ngay.
+    Đừng "đơn giản hoá" bằng cách gán cứng một giá trị.
+
+    KHÔNG gắn `ma_benh_nhan`: spec cố ý không có cột đó — báo cáo an toàn người
+    bệnh là kênh phi trừng phạt, gắn định danh vào thì không ai dám báo cáo nữa.
+
+    `time_deadline_xu_ly` là HẠN CHÓT hoàn thành RCA, đặt 30 ngày kể từ lúc ghi
+    nhận. Sự cố vừa báo thì trạng thái luôn là "đang điều tra" — các trạng thái
+    sau là kết quả của quá trình xử lý, không phải thứ có sẵn lúc báo cáo.
+    """
+    ma_loai = random.choices(
+        LOAI_SU_CO, weights=[TRONG_SO_SU_CO.get(m, 1) for m in LOAI_SU_CO])[0]
+    now = _now()
+    stt = _n("su_co")
+    row = {
+        # Tiền tố SCSIM để `--cleanup` xoá đúng dòng của simulator.
+        "id_su_co": f"SCSIM{now:%Y%m%d%H%M%S}-{stt:04d}",
+        # DẪN XUẤT, không bốc ngẫu nhiên — xem docstring.
+        "phan_loai_su_co": "Near-miss" if ma_loai == "NC0" else "Sự cố",
+        "ma_loai_su_co": ma_loai,
+        "ma_trang_thai_RCA": RCA_MOI,
+        "ma_phong_ban": random.choice(DEPT_ALL),
+        "mo_ta_su_co": random.choice(MO_TA_SU_CO),
+        "time_ghi_nhan_su_co": _iso(),
+        "time_deadline_xu_ly": (now + timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    if _post("fact_su_co_y_khoa", [row]):
+        print(f"  → [M10] sự cố {row['id_su_co']} · {ma_loai} "
+              f"({row['phan_loai_su_co']}) · {row['ma_phong_ban']}")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
 TICKS = {"m01": _tick_m01, "m02": _tick_m02, "m03": _tick_m03,
-         "m04": _tick_m04, "m07": _tick_m07}
+         "m04": _tick_m04, "m06": _tick_m06, "m07": _tick_m07, "m10": _tick_m10}
 
 
 def _tick() -> None:
@@ -1173,6 +1322,9 @@ def _cleanup() -> None:
         ("fact_cdha", f"id_cdha >= {ID_MIN}"),
         ("fact_vat_tu_phau_thuat", "ca_phau_thuat_id LIKE 'PTSIM%'"),
         ("fact_phau_thuat", "ca_phau_thuat_id LIKE 'PTSIM%'"),
+        # M06 · M10 — PK chuỗi mang tiền tố riêng, xoá đúng dòng simulator tạo.
+        ("fact_thu_ngan", "id_thu_ngan LIKE 'TNSIM%'"),
+        ("fact_su_co_y_khoa", "id_su_co LIKE 'SCSIM%'"),
         # Bản ghi bệnh nhân do PHIÊN BẢN CŨ của simulator tạo (nay không ghi dim nữa).
         ("dim_benh_nhan", "ma_benh_nhan LIKE 'SIMBN%'"),
     ]

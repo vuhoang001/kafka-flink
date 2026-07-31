@@ -8,6 +8,10 @@ inject qua Depends, không sửa repository.
 `TrinoDatabase` là bản chạy thật, bọc `app.shared.trino_client` để GIỮ NGUYÊN
 hành vi cũ: `query_or` gặp lỗi (Trino tắt / bảng chưa build / SQL sai) → trả
 fallback + log, app demo không chết.
+
+CACHE nằm trong `trino_client.query()`, KHÔNG ở đây — 21 file vẫn gọi thẳng
+`trino_client` (m01, m03, m04, gold.py, …) chứ không đi qua class này, nên cache
+đặt ở đây sẽ bỏ sót đúng những module đó. Xem docstring `app/shared/trino_client`.
 """
 
 from typing import Any, Protocol

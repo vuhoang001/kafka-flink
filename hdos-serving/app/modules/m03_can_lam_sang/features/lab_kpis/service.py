@@ -46,6 +46,18 @@ class LabKpisService:
         return [self._card_mau_dang_xu_ly(), *self._cards_tat()]
 
     def _card_mau_dang_xu_ly(self) -> dict:
+        """Mẫu đang xử lý CỦA NGÀY NEO (đổi 31/07/2026 theo yêu cầu chủ dự án).
+
+        Thẻ hỏi "hôm nay có bao nhiêu mẫu còn đang chạy", drawer trả lời "tổng tồn
+        của mọi ngày là bao nhiêu" — xem `repository.mau_dang_xu_ly`. Vì hai phạm
+        vi khác nhau nên `trend` PHẢI nói ra cả hai, nếu không hai con số cạnh nhau
+        trông như mâu thuẫn:
+
+            18 · HH:5 · SH:11 · VS:2 · ngày 31/07 (tồn mọi ngày: 42)
+
+        Phần "(tồn mọi ngày: N)" chỉ hiện khi N > số của hôm nay — bằng nhau thì
+        thêm vào chỉ là nhiễu.
+        """
         rows = self.repo.mau_dang_xu_ly()
         card = {"label": "Mẫu đang xử lý", "value": 0, "status": "info"}
         if rows is None:
@@ -53,11 +65,24 @@ class LabKpisService:
 
         theo_nhom = {r["nhom"]: r["so_mau"] or 0 for r in rows}
         tong = sum(theo_nhom.values())
+        ngay = self.repo.ngay_bao_cao("fact_ket_qua_xn")
+        moc = f"ngày {dmy(ngay)}" if ngay else None
+
         # Chỉ liệt kê nhóm CÓ mẫu — "HH:0 SH:0 VS:0" chiếm chỗ mà không nói gì.
-        chi_tiet = " · ".join(
-            f"{viet_tat}:{theo_nhom[ten]}" for ten, viet_tat in NHOM_HIEN_TREND if theo_nhom.get(ten)
-        )
-        return {**card, "value": tong, "trend": chi_tiet or "chưa có mẫu nào đang xử lý"}
+        phan = [
+            f"{viet_tat}:{theo_nhom[ten]}"
+            for ten, viet_tat in NHOM_HIEN_TREND if theo_nhom.get(ten)
+        ]
+        if not phan:
+            phan = ["hôm nay chưa có mẫu mới"]
+        if moc:
+            phan.append(moc)
+
+        ton = self.repo.tong_moi_ngay()
+        if ton is not None and ton > tong:
+            phan.append(f"tồn mọi ngày: {ton}")
+
+        return {**card, "value": tong, "trend": " · ".join(phan)}
 
     def _cards_tat(self) -> list[dict]:
         """3 card TAT, lấy từ CÙNG câu query với biểu đồ /lab/tat để không lệch nhau.

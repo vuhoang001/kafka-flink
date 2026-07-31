@@ -31,15 +31,23 @@ class PendingSamplesPage(ApiModel):
     total: int
     total_pages: int
 
-    # Tổng mẫu đang xử lý KHÔNG lọc gì — bằng đúng con số card KPI "Mẫu đang xử lý".
-    # Giữ ngoài bộ lọc có chủ ý: người dùng mở drawer TỪ card đó, nên phần tổng phải
-    # luôn khớp card dù đang lọc ngày/nhóm/trạng thái nào.
+    # TỔNG TỒN MỌI NGÀY, không lọc gì — con số chính của drawer từ 31/07/2026.
+    # Giữ ngoài bộ lọc có chủ ý: đây là câu trả lời cho "kho còn bao nhiêu mẫu
+    # chưa trả kết quả", phải đứng yên dù người dùng đang lọc ngày/nhóm/trạng thái.
+    #
+    # ⚠️ KHÔNG còn bằng con số trên card KPI. Card nay chỉ đếm mẫu CỦA NGÀY HÔM NAY
+    # (xem `lab_kpis/repository.mau_dang_xu_ly`), nên `tong_dang_xu_ly` >= card —
+    # phần chênh chính là mẫu tồn từ các ngày trước. Đó là chủ ý, đừng "sửa cho khớp".
     tong_dang_xu_ly: int
-    # Số mẫu đang xử lý của riêng NGÀY đang xem (trước khi lọc nhóm/trạng thái).
+    # Số mẫu của riêng NGÀY đang lọc (trước khi lọc nhóm/trạng thái). Khi người dùng
+    # chưa chọn ngày thì bằng `tong_dang_xu_ly`.
     tong_trong_ngay: int
 
-    ngay: str | None = None          # ngày đang lọc (YYYY-MM-DD)
-    ngay_bao_cao: str | None = None  # ngày mặc định = ngày có dữ liệu mới nhất
+    ngay: str | None = None          # ngày đang lọc; None = đang xem MỌI ngày
+    ngay_bao_cao: str | None = None  # "hôm nay" theo mốc của module — nhãn tham chiếu
+    # Các ngày CÓ mẫu tồn, mới nhất trước. Dựng bộ chọn ngày từ đây để người dùng
+    # không chọn phải ngày chắc chắn rỗng — cùng lập luận với `nhom_options`.
+    ngay_options: list[str] = []
 
     # Danh mục dựng dropdown, lấy từ CHÍNH tập đang xử lý của ngày đó — không phải
     # từ bảng dim. Lấy từ dim sẽ đẻ ra lựa chọn chết: "Trả kết quả" không bao giờ
