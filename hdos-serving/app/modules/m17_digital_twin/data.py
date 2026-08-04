@@ -5,7 +5,7 @@ KPIS = [
     {"label": "Accuracy forecast", "value": 93, "unit": "%", "trend": "BOR, ALOS", "status": "success"},
     {"label": "Monte Carlo runs", "value": "10K", "trend": "Mỗi scenario", "status": "info"},
     {"label": "Scenarios run tháng", "value": 47, "trend": "BGĐ + Operations", "status": "info"},
-    {"label": "Decision saved", "value": 8, "unit": "tỷ", "trend": "Q1/2026", "status": "success"},
+    {"label": "Decision saved", "value": 8000, "unit": "triệu", "trend": "Q1/2026", "status": "success"},
 ]
 
 FLOOR_PLAN = {
@@ -32,11 +32,11 @@ FLOOR_PLAN = {
 
 SCENARIOS = [
     {"id": 1, "name": "Capacity Planning", "description": "Tăng giường ICU 24→32",
-     "predictions": ["ALOS giảm 0.6 ngày", "BOR ổn định 78%", "CAPEX 12 tỷ · ROI 2.4 năm"]},
+     "predictions": ["ALOS giảm 0.6 ngày", "BOR ổn định 78%", "CAPEX 12.000 triệu · ROI 2.4 năm"]},
     {"id": 2, "name": "Đại dịch cúm", "description": "Mô phỏng bùng phát 3x",
      "predictions": ["Cần +40 giường cách ly", "Oxy lỏng +85%", "Nhân lực +32% (15 ngày)"]},
-    {"id": 3, "name": "Đầu tư MRI", "description": "Mua MRI 3T (45 tỷ)",
-     "predictions": ["Payback 3.2 năm", "+8.2 tỷ doanh thu/năm", "Giảm chuyển viện CĐHA 40%"]},
+    {"id": 3, "name": "Đầu tư MRI", "description": "Mua MRI 3T (45.000 triệu)",
+     "predictions": ["Payback 3.2 năm", "+8.200 triệu doanh thu/năm", "Giảm chuyển viện CĐHA 40%"]},
 ]
 
-SUMMARY = {"scenarios_month": 47, "decisions_based": 12, "value_saved": "8 tỷ"}
+SUMMARY = {"scenarios_month": 47, "decisions_based": 12, "value_saved": "8.000 triệu"}

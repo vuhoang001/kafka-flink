@@ -31,8 +31,10 @@ NGÀY thì nối vào SQL nên phải kiểm định dạng trước — cùng q
 import re
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
+from functools import partial
 from zoneinfo import ZoneInfo
 
+from app.shared.song_song import nap_truoc
 from app.shared.trino_client import TRINO_TIMEZONE
 
 from . import schemas
@@ -65,10 +67,23 @@ class RadiologyOrdersDetailService:
         if loai not in schemas.LOAI_HOP_LE:
             loai = schemas.LOAI_CHI_DINH
 
-        ngay_bao_cao = self.repo.ngay_bao_cao("fact_cdha")
+        # `ngay_xem` tính TRƯỚC khi hỏi Trino: nó chỉ dựa vào tham số URL, không
+        # dựa vào ngày báo cáo. Nhờ vậy biết luôn nhánh nào sẽ chạy và ghép được
+        # câu của nhánh đó vào cùng lượt song song với `ngay_bao_cao` — hai câu
+        # này vốn không liên quan gì nhau nhưng trước đây chạy nối đuôi.
         ngay_xem = (ngay or "").strip()[:10]
         if ngay_xem and not NGAY_RE.match(ngay_xem):
             ngay_xem = ""
+
+        if loai == schemas.LOAI_HANG_CHO_CT:
+            cua_nhanh = self.repo.hang_cho_ct_chi_tiet          # không tham số
+        elif loai == schemas.LOAI_TAT_CT:
+            cua_nhanh = partial(self.repo.tat_ct_tung_ca, ngay_xem or None)
+        else:
+            cua_nhanh = partial(self.repo.chi_dinh_trong_ngay, ngay_xem or None)
+        nap_truoc(partial(self.repo.ngay_bao_cao, "fact_cdha"), cua_nhanh)
+
+        ngay_bao_cao = self.repo.ngay_bao_cao("fact_cdha")
 
         if loai == schemas.LOAI_HANG_CHO_CT:
             return self._hang_cho(ngay_xem, nhom, trang_thai, page, page_size, ngay_bao_cao)

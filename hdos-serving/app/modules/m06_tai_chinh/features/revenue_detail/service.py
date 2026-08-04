@@ -14,6 +14,7 @@ hoàn ứng / miễn giảm thì tắt cờ đó — lúc ấy tổng sẽ KHÁC
 import calendar
 
 from app.shared import gold
+from app.shared.song_song import nap_truoc
 from app.shared.tien import nhan_tien
 
 from ...common.repository import LOAI_PHIEU
@@ -47,6 +48,12 @@ class RevenueDetailService:
             return self._rong(ky, n, off, CHUA_DOC_DUOC, chi_dt, dt, khoa, lp)
 
         tu, den = self._khoang(ngay, ky)
+        # Hai truy vấn độc lập (khoảng ngày đã tính xong) → song song.
+        nap_truoc(
+            lambda: self.repo.danh_sach(tu, den, dt, khoa, lp, chi_dt, n, off),
+            lambda: self.repo.tong_hop(tu, den, dt, khoa, lp, chi_dt),
+        )
+
         rows = self.repo.danh_sach(tu, den, dt, khoa, lp, chi_dt, n, off)
         tong = self.repo.tong_hop(tu, den, dt, khoa, lp, chi_dt)
         if rows is None:
@@ -66,6 +73,7 @@ class RevenueDetailService:
                 "tong_tien": float((tong or {}).get("tong_tien") or 0),
                 "tong_tien_nhan": nhan_tien(float((tong or {}).get("tong_tien") or 0)),
                 "tong_bhyt": float((tong or {}).get("tong_bhyt") or 0),
+                "tong_bh_tu": float((tong or {}).get("tong_bh_tu") or 0),
                 "tong_bn": float((tong or {}).get("tong_bn") or 0),
             },
         }
@@ -91,6 +99,7 @@ class RevenueDetailService:
             "luot_dieu_tri_id": r.get("luot_dieu_tri_id"),
             "thanh_tien": float(r["thanh_tien"] or 0),
             "bhyt_tra": float(r["bhyt_tra"] or 0),
+            "bh_tu_tra": float(r.get("bh_tu_tra") or 0),
             "bn_tra": float(r["bn_tra"] or 0),
             "bncct": float(r["bncct"] or 0),
             "bntt": float(r["bntt"] or 0),
@@ -136,4 +145,4 @@ class RevenueDetailService:
                 "ma_phong_ban": khoa, "loai_phieu": lp,
                 "tong_hop": {"so_phieu": 0, "so_benh_nhan": 0, "tong_tien": 0.0,
                              "tong_tien_nhan": nhan_tien(0), "tong_bhyt": 0.0,
-                             "tong_bn": 0.0}}
+                             "tong_bh_tu": 0.0, "tong_bn": 0.0}}

@@ -16,7 +16,7 @@ nghiệm, một ca mổ hay một ngày giường có thật** — `fact_thu_nga
 
 ```bash
 python tools/seed_build.py     # sinh lại CSV (tất định theo --seed)
-python tools/seed_check.py     # KIỂM 183 bất biến — chạy TRƯỚC KHI NẠP
+python tools/seed_check.py     # KIỂM 217 bất biến — chạy TRƯỚC KHI NẠP
 make seed-reset-dry            # xem sẽ xoá gì / nạp gì
 make seed-reset                # xoá sạch 56 bảng silver + raw rồi nạp lại
 ```
@@ -84,17 +84,56 @@ DỮ LIỆU**, không theo `current_date`.
    và chênh lệch tồn giữa hai ngày chốt bằng **đúng** số lượng đã tiêu hao (trừ vào
    lô hạn sớm nhất — FEFO). Kiểm được bằng một câu SQL.
 
+## Khoa · dịch vụ · chẩn đoán SUY TỪ HỒ SƠ BỆNH NHÂN (03/08/2026)
+
+Bốn nhóm bất biến đầu chỉ hỏi *"dữ liệu có tự mâu thuẫn không"*. Bộ seed trước
+**đạt hết** chúng trong khi vẫn chứa:
+
+| Thấy trên màn hình | Vì sao |
+|---|---|
+| Bé 4 tuổi nằm Nội tổng hợp · cụ ông 72 tuổi khám ở Nhi khoa | khoa bốc bằng `rng.choice`, không đọc tuổi |
+| Bệnh nhân **nam** nằm khoa Sản · "mổ lấy thai" cho bé trai 9 tuổi và cụ bà 85 tuổi | dịch vụ mổ bốc trong cả 8 dịch vụ |
+| Hồ sơ BHYT: bệnh nhân nam 2 tuổi — *"đẻ một thai bằng mổ lấy thai"* | mã ICD bốc theo khoa, không lọc giới/tuổi |
+| Kíp mổ khai 7 vai trò nhưng chỉ 4 người | mỗi vai trò `rng.choice` độc lập |
+| Hai ca mổ chồng giờ trong cùng phòng OR_02 · một điều dưỡng ở hai phòng cùng lúc | giờ mổ và phòng bốc độc lập, không có sổ lịch |
+| 320/387 lượt khám do bác sĩ **khoa khác** khám | bác sĩ bốc trong cả 20 người |
+
+Khoá ngoại đều hợp lệ nên không bất biến nào bắt được — nhưng mở màn hình ra là
+thấy sai ngay, và một con số sai kiểu đó làm người dùng nghi ngờ luôn những con số
+đúng nằm cạnh nó. **Nhóm E của `seed_check.py`** ra đời để chặn đúng loại này (15
+bất biến mới; bộ seed cũ vỡ cả 15).
+
+Ba luật, khai **một chỗ** trong `seed_build.py` — `seed_check.py`, `simulator.py`
+và `sim_check.py` đều đọc từ đó, nên không có đường nào để một bên nới luật mà bên
+kia vẫn báo xanh:
+
+1. **`khoa_kham_hop_le(p)` / `khoa_noi_tru_hop_le(p)`** — dưới 16 tuổi ⇒ khoa Nhi;
+   khoa Sản chỉ nhận nữ 15–50 tuổi; ca cấp cứu vào khoa Cấp cứu (mọi lứa tuổi).
+   Bác sĩ khám / bác sĩ điều trị lấy **trong khoa đó**.
+2. **`PT_THEO_KHOA`** — dịch vụ mổ suy từ khoa (Sản chỉ mổ lấy thai, Tim mạch mới
+   thay van tim…), và `PP_THEO_DICH_VU` / `VO_CAM_THEO_DICH_VU` suy tiếp từ dịch
+   vụ. Vì khoa đã hợp với người bệnh nên "mổ lấy thai cho bệnh nhân nam" hết đường
+   dựng được.
+3. **`LichMo`** — sổ lịch giữ khoảng bận của **từng phòng mổ và từng người**; mọi
+   ca mổ đều xin qua nó, nên kíp 7 người luôn là 7 người khác nhau và không ai có
+   mặt ở hai ca chồng giờ.
+
+Cơ cấu tuổi của dân số đặt theo khối (`ke_hoach_tuoi` trong `gen_dims`): 4 bệnh
+nhi trong 24 người khối ngoại trú và 4 trong 26 người khối nội trú — dưới trần **8
+giường** của khoa Nhi. Sửa `KICH_BAN` mà làm khối nội trú đông bệnh nhi hơn thì bộ
+sinh **dừng và báo lỗi**, không lặng lẽ xếp trẻ sang khoa người lớn.
+
 ## Số liệu mong đợi trên giao diện
 
 Lệch so với bảng dưới thì **lỗi ở truy vấn, không phải ở dữ liệu**.
 
 | Màn hình | Số liệu |
 |---|---|
-| **M01** | 50 lượt · cấp cứu **13** · chờ khám TB ~36′ · chờ tối đa ~70′ |
+| **M01** | 50 lượt · cấp cứu **13** · chờ khám TB ~38′ · chờ tối đa ~50′ |
 | **M02** | BOR **42%** (21/50 giường) · 26 đợt điều trị (21 đang nằm, 5 đã ra) |
-| **M03** | 70 XN · mẫu đang xử lý **6** · TAT HH ~43′ / SH ~43′ / VS ~423′ · 8 CĐHA · hàng chờ CT **1** |
-| **M04** | 8 phòng mổ · ca mổ hôm nay **5/7** · **tai biến 5** · **tử vong 2** |
-| **M07** | 50 mã · hết kho A-V **2** · sắp hết **6** · cận date **5 lô** · chip **50/4/6/40** |
+| **M03** | 70 XN · mẫu đang xử lý **9** · TAT HH ~48′ / SH ~44′ / VS ~1046′ · 8 CĐHA · hàng chờ CT **1** |
+| **M04** | 8 phòng mổ · ca mổ hôm nay **6/8** · **tai biến 5** · **tử vong 2** |
+| **M07** | 50 mã · hết kho A-V **2** · sắp hết **6** · cận date **7 lô** · chip **50/4/6/40** |
 | **M10** | 83 tiêu chí **4.24/5** (▲0.18 so Quý 2/2026, **80/83** có số liệu) · sự cố tháng 7 **12** (NC0 5 · NC1 3 · NC2 3 · NC3 1) · HAI Rate **1,97**/1000 (11 ca / 5.593 ngày-nguy cơ) · KSNK kỳ 2026-M07 **2/6 chỉ tiêu vượt ngưỡng** (CLABSI 1,367 > 1,2 · VAP 4,348 > 4,0) |
 
 ## Ba cái bẫy đã vấp khi dựng — đừng lặp lại
@@ -125,7 +164,7 @@ mà nhận chuỗi rỗng thì silver ghi `''` chứ không phải `NULL`, và m
 ```bash
 python tools/seed_build.py            # ghi đè seed/*.csv
 python tools/seed_build.py --check    # đối chiếu header với silver.TABLE_SPECS
-python tools/seed_check.py            # 120 bất biến
+python tools/seed_check.py            # 217 bất biến
 ```
 
 `--check` cần pyarrow → chạy trong container:

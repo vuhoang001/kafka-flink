@@ -6,12 +6,11 @@ từ `tong_doanh_thu` của chính danh sách vừa lấy, KHÔNG lấy tổng t
 khác: hai lượt truy vấn ở hai thời điểm khác nhau thì các phần trăm không cộng đủ
 100% và biểu đồ tròn hở một góc.
 
-Rơi về mock: `data.REVENUE_BREAKDOWN` chỉ có `actual_pct` (không có số tiền tuyệt
-đối), nên khi rơi về mock thì `doanh_thu` = 0 và chỉ tỷ lệ có nghĩa. Cờ `nguon` là
-"mock" để front-end nói rõ điều đó thay vì để người xem tưởng viện thu 0 đồng.
+KHÔNG CÒN ĐƯỜNG RƠI VỀ MOCK (04/08/2026). Trước đây không có dòng nào thì trả
+`data.REVENUE_BREAKDOWN` với tiền = 0 nhưng giữ tỷ lệ mock, và biểu đồ tròn vẫn vẽ
+đủ lát — xem chú thích tại chỗ. Nay rỗng là rỗng.
 """
 
-from ... import data
 from .repository import RevenueBreakdownRepository
 
 
@@ -24,13 +23,17 @@ class RevenueBreakdownService:
         rows, nguon = ket_qua["items"], ket_qua["nguon"]
 
         if not rows:
-            return {
-                "items": [{"ten_doi_tuong": b["source"], "doanh_thu": 0,
-                           "ty_le_pct": b["actual_pct"]}
-                          for b in data.REVENUE_BREAKDOWN],
-                "tong_doanh_thu": 0,
-                "nguon": "mock",
-            }
+            # RỖNG THẬT, KHÔNG DỰNG TỶ LỆ MOCK (04/08/2026).
+            #
+            # Bản trước trả `data.REVENUE_BREAKDOWN` với `doanh_thu = 0` nhưng GIỮ
+            # `actual_pct` của mock, cậy vào cờ `nguon: "mock"` để front-end nói rõ.
+            # Cái giá thật: biểu đồ tròn vẫn vẽ đủ 4 lát 62/30/7/1% — mắt đọc hình
+            # trước khi đọc nhãn, nên màn hình trông y như đang có cơ cấu doanh thu
+            # trong khi kho rỗng. Đúng khiếu nại "xoá hết rồi mà vẫn còn doanh thu".
+            #
+            # Cùng lập luận với `GOLD_FALLBACK` ở `dashboard/common/repository.py`:
+            # không có dữ liệu thì phải TRỐNG, để phân biệt được với có dữ liệu.
+            return {"items": [], "tong_doanh_thu": 0, "nguon": nguon}
 
         tong = sum(float(r["doanh_thu"] or 0) for r in rows)
         items = [

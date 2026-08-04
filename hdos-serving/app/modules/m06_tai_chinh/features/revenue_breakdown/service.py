@@ -44,6 +44,7 @@ class RevenueBreakdownService:
             "doanh_thu": float(r["doanh_thu"] or 0),
             "ty_le_pct": self._pct(r["doanh_thu"], tong),
             "bhyt_tra": float(r["bhyt_tra"] or 0),
+            "bh_tu_tra": float(r.get("bh_tu_tra") or 0),
             "bncct": float(r["bncct"] or 0),
             "bntt": float(r["bntt"] or 0),
             "so_dong": r["so_dong"],

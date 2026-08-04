@@ -10,6 +10,9 @@ Cái làm được, và đúng nghĩa "kiểm kê tự động" của spec: mỗ
 nhiêu, trên bao nhiêu ca, trong khoảng ngày nào.
 """
 
+from functools import partial
+
+from app.shared.song_song import nap_truoc
 from app.shared.trino_client import dmy
 
 from .repository import OrSuppliesRepository
@@ -20,6 +23,9 @@ class OrSuppliesService:
         self.repo = repo
 
     def supplies(self, tu_ngay: str | None = None, den_ngay: str | None = None) -> dict:
+        # Hai truy vấn độc lập, cả hai đều chạy → nạp trước song song.
+        nap_truoc(partial(self.repo.kiem_ke, tu_ngay, den_ngay), self.repo.ngay_bao_cao)
+
         rows = self.repo.kiem_ke(tu_ngay, den_ngay)
         ngay = self.repo.ngay_bao_cao()
         items = [

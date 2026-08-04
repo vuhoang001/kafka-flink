@@ -15,6 +15,9 @@ class InpatientRow(ApiModel):
     ten_benh_nhan: str
     ten_phong_ban: str
     ma_bac_si_dt: str | None = None
+    # Tên bác sĩ điều trị (từ `dim_nhan_vien`). None khi mã không khớp dim — FE rơi
+    # về `ma_bac_si_dt` chứ không hiện trống, để vẫn còn định danh nào đó tra được.
+    ten_bac_si_dt: str | None = None
     ma_giuong_benh: str | None = None
     time_nhap_vien_dt: str | None = None   # ISO-8601
     so_ngay_dt: int = 0                    # số ngày nằm tới hiện tại

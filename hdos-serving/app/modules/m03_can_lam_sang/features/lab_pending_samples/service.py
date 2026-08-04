@@ -24,6 +24,10 @@ Lọc chạy trong Python chứ không nối vào SQL: input là chuỗi ngườ
 hàng chờ vốn nhỏ (mẫu trả kết quả rơi khỏi tập ngay) nên không đáng đánh đổi.
 """
 
+from functools import partial
+
+from app.shared.song_song import nap_truoc
+
 from .repository import PendingSamplesRepository
 
 PLACEHOLDER = "—"
@@ -44,6 +48,12 @@ class PendingSamplesService:
         page: int = 1,
         page_size: int = 20,
     ) -> dict:
+        # Hai truy vấn độc lập, cả hai đều chạy → nạp trước song song.
+        nap_truoc(
+            self.repo.dang_xu_ly_chi_tiet,
+            partial(self.repo.ngay_bao_cao, "fact_ket_qua_xn"),
+        )
+
         rows = self.repo.dang_xu_ly_chi_tiet()
         ngay_bao_cao = self.repo.ngay_bao_cao("fact_ket_qua_xn")
 

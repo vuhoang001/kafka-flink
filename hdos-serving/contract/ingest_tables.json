@@ -1274,6 +1274,7 @@
       "loai_phieu",
       "thanh_tien",
       "bhyt_tra",
+      "bh_tu_tra",
       "bn_tra",
       "bncct",
       "bntt",
@@ -1283,6 +1284,7 @@
     "key_parts": null,
     "types": {
       "bhyt_tra": "float",
+      "bh_tu_tra": "float",
       "bn_tra": "float",
       "bncct": "float",
       "bntt": "float",

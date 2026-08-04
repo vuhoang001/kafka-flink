@@ -10,6 +10,7 @@ gửi hiểu khác định nghĩa mẫu số, và thà thấy sớm.
 """
 
 from app.shared import gold
+from app.shared.song_song import nap_truoc
 
 from ...common.repository import DIEM_TOI_DA_KSNK, KY_THANG
 from .repository import HaiDetailRepository
@@ -31,6 +32,13 @@ class HaiDetailService:
         ct = gold.safe_str(ma_chi_tieu).upper() if ma_chi_tieu else None
         n = gold.safe_limit(limit, default=TRANG_MAC_DINH, maximum=TRANG_TRAN)
         off = max(0, int(offset or 0))
+
+        # 3 truy vấn độc lập, tham số đã chốt xong ở trên → nạp trước song song.
+        nap_truoc(
+            lambda: self.repo.danh_sach(ky, khoa, ct, n, off),
+            lambda: self.repo.dem(ky, khoa, ct),
+            lambda: self.repo.ky_hien_hanh("fact_giam_sat_nhiem_khuan", KY_THANG),
+        )
 
         rows = self.repo.danh_sach(ky, khoa, ct, n, off)
         dem = self.repo.dem(ky, khoa, ct)

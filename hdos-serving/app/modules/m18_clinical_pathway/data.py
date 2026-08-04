@@ -44,4 +44,4 @@ OUTCOMES = [
     "Hip fracture mổ ≤48h: 72% → 94%",
 ]
 
-OUTCOME_VALUE = "~34 tỷ VND tiết kiệm/năm + cứu thêm 42 sinh mạng/năm"
+OUTCOME_VALUE = "~34.000 triệu VND tiết kiệm/năm + cứu thêm 42 sinh mạng/năm"

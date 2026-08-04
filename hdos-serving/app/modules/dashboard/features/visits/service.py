@@ -11,6 +11,7 @@ có chuỗi thô nào của người dùng chạm vào SQL.
 """
 
 from app.shared import gold
+from app.shared.song_song import nap_truoc
 
 from ...common.pagination import envelope
 from .repository import SORTS, VisitsRepository
@@ -23,7 +24,9 @@ class VisitsService:
     def visits(self, page, page_size, sort, ngay, q, trang_thai_kham,
                trang_thai_xn, khoa, cap_cuu, thanh_toan) -> dict:
         ngay_ok = gold.safe_date(ngay, "ngay") if ngay else None
-        items, total = self.repo.visits(
+        # Gom tham số ra biến để lượt nạp trước và lượt gọi thật dùng CHUNG một bộ
+        # — lệch một tham số là lệch khoá cache, nạp trước thành vô ích trong im lặng.
+        loc = dict(
             offset=(page - 1) * page_size,
             limit=page_size,
             sort=sort if sort in SORTS else "moi_nhat",
@@ -35,6 +38,10 @@ class VisitsService:
             cap_cuu=cap_cuu,
             thanh_toan=thanh_toan,
         )
+        # Hai truy vấn độc lập (danh sách · card lượt khám hôm nay/hôm qua).
+        nap_truoc(lambda: self.repo.visits(**loc), self.repo.luot_kham)
+
+        items, total = self.repo.visits(**loc)
 
         # Nền so sánh của tile: hôm nay vs CÙNG GIỜ hôm qua. Chỉ có ý nghĩa cho
         # "hôm nay" — xem ngày khác thì không có mốc "cùng giờ" nào để so.

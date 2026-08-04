@@ -1,51 +1,51 @@
 ma_thuoc_vtyt,ten_thuoc_vtyt,ten_hoat_chat,ma_duong_dung,duong_dung,ham_luong,so_dang_ky,don_vi_tinh,ma_nhom_byt,phan_loai,co_dau_thau,so_qd_thau,so_luong_thau,don_gia_thau,sl_ton_min,ma_nhom_ABC,ma_nhom_VEN
-T0001,Paracetamol 500mg,Paracetamol,1.01,Uống,500mg,VN-29784-19,Viên,Nhóm 1,Thuốc nội trú,true,QĐ/SNQN/120,50000.0,300.0,2000.0,C,E
-T0002,Paracetamol 1g/100ml,Paracetamol,1.05,Truyền tĩnh mạch,1g/100ml,VN-26681-24,Chai,Nhóm 1,Thuốc nội trú,false,,,,100.0,,E
-T0003,Diclofenac 75mg/3ml,Diclofenac,1.03,Tiêm bắp,75mg/3ml,VN-21649-25,Ống,Nhóm 5,Thuốc nội trú,true,QĐ/SNQN/116,50000.0,7500.0,2000.0,A,E
-T0004,Morphin 10mg/ml,Morphin hydroclorid,1.02,Tiêm tĩnh mạch,10mg/ml,VN-15358-25,Ống,Nhóm 1,Thuốc nội trú,true,QĐ/SNQN/134,2000.0,24000.0,100.0,C,V
-T0005,"Fentanyl 0,1mg/2ml",Fentanyl,1.02,Tiêm tĩnh mạch,"0,1mg/2ml",VN-16316-21,Ống,Nhóm 1,Thuốc nội trú,true,QĐ/SNQN/161,4000.0,68000.0,200.0,A,V
-T0006,Amoxicillin 500mg,Amoxicillin,1.01,Uống,500mg,VN-21690-21,Viên,Nhóm 2,Thuốc nội trú,true,QĐ/SNQN/187,20000.0,800.0,1000.0,C,E
-T0007,Ceftriaxon 1g,Ceftriaxon,1.02,Tiêm tĩnh mạch,1g,VN-13957-18,Lọ,Nhóm 4,Thuốc nội trú,true,QĐ/SNQN/111,6000.0,15000.0,300.0,B,V
-T0008,Cefazolin 1g,Cefazolin,1.02,Tiêm tĩnh mạch,1g,VN-29632-20,Lọ,Nhóm 2,Thuốc nội trú,true,QĐ/SNQN/198,35000.0,800.0,2000.0,C,E
-T0009,Ceftazidim 1g,Ceftazidim,1.02,Tiêm tĩnh mạch,1g,VN-12247-21,Lọ,Nhóm 1,Thuốc nội trú,true,QĐ/SNQN/192,4000.0,24000.0,200.0,B,E
-T0010,Meropenem 1g,Meropenem,1.02,Tiêm tĩnh mạch,1g,VN-17380-24,Lọ,Nhóm 3,Thuốc nội trú,true,QĐ/SNQN/142,300.0,480000.0,20.0,B,V
-T0011,Vancomycin 500mg,Vancomycin,1.05,Truyền tĩnh mạch,500mg,VN-17749-25,Lọ,Nhóm 3,Thuốc nội trú,true,QĐ/SNQN/136,200.0,180000.0,10.0,C,V
-T0012,Levofloxacin 500mg/100ml,Levofloxacin,1.05,Truyền tĩnh mạch,500mg/100ml,VN-14787-20,Chai,Nhóm 1,Thuốc nội trú,true,QĐ/SNQN/191,4000.0,95000.0,200.0,A,E
-T0013,Metronidazol 500mg/100ml,Metronidazol,1.05,Truyền tĩnh mạch,500mg/100ml,VN-13736-19,Chai,Nhóm 1,Thuốc nội trú,true,QĐ/SNQN/124,10000.0,24000.0,500.0,A,E
-T0014,Colistin 1 triệu UI,Colistimethat natri,1.05,Truyền tĩnh mạch,1.000.000 UI,VN-20587-25,Lọ,Nhóm 5,Thuốc nội trú,true,QĐ/SNQN/104,500.0,180000.0,20.0,B,V
-T0015,"Natri clorid 0,9% 500ml",Natri clorid,1.05,Truyền tĩnh mạch,"0,9% 500ml",VN-12703-18,Chai,Nhóm 2,Thuốc nội trú,true,QĐ/SNQN/124,20000.0,3200.0,1000.0,B,V
-T0016,Glucose 5% 500ml,Glucose,1.05,Truyền tĩnh mạch,5% 500ml,VN-21456-19,Chai,Nhóm 5,Thuốc nội trú,true,QĐ/SNQN/107,20000.0,800.0,1000.0,C,V
-T0017,Ringer lactat 500ml,Ringer lactat,1.05,Truyền tĩnh mạch,500ml,VN-26323-20,Chai,Nhóm 4,Thuốc nội trú,false,,,,150.0,,V
-T0018,Kali clorid 10% 10ml,Kali clorid,1.02,Tiêm tĩnh mạch,10% 10ml,VN-12480-24,Ống,Nhóm 2,Thuốc nội trú,true,QĐ/SNQN/119,20000.0,3200.0,1000.0,C,V
-T0019,Albumin 20% 50ml,Albumin người,1.05,Truyền tĩnh mạch,20% 50ml,VN-19771-24,Lọ,Nhóm 4,Thuốc nội trú,true,QĐ/SNQN/129,300.0,2400000.0,20.0,A,V
-T0020,Adrenalin 1mg/ml,Adrenalin,1.02,Tiêm tĩnh mạch,1mg/ml,VN-15569-18,Ống,Nhóm 4,Thuốc nội trú,true,QĐ/SNQN/111,10000.0,24000.0,500.0,A,V
-T0021,Noradrenalin 4mg/4ml,Noradrenalin,1.05,Truyền tĩnh mạch,4mg/4ml,VN-10139-20,Ống,Nhóm 5,Thuốc nội trú,true,QĐ/SNQN/145,2000.0,68000.0,100.0,B,V
-T0022,"Atropin sulfat 0,25mg/ml",Atropin sulfat,1.02,Tiêm tĩnh mạch,"0,25mg/ml",VN-22837-19,Ống,Nhóm 3,Thuốc nội trú,true,QĐ/SNQN/184,20000.0,7500.0,1000.0,B,V
-T0023,Amiodaron 150mg/3ml,Amiodaron,1.02,Tiêm tĩnh mạch,150mg/3ml,VN-15065-23,Ống,Nhóm 1,Thuốc nội trú,true,QĐ/SNQN/176,10000.0,15000.0,500.0,B,V
-T0024,Furosemid 20mg/2ml,Furosemid,1.02,Tiêm tĩnh mạch,20mg/2ml,VN-15374-19,Ống,Nhóm 2,Thuốc nội trú,true,QĐ/SNQN/158,20000.0,1500.0,1000.0,C,V
-T0025,Amlodipin 5mg,Amlodipin,1.01,Uống,5mg,VN-27449-19,Viên,Nhóm 2,Thuốc nội trú,true,QĐ/SNQN/197,20000.0,1500.0,1000.0,C,E
-T0026,Atorvastatin 20mg,Atorvastatin,1.01,Uống,20mg,VN-22217-18,Viên,Nhóm 5,Thuốc nội trú,true,QĐ/SNQN/122,20000.0,1500.0,1000.0,C,E
-T0027,Heparin 25.000UI/5ml,Heparin natri,1.02,Tiêm tĩnh mạch,25.000 UI/5ml,VN-19566-21,Lọ,Nhóm 3,Thuốc nội trú,true,QĐ/SNQN/187,10000.0,95000.0,500.0,A,V
-T0028,"Enoxaparin 40mg/0,4ml",Enoxaparin natri,1.04,Tiêm dưới da,"40mg/0,4ml",VN-25886-20,Bơm tiêm,Nhóm 2,Thuốc nội trú,true,QĐ/SNQN/174,6000.0,42000.0,300.0,A,V
-T0029,Insulin glargin 100UI/ml,Insulin glargin,1.04,Tiêm dưới da,100 UI/ml,VN-22464-23,Bút tiêm,Nhóm 2,Thuốc nội trú,true,QĐ/SNQN/141,300.0,180000.0,20.0,C,V
-T0030,Omeprazol 20mg,Omeprazol,1.01,Uống,20mg,VN-29783-22,Viên,Nhóm 5,Thuốc nội trú,true,QĐ/SNQN/109,35000.0,3200.0,2000.0,B,E
-T0031,Ondansetron 8mg/4ml,Ondansetron,1.02,Tiêm tĩnh mạch,8mg/4ml,VN-29545-23,Ống,Nhóm 5,Thuốc nội trú,true,QĐ/SNQN/176,50000.0,800.0,2000.0,C,E
-T0032,Methylprednisolon 40mg,Methylprednisolon,1.02,Tiêm tĩnh mạch,40mg,VN-24845-21,Lọ,Nhóm 4,Thuốc nội trú,false,,,,100.0,,E
-T0033,"Salbutamol 5mg/2,5ml",Salbutamol,1.09,Khí dung,"5mg/2,5ml",VN-25271-23,Ống,Nhóm 2,Thuốc nội trú,true,QĐ/SNQN/192,2000.0,15000.0,100.0,C,V
-T0034,Propofol 200mg/20ml,Propofol,1.02,Tiêm tĩnh mạch,200mg/20ml,VN-12235-22,Ống,Nhóm 5,Thuốc nội trú,true,QĐ/SNQN/139,6000.0,15000.0,300.0,B,V
-T0035,Vitamin 3B,Vitamin B1 + B6 + B12,1.01,Uống,100mg/200mg/200mcg,VN-17902-20,Viên,Nhóm 2,Thuốc nội trú,false,,,,30.0,,N
-VT0401,Bơm tiêm 10ml,,,,,,Cái,,VTYT hao phí,true,QĐ/SNQN/174,20000.0,3200.0,1000.0,C,E
-VT0402,Kim luồn tĩnh mạch 20G,,,,,,Cái,,VTYT hao phí,true,QĐ/SNQN/183,2000.0,24000.0,100.0,C,V
-VT0403,Dây truyền dịch,,,,,,Bộ,,VTYT hao phí,true,QĐ/SNQN/118,4000.0,15000.0,200.0,C,V
-VT0404,Găng tay phẫu thuật vô khuẩn số 7,,,,,,Đôi,,VTYT hao phí,false,,,,100.0,,E
-VT0405,Gạc phẫu thuật vô khuẩn,,,,,,Gói,,VTYT hao phí,true,QĐ/SNQN/177,50000.0,1500.0,2000.0,B,E
-VT0406,Săng mổ vô khuẩn,,,,,,Bộ,,VTYT hao phí,true,QĐ/SNQN/186,80000.0,800.0,5000.0,C,E
-VT0407,Chỉ khâu Vicryl 3/0,,,,,,Sợi,,VTYT hao phí,true,QĐ/SNQN/159,35000.0,800.0,2000.0,C,E
+T0001,Paracetamol 500mg,Paracetamol,1.01,Uống,500mg,VN-13957-18,Viên,Nhóm 4,Thuốc nội trú,true,QĐ/SNQN/161,35000.0,7500.0,2000.0,A,E
+T0002,Paracetamol 1g/100ml,Paracetamol,1.05,Truyền tĩnh mạch,1g/100ml,VN-29632-20,Chai,Nhóm 2,Thuốc nội trú,false,,,,50.0,,E
+T0003,Diclofenac 75mg/3ml,Diclofenac,1.03,Tiêm bắp,75mg/3ml,VN-12247-21,Ống,Nhóm 4,Thuốc nội trú,true,QĐ/SNQN/111,50000.0,300.0,2000.0,C,E
+T0004,Morphin 10mg/ml,Morphin hydroclorid,1.02,Tiêm tĩnh mạch,10mg/ml,VN-17380-24,Ống,Nhóm 2,Thuốc nội trú,true,QĐ/SNQN/198,4000.0,24000.0,200.0,B,V
+T0005,"Fentanyl 0,1mg/2ml",Fentanyl,1.02,Tiêm tĩnh mạch,"0,1mg/2ml",VN-17749-25,Ống,Nhóm 1,Thuốc nội trú,true,QĐ/SNQN/192,4000.0,24000.0,200.0,B,V
+T0006,Amoxicillin 500mg,Amoxicillin,1.01,Uống,500mg,VN-14787-20,Viên,Nhóm 3,Thuốc nội trú,true,QĐ/SNQN/142,35000.0,1500.0,2000.0,C,E
+T0007,Ceftriaxon 1g,Ceftriaxon,1.02,Tiêm tĩnh mạch,1g,VN-13736-19,Lọ,Nhóm 3,Thuốc nội trú,false,,,,100.0,,V
+T0008,Cefazolin 1g,Cefazolin,1.02,Tiêm tĩnh mạch,1g,VN-20587-25,Lọ,Nhóm 1,Thuốc nội trú,true,QĐ/SNQN/136,20000.0,7500.0,1000.0,B,E
+T0009,Ceftazidim 1g,Ceftazidim,1.02,Tiêm tĩnh mạch,1g,VN-12703-18,Lọ,Nhóm 1,Thuốc nội trú,true,QĐ/SNQN/191,4000.0,95000.0,200.0,A,E
+T0010,Meropenem 1g,Meropenem,1.02,Tiêm tĩnh mạch,1g,VN-21456-19,Lọ,Nhóm 1,Thuốc nội trú,false,,,,100.0,,V
+T0011,Vancomycin 500mg,Vancomycin,1.05,Truyền tĩnh mạch,500mg,VN-26323-20,Lọ,Nhóm 5,Thuốc nội trú,true,QĐ/SNQN/170,300.0,850000.0,20.0,A,V
+T0012,Levofloxacin 500mg/100ml,Levofloxacin,1.05,Truyền tĩnh mạch,500mg/100ml,VN-12480-24,Chai,Nhóm 1,Thuốc nội trú,true,QĐ/SNQN/124,2000.0,42000.0,100.0,B,E
+T0013,Metronidazol 500mg/100ml,Metronidazol,1.05,Truyền tĩnh mạch,500mg/100ml,VN-19771-24,Chai,Nhóm 4,Thuốc nội trú,true,QĐ/SNQN/190,4000.0,15000.0,200.0,C,E
+T0014,Colistin 1 triệu UI,Colistimethat natri,1.05,Truyền tĩnh mạch,1.000.000 UI,VN-15569-18,Lọ,Nhóm 5,Thuốc nội trú,true,QĐ/SNQN/107,200.0,250000.0,10.0,C,V
+T0015,"Natri clorid 0,9% 500ml",Natri clorid,1.05,Truyền tĩnh mạch,"0,9% 500ml",VN-10139-20,Chai,Nhóm 4,Thuốc nội trú,true,QĐ/SNQN/181,35000.0,300.0,2000.0,C,V
+T0016,Glucose 5% 500ml,Glucose,1.05,Truyền tĩnh mạch,5% 500ml,VN-22837-19,Chai,Nhóm 4,Thuốc nội trú,true,QĐ/SNQN/162,35000.0,300.0,2000.0,C,V
+T0017,Ringer lactat 500ml,Ringer lactat,1.05,Truyền tĩnh mạch,500ml,VN-15065-23,Chai,Nhóm 5,Thuốc nội trú,true,QĐ/SNQN/159,35000.0,800.0,2000.0,C,V
+T0018,Kali clorid 10% 10ml,Kali clorid,1.02,Tiêm tĩnh mạch,10% 10ml,VN-15374-19,Ống,Nhóm 2,Thuốc nội trú,false,,,,100.0,,V
+T0019,Albumin 20% 50ml,Albumin người,1.05,Truyền tĩnh mạch,20% 50ml,VN-27449-19,Lọ,Nhóm 5,Thuốc nội trú,true,QĐ/SNQN/145,200.0,850000.0,10.0,A,V
+T0020,Adrenalin 1mg/ml,Adrenalin,1.02,Tiêm tĩnh mạch,1mg/ml,VN-22217-18,Ống,Nhóm 3,Thuốc nội trú,true,QĐ/SNQN/184,2000.0,95000.0,100.0,A,V
+T0021,Noradrenalin 4mg/4ml,Noradrenalin,1.05,Truyền tĩnh mạch,4mg/4ml,VN-19566-21,Ống,Nhóm 1,Thuốc nội trú,true,QĐ/SNQN/176,10000.0,15000.0,500.0,B,V
+T0022,"Atropin sulfat 0,25mg/ml",Atropin sulfat,1.02,Tiêm tĩnh mạch,"0,25mg/ml",VN-25886-20,Ống,Nhóm 2,Thuốc nội trú,true,QĐ/SNQN/158,20000.0,1500.0,1000.0,C,V
+T0023,Amiodaron 150mg/3ml,Amiodaron,1.02,Tiêm tĩnh mạch,150mg/3ml,VN-22464-23,Ống,Nhóm 2,Thuốc nội trú,true,QĐ/SNQN/197,2000.0,42000.0,100.0,B,V
+T0024,Furosemid 20mg/2ml,Furosemid,1.02,Tiêm tĩnh mạch,20mg/2ml,VN-29783-22,Ống,Nhóm 5,Thuốc nội trú,true,QĐ/SNQN/122,20000.0,1500.0,1000.0,C,V
+T0025,Amlodipin 5mg,Amlodipin,1.01,Uống,5mg,VN-29545-23,Viên,Nhóm 3,Thuốc nội trú,true,QĐ/SNQN/187,80000.0,7500.0,5000.0,A,E
+T0026,Atorvastatin 20mg,Atorvastatin,1.01,Uống,20mg,VN-24845-21,Viên,Nhóm 2,Thuốc nội trú,true,QĐ/SNQN/174,50000.0,1500.0,2000.0,C,E
+T0027,Heparin 25.000UI/5ml,Heparin natri,1.02,Tiêm tĩnh mạch,25.000 UI/5ml,VN-25271-23,Lọ,Nhóm 2,Thuốc nội trú,true,QĐ/SNQN/141,4000.0,15000.0,200.0,C,V
+T0028,"Enoxaparin 40mg/0,4ml",Enoxaparin natri,1.04,Tiêm dưới da,"40mg/0,4ml",VN-12235-22,Bơm tiêm,Nhóm 5,Thuốc nội trú,true,QĐ/SNQN/109,4000.0,68000.0,200.0,A,V
+T0029,Insulin glargin 100UI/ml,Insulin glargin,1.04,Tiêm dưới da,100 UI/ml,VN-17902-20,Bút tiêm,Nhóm 5,Thuốc nội trú,true,QĐ/SNQN/176,500.0,250000.0,20.0,B,V
+T0030,Omeprazol 20mg,Omeprazol,1.01,Uống,20mg,VN-10597-22,Viên,Nhóm 4,Thuốc nội trú,true,QĐ/SNQN/105,35000.0,7500.0,2000.0,A,E
+T0031,Ondansetron 8mg/4ml,Ondansetron,1.02,Tiêm tĩnh mạch,8mg/4ml,VN-26266-19,Ống,Nhóm 1,Thuốc nội trú,true,QĐ/SNQN/132,20000.0,7500.0,1000.0,B,E
+T0032,Methylprednisolon 40mg,Methylprednisolon,1.02,Tiêm tĩnh mạch,40mg,VN-12704-22,Lọ,Nhóm 3,Thuốc nội trú,true,QĐ/SNQN/147,4000.0,24000.0,200.0,B,E
+T0033,"Salbutamol 5mg/2,5ml",Salbutamol,1.09,Khí dung,"5mg/2,5ml",VN-15250-18,Ống,Nhóm 4,Thuốc nội trú,true,QĐ/SNQN/174,2000.0,95000.0,100.0,A,V
+T0034,Propofol 200mg/20ml,Propofol,1.02,Tiêm tĩnh mạch,200mg/20ml,VN-17090-22,Ống,Nhóm 2,Thuốc nội trú,true,QĐ/SNQN/127,2000.0,15000.0,100.0,C,V
+T0035,Vitamin 3B,Vitamin B1 + B6 + B12,1.01,Uống,100mg/200mg/200mcg,VN-14306-19,Viên,Nhóm 2,Thuốc nội trú,true,QĐ/SNQN/177,50000.0,1500.0,2000.0,C,N
+VT0401,Bơm tiêm 10ml,,,,,,Cái,,VTYT hao phí,true,QĐ/SNQN/186,80000.0,800.0,5000.0,C,E
+VT0402,Kim luồn tĩnh mạch 20G,,,,,,Cái,,VTYT hao phí,true,QĐ/SNQN/159,4000.0,24000.0,200.0,B,V
+VT0403,Dây truyền dịch,,,,,,Bộ,,VTYT hao phí,true,QĐ/SNQN/127,6000.0,24000.0,300.0,B,V
+VT0404,Găng tay phẫu thuật vô khuẩn số 7,,,,,,Đôi,,VTYT hao phí,true,QĐ/SNQN/187,50000.0,7500.0,2000.0,A,E
+VT0405,Gạc phẫu thuật vô khuẩn,,,,,,Gói,,VTYT hao phí,true,QĐ/SNQN/164,80000.0,7500.0,5000.0,A,E
+VT0406,Săng mổ vô khuẩn,,,,,,Bộ,,VTYT hao phí,true,QĐ/SNQN/174,20000.0,3200.0,1000.0,C,E
+VT0407,Chỉ khâu Vicryl 3/0,,,,,,Sợi,,VTYT hao phí,true,QĐ/SNQN/126,20000.0,3200.0,1000.0,C,E
 VT0408,Dao mổ số 11,,,,,,Cái,,VTYT hao phí,false,,,,100.0,,E
-VT0409,Ống nội khí quản số 7.5,,,,,,Cái,,VTYT hao phí,true,QĐ/SNQN/192,4000.0,42000.0,200.0,A,V
-VT0410,Bộ dụng cụ nội soi ổ bụng,,,,,,Bộ,,VTYT hao phí,true,QĐ/SNQN/187,6000.0,95000.0,300.0,A,E
-VT0411,Trocar nội soi,,,,,,Cái,,VTYT hao phí,true,QĐ/SNQN/164,10000.0,95000.0,500.0,A,E
-VT0412,Lưới nhân tạo thoát vị,,,,,,Cái,,VTYT hao phí,true,QĐ/SNQN/174,2000.0,68000.0,100.0,B,E
-HC0001,Cồn 70 độ 500ml,,,,,,Chai,,Hoá chất,true,QĐ/SNQN/126,20000.0,3200.0,1000.0,C,E
-HC0002,Povidon iod 10% 500ml,,,,,,Chai,,Hoá chất,true,QĐ/SNQN/134,50000.0,1500.0,2000.0,B,E
-HC0003,Formalin 10% 1000ml,,,,,,Chai,,Hoá chất,true,QĐ/SNQN/182,35000.0,3200.0,2000.0,B,N
+VT0409,Ống nội khí quản số 7.5,,,,,,Cái,,VTYT hao phí,true,QĐ/SNQN/197,6000.0,42000.0,300.0,A,V
+VT0410,Bộ dụng cụ nội soi ổ bụng,,,,,,Bộ,,VTYT hao phí,true,QĐ/SNQN/182,4000.0,68000.0,200.0,A,E
+VT0411,Trocar nội soi,,,,,,Cái,,VTYT hao phí,true,QĐ/SNQN/196,6000.0,95000.0,300.0,A,E
+VT0412,Lưới nhân tạo thoát vị,,,,,,Cái,,VTYT hao phí,false,,,,100.0,,E
+HC0001,Cồn 70 độ 500ml,,,,,,Chai,,Hoá chất,true,QĐ/SNQN/185,35000.0,300.0,2000.0,C,E
+HC0002,Povidon iod 10% 500ml,,,,,,Chai,,Hoá chất,true,QĐ/SNQN/136,80000.0,300.0,5000.0,C,E
+HC0003,Formalin 10% 1000ml,,,,,,Chai,,Hoá chất,true,QĐ/SNQN/184,80000.0,1500.0,5000.0,B,N

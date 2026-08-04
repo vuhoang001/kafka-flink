@@ -23,6 +23,7 @@ không phải thiếu dữ liệu.
 """
 
 from app.shared import gold
+from app.shared.song_song import nap_truoc
 from app.shared.tien import nhan_tien
 from .repository import InsuranceClaimsRepository
 
@@ -52,6 +53,15 @@ class InsuranceClaimsService:
 
         neo = self.repo.thang_neo()
         dang_xem = th or neo
+        # 3 truy vấn còn lại độc lập nhau (đều chỉ cần `dang_xem` đã có ở trên) →
+        # nạp trước song song. `thang_neo` PHẢI chạy trước vì ba câu này lấy tháng
+        # từ nó, nên nó không vào được lượt song song này.
+        nap_truoc(
+            lambda: self.repo.danh_sach(dang_xem, tt, khoa, n, off),
+            lambda: self.repo.tong_hop(dang_xem, tt, khoa),
+            lambda: self.repo.theo_trang_thai(dang_xem),
+        )
+
         rows = self.repo.danh_sach(dang_xem, tt, khoa, n, off)
         tong = self.repo.tong_hop(dang_xem, tt, khoa)
         chip = self.repo.theo_trang_thai(dang_xem)

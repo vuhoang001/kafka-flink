@@ -14,6 +14,7 @@ mà mỗi dòng ở đây đã gộp nhiều khoa.
 """
 
 from app.shared import gold
+from app.shared.song_song import nap_truoc
 
 from ...common.repository import DIEM_TOI_DA_KSNK, KY_THANG
 from .repository import HaiChartRepository
@@ -27,6 +28,16 @@ class HaiChartService:
 
     def hai(self, ma_ky=None) -> dict:
         ky = self._ky(ma_ky)
+        # Hai truy vấn độc lập, cả hai đều chạy. `ten_ky(ky)` chỉ được gọi khi có
+        # `ky` nên chỉ nạp trước trong đúng trường hợp đó — nạp vô điều kiện là
+        # thêm một câu SQL cho lượt xem kỳ mặc định, tức là làm chậm ca phổ biến
+        # nhất để tiết kiệm cho ca hiếm.
+        truoc = [lambda: self.repo.theo_chi_tieu(ky),
+                 lambda: self.repo.ky_hien_hanh("fact_giam_sat_nhiem_khuan", KY_THANG)]
+        if ky:
+            truoc.append(lambda: self.repo.ten_ky(ky))
+        nap_truoc(*truoc)
+
         rows = self.repo.theo_chi_tieu(ky)
         hien = self.repo.ky_hien_hanh("fact_giam_sat_nhiem_khuan", KY_THANG)
         if rows is None:

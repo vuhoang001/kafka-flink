@@ -1,6 +1,9 @@
 fastapi>=0.110
 uvicorn[standard]>=0.29
 trino>=0.328
+# Cache L2 dùng chung giữa các uvicorn worker (app/shared/trino_client.py). Chỉ
+# được dùng khi có HDOS_REDIS_URL; không đặt biến đó thì lib này nằm im.
+redis>=5.0
 boto3>=1.34
 # Ingest → iceberg.hdos_silver (Parquet) ngay trong request. pyarrow đi kèm để
 # dựng/ghi Parquet lên MinIO qua S3FileIO của PyIceberg.

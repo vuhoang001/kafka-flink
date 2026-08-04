@@ -78,6 +78,36 @@ def safe_limit(v, default=30, maximum=500):
         return default
     return max(1, min(n, maximum))
 
+
+# ── Cột có thật hay không ────────────────────────────────────────────────────
+# Cache CHỈ KẾT QUẢ DƯƠNG, khác `_CO_BANG` của dashboard (cache cả âm lẫn dương).
+# Lý do: cột mới chỉ xuất hiện khi luồng ingest ghi lần đầu (`update_schema().
+# union_by_name()`), tức GIỮA VÒNG ĐỜI của tiến trình serving. Cache kết quả âm
+# vĩnh viễn thì cột đã có mà API vẫn trả '—' cho tới lần deploy sau. Câu hỏi
+# `information_schema` rẻ và chỉ chạy lại chừng nào cột còn thiếu.
+_CO_COT: dict[tuple[str, str, str], bool] = {}
+
+
+def co_cot(db, source, table: str, column: str) -> bool:
+    """Bảng `table` của `source` có cột `column` không.
+
+    DÙNG TRƯỚC KHI NHẮC TÊN MỘT CỘT KHÔNG CHẮC CHẮN CÓ. `coalesce(f.cot, 0)`
+    KHÔNG cứu được: Trino báo lỗi phân giải tên trước khi chạy hàm, cả câu hỏng,
+    `query_or` nuốt lỗi rồi endpoint lặng lẽ rơi về nguồn dự phòng. Đúng chuyện đã
+    xảy ra 03/08/2026 với `bh_tu_tra`: drawer doanh thu bỏ số thật của hôm nay để
+    hiện mart tháng 6, không có lỗi nào hiện ra.
+    """
+    key = (source.schema, table, column)
+    if _CO_COT.get(key):
+        return True
+    cat, _, sch = source.schema.partition(".")
+    rows = db.query_or(
+        f"SELECT 1 FROM {cat}.information_schema.columns "
+        f"WHERE table_schema = '{sch}' AND table_name = '{table}' "
+        f"  AND column_name = '{column}' LIMIT 1", None)
+    _CO_COT[key] = bool(rows)
+    return _CO_COT[key]
+
 # Khoa nội trú = có so_giuong > 0 (13/37 khoa). Khoa ngoại trú phải loại: riêng
 # "Khoa khám bệnh" có 40,459 đợt LOS 0 ngày, để lẫn vào là mọi trung bình toàn
 # viện thành vô nghĩa (LOS toàn viện tụt từ 3.6 xuống 1.0 ngày).

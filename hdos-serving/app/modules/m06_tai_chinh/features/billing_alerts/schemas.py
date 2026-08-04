@@ -16,11 +16,23 @@ class BillingAlertRow(HoSoBhytRow):
     ty_le_lech: float | None = None    # rủi ro / tổng chi của CHÍNH hồ sơ đó, %
 
 
+class KhoaCoCanhBao(ApiModel):
+    """Một mục trong dropdown lọc khoa của bảng cảnh báo."""
+
+    ma_phong_ban: str
+    ten_phong_ban: str | None = None
+    so_ho_so: int = 0
+
+
 class BillingAlertPage(ApiModel):
     """Một trang cảnh báo + ngữ cảnh ngày đối soát đang xem.
 
     `tong_rui_ro` cộng theo CÙNG bộ lọc với `items` — lọc một khoa mà tổng vẫn là
     của toàn viện thì người dùng đi tìm những dòng không có trong bảng.
+
+    `total` LÀ TỔNG SỐ HỒ SƠ KHỚP BỘ LỌC, không phải `len(items)`: bảng phân trang
+    ở DATABASE nên `items` chỉ có một trang, và front-end lấy `total` làm mẫu số
+    của thanh phân trang.
     """
 
     items: list[BillingAlertRow] = Field(default_factory=list)
@@ -30,6 +42,10 @@ class BillingAlertPage(ApiModel):
     ngay: str | None = None            # ngày đối soát đang xem, '2026-07-27'
     nhan: str | None = None            # 'đối soát 27/07'
     ma_phong_ban: str | None = None    # bộ lọc khoa đang bật
+    q: str | None = None               # từ khoá đang tìm (echo lại để FE đối chiếu)
+    # Options của ô lọc khoa, rút từ CHÍNH ngày đối soát đang xem. Đi kèm trang dữ
+    # liệu vì front-end không còn cầm cả bảng để tự rút ra danh sách khoa nữa.
+    khoa: list[KhoaCoCanhBao] = Field(default_factory=list)
     tong_rui_ro: float = 0
     tong_rui_ro_nhan: str | None = None
     so_khoa: int = 0

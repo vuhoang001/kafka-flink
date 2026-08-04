@@ -51,6 +51,7 @@ from typing import Any
 
 from app.core.database import Database
 from app.core.sources import TaiChinhSources
+from app.shared import gold
 
 # Bốn loại phiếu thu. Chỉ loại đầu ghi nhận doanh thu — ba loại còn lại là tiền
 # bệnh nhân đưa vào / lấy ra, không phải tiền dịch vụ.
@@ -112,6 +113,19 @@ class BaseTaiChinhRepository:
     def bay_gio(self) -> str:
         """Biểu thức "bây giờ" CÙNG KIỂU với cột thời gian của nguồn (xem m10)."""
         return "current_timestamp" if self.silver.time_is_varchar else "localtimestamp"
+
+    def cot_bh_tu(self, alias: str = "f") -> str:
+        """Biểu thức cột `bh_tu_tra`, hoặc NULL khi bảng chưa có cột đó.
+
+        ⚠️ PHẢI HỎI TRƯỚC KHI NHẮC TÊN CỘT NÀY. `bh_tu_tra` tách khỏi `bhyt_tra`
+        03/08/2026 (quỹ BHYT ≠ bảo hiểm tư nhân) nên nó CHỈ tồn tại sau khi luồng
+        ingest của ta ghi lần đầu, và KHÔNG BAO GIỜ có trong dữ liệu đối tác. Nhắc
+        tên cột chưa tồn tại là Trino hỏng cả câu ngay ở bước phân giải tên —
+        `coalesce` không cứu — rồi `query_or` nuốt lỗi và endpoint lặng lẽ trả rỗng.
+        """
+        if gold.co_cot(self.db, self.silver, "fact_thu_ngan", "bh_tu_tra"):
+            return f"coalesce({alias}.bh_tu_tra, 0)"
+        return "CAST(NULL AS double)"
 
     # ── Mốc neo của phần DOANH THU ───────────────────────────────────────────
     #

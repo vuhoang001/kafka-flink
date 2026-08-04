@@ -8,6 +8,7 @@ spec đánh dấu No vì HIS EHC không lưu các mốc đó. Endpoint /active-s
 mock đã BỎ HẲN chứ không trả timeline bịa — 6 bước với giờ giả trông y hệt thật.
 """
 
+from app.shared.song_song import nap_truoc
 from app.shared.trino_client import dmy
 
 from ...common.repository import TT_MAC_DINH
@@ -19,6 +20,9 @@ class OrRoomsService:
         self.repo = repo
 
     def rooms(self) -> dict:
+        # Hai truy vấn độc lập, cả hai đều chạy → nạp trước song song.
+        nap_truoc(self.repo.phong_mo, self.repo.ngay_bao_cao)
+
         rows = self.repo.phong_mo()
         ngay = self.repo.ngay_bao_cao()
         if rows is None:

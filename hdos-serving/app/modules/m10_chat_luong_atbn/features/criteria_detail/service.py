@@ -9,6 +9,7 @@ và chính khoảng lệch đó là thứ người mở drill-down muốn nhìn.
 """
 
 from app.shared import gold
+from app.shared.song_song import nap_truoc
 
 from ...common.repository import KY_QUY
 from .repository import CriteriaDetailRepository
@@ -29,6 +30,13 @@ class CriteriaDetailService:
         phan = self._phan(ma_phan)
         n = gold.safe_limit(limit, default=TRANG_MAC_DINH, maximum=TRANG_TRAN)
         off = max(0, int(offset or 0))
+
+        # 3 truy vấn độc lập, tham số đã chốt xong ở trên → nạp trước song song.
+        nap_truoc(
+            lambda: self.repo.danh_sach(ky, phan, n, off),
+            lambda: self.repo.dem(ky, phan),
+            lambda: self.repo.ky_hien_hanh("fact_danh_gia_tieu_chi_chat_luong", KY_QUY),
+        )
 
         rows = self.repo.danh_sach(ky, phan, n, off)
         dem = self.repo.dem(ky, phan)

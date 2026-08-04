@@ -17,6 +17,8 @@ CARD 1 KHÔNG TÔ MÀU trong mọi trường hợp — nó là quy mô danh mụ
 cảnh báo.
 """
 
+from app.shared.song_song import nap_truoc
+
 from .repository import StockKpisRepository
 
 CHUA_DOC_DUOC = "chưa đọc được kho dữ liệu"
@@ -35,6 +37,9 @@ class StockKpisService:
         self.repo = repo
 
     def kpis(self) -> list[dict]:
+        # 3 truy vấn độc lập, câu nào cũng chạy → nạp trước song song.
+        nap_truoc(self.repo.ngay_chot, self.repo.tong_hop_danh_muc, self.repo.lo_can_date)
+
         ngay = self.repo.ngay_chot()
         moc = f"chốt {_dmy(ngay)}" if ngay else None
         tong_hop = self.repo.tong_hop_danh_muc()

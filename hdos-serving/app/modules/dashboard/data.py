@@ -2,7 +2,7 @@
 
 KPIS = [
     {"label": "Lượt khám hôm nay", "value": 1247, "trend": "▲ 12% so hôm qua", "status": "info"},
-    {"label": "Doanh thu", "value": 2.84, "unit": "tỷ", "trend": "84% KH ngày", "status": "warning"},
+    {"label": "Doanh thu", "value": 2840, "unit": "triệu", "trend": "84% KH ngày", "status": "warning"},
     {"label": "BN nội trú", "value": 350, "trend": "▲ 8 từ sáng", "status": "info"},
     {"label": "BOR toàn viện", "value": 87, "unit": "%", "trend": "⚠ ICU 94%", "status": "warning"},
     {"label": "Cảnh báo active", "value": 7, "trend": "2 L3 cần xử lý", "status": "critical"},

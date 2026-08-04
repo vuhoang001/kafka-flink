@@ -15,6 +15,8 @@ bảng hồ sơ. Mười bước đó không có bảng nào đỡ: HIS không g
 eligibility / coding, nên mọi con số của chúng đều phải bịa.
 """
 
+from app.shared.song_song import nap_truoc
+
 from ...common.repository import (
     MUC_TIEU_CLEAN_CLAIM,
     MUC_TIEU_DAYS_AR,
@@ -31,6 +33,9 @@ class RcmKpisService:
         self.repo = repo
 
     def kpis(self) -> list[dict]:
+        # 3 truy vấn độc lập của 3 card → nạp trước song song.
+        nap_truoc(self.repo.ton_dong, self.repo.clean_claim, self.repo.denial_va_ar)
+
         ton = self.repo.ton_dong()
         return [self._card_clean(), *self._card_denial_ar(ton)]
 

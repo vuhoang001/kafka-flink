@@ -9,7 +9,10 @@ class RevenueDayRow(ApiModel):
     ngay: str                          # YYYY-MM-DD
     doanh_thu: float = 0
     # None (không phải 0) khi nguồn không có số này — xem `doanh_thu_theo_ngay`.
+    # `phan_bhyt` là QUỸ BHYT chi trả, KHÔNG gồm bảo hiểm tư nhân (tách 03/08/2026).
     phan_bhyt: float | None = None
+    # Bảo hiểm TƯ NHÂN chi trả. Chỉ đường silver có; rơi về mart partner thì None.
+    phan_bh_tu_nhan: float | None = None
     phan_benh_nhan: float | None = None
     so_chi_dinh: int | None = None
 

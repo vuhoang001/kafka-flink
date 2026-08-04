@@ -24,6 +24,8 @@ BA MỐC NEO TRÊN BỐN THẺ, và mỗi thẻ nói ra mốc của mình trong 
 Gộp thành một nhãn "hôm nay" ở đầu trang là hứa một điều không đúng.
 """
 
+from app.shared.song_song import nap_truoc
+
 from ...common.repository import NGUONG_CANH_BAO_NGAY, NHOM_BS, NHOM_DD, NHOM_KTV
 
 CHUA_DOC_DUOC = "chưa đọc được kho dữ liệu"
@@ -50,6 +52,15 @@ class KpisService:
         self.repo = repo
 
     def kpis(self) -> list[dict]:
+        # 4 truy vấn độc lập, câu nào cũng chạy. Nạp trước song song để 4 hàm dưới
+        # trúng cache. `tong_nhan_su` được hai card dùng chung — cache lo phần đó,
+        # ở đây không cần kể tên nó hai lần.
+        nap_truoc(
+            self.repo.tong_nhan_su,
+            self.repo.trang_thai_ky_moi,
+            self.repo.thieu_ca_truc,
+            self.repo.cchn_sap_het_han,
+        )
         return [
             self._tong_nhan_su(),
             self._dang_nghi(),

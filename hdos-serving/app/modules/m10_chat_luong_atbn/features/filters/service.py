@@ -9,6 +9,8 @@ nhau hôm nay, nhưng đổi thứ tự sắp một lần là chúng lệch, và
 ở một kỳ cũ mà không ai biết vì sao.
 """
 
+from app.shared.song_song import nap_truoc
+
 from ...common.repository import KY_QUY, KY_THANG
 from .repository import FiltersRepository
 
@@ -18,6 +20,19 @@ class FiltersService:
         self.repo = repo
 
     def filters(self) -> dict:
+        # 8 truy vấn KHÔNG phụ thuộc nhau và câu nào cũng chạy (không nhánh `if`
+        # nào bỏ qua được câu nào), nên nạp trước cả 8 một lượt song song rồi để
+        # dict phía dưới trúng cache. Xem `app/shared/song_song.py`.
+        nap_truoc(
+            lambda: self.repo.ky("fact_danh_gia_tieu_chi_chat_luong", KY_QUY),
+            lambda: self.repo.ky("fact_giam_sat_nhiem_khuan", KY_THANG),
+            self.repo.thang_co_su_co,
+            self.repo.phan_tieu_chi,
+            self.repo.phong_ban_ksnk,
+            self.repo.chi_tieu_ksnk,
+            self.repo.muc_su_co,
+            self.repo.trang_thai_rca,
+        )
         return {
             "ky_quy": self._ky("fact_danh_gia_tieu_chi_chat_luong", KY_QUY),
             "ky_thang": self._ky("fact_giam_sat_nhiem_khuan", KY_THANG),

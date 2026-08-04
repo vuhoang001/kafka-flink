@@ -21,6 +21,25 @@ các truy vấn độc lập một lượt song song để chúng nằm sẵn tr
 
 VÌ THẾ HÀM NÀY VÔ NGHĨA KHI CACHE TẮT — `HDOS_QUERY_CACHE_TTL=0` thì nạp trước chỉ
 làm CHẠY HAI LẦN mỗi câu. Nên nó tự bỏ qua khi cache tắt, xem `nap_truoc`.
+
+ĐÃ TRẢI RA 33 SERVICE (03/08/2026). Trước đó chỉ `dashboard/features/kpis` dùng, tức
+là 1 trong hơn 140 endpoint — phần còn lại vẫn cộng dồn độ trễ y như cũ.
+
+BA LUẬT khi thêm chỗ dùng mới, rút từ đợt trải này:
+
+1. CHỈ NẠP CÂU SẼ CHẠY. Nhánh `if/else` chọn bảng nào, phân trang nào — thì chỉ nạp
+   nhánh được chọn (xem `m07/kpi_detail`, `m03/radiology_orders_detail`). Nạp cả hai
+   nhánh là tự tay tăng gấp đôi tải để đổi lấy đúng 0 giây.
+2. NẠP ĐÚNG THAM SỐ. Khoá cache là NGUYÊN VĂN câu SQL, nên lệch một tham số là nạp
+   một câu khác hẳn: câu thật vẫn phải chạy, còn câu vừa nạp thì không ai dùng. Chỗ
+   nào bộ tham số dài thì gom ra một biến rồi dùng chung cho cả hai lượt — xem
+   `dashboard/features/visits`. Dùng `functools.partial` thay lambda khi chỉ là bó
+   sẵn tham số, đọc rõ hơn và không dính bẫy late-binding của lambda trong vòng lặp.
+3. CÓ PHỤ THUỘC THÌ CHIA ĐỢT, ĐỪNG BỎ CUỘC. `m06/revenue_kpis` phải biết ngày báo
+   cáo rồi mới hỏi được doanh thu của ngày đó: xếp thành 2 đợt song song (3 câu +
+   3 câu) vẫn hơn hẳn 6 câu nối đuôi. Còn nơi nào chỉ có đúng 2 câu mà câu sau cần
+   kết quả câu trước (`m06/revenue_hourly`, `m01/max_waiting_by_day`) thì KHÔNG dùng
+   hàm này — không có gì để song song, thêm vào chỉ tổ rối.
 """
 
 from concurrent.futures import ThreadPoolExecutor

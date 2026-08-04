@@ -30,8 +30,21 @@ EXPOSE 8000
 # chính 8 câu SQL đó gửi thẳng vào Trino vẫn giữ 0.22–0.32s. Nghẽn nằm ở tiến
 # trình serving, không ở Trino.
 #
-# Cache truy vấn là THEO TIẾN TRÌNH (`app/shared/trino_client.py`), nên mỗi worker
-# giữ bản riêng: một câu SQL bị chạy nhiều nhất 4 lần mỗi TTL thay vì 1. Đánh đổi
-# có chủ ý — vẫn ít hơn hai bậc so với trước, mà không phải kéo thêm Redis vào
-# compose. Muốn dùng chung một cache thì mới cần tới đó.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"]
+# Cache truy vấn có L2 DÙNG CHUNG trên Redis từ 03/08/2026 (`HDOS_REDIS_URL`), nên
+# thêm worker không còn nhân số câu SQL lên theo số worker như trước — worker nào
+# chạy trước thì các worker sau trúng L2. Xem `app/shared/trino_client.py`.
+#
+# SỐ WORKER — vì sao 8 (sửa 03/08/2026, trước là 4).
+# `.60` có 16 core (đọc từ `availableProcessors` ở http://192.168.100.60:8080/v1/status).
+# 4 worker nghĩa là serving chỉ với tới 4/16 core, trong khi ĐO được 24 request song
+# song mất 12–21s mỗi cái mà Trino xong toàn bộ 36 câu trong 3,4s — phần chờ nằm
+# trong tiến trình Python, đúng chỗ mà thêm worker gỡ được.
+#
+# 8 chứ không phải 16: .60 là máy DÙNG CHUNG nhiều dự án, và Trino cũng nằm trên
+# chính máy này (tuy đo ra nó chỉ ăn ~0,5 core lúc cao điểm). Lấy nửa máy là mức
+# gấp đôi được thông lượng mà vẫn còn chỗ cho hàng xóm.
+#
+# Đổi không cần build lại: đặt HDOS_WORKERS trong .env. Dạng shell (không phải
+# exec) là BẮT BUỘC để ${...} được nở ra; `exec` giữ uvicorn ở PID 1 nên
+# `docker stop` vẫn dừng gọn thay vì phải chờ hết timeout.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${HDOS_WORKERS:-8}"]

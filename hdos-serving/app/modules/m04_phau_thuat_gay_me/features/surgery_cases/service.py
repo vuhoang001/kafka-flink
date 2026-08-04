@@ -19,6 +19,9 @@ BỘ LỌC THỜI GIAN: mặc định là ngày báo cáo. Tai biến/tử vong 
 kèm khoảng ngày rộng hơn.
 """
 
+from functools import partial
+
+from app.shared.song_song import nap_truoc
 from app.shared.trino_client import dmy
 
 from .repository import LOC_TAI_BIEN, LOC_TAT_CA, LOC_TU_VONG, SurgeryCasesRepository
@@ -41,6 +44,9 @@ class SurgeryCasesService:
     def cases(self, loai: str, limit: int,
               tu_ngay: str | None = None, den_ngay: str | None = None,
               trang_thai: str | None = None) -> dict:
+        # Hai truy vấn độc lập, cả hai đều chạy → nạp trước song song.
+        nap_truoc(partial(self.repo.ca_mo, loai, limit, tu_ngay, den_ngay, trang_thai), self.repo.ngay_bao_cao)
+
         rows = self.repo.ca_mo(loai, limit, tu_ngay, den_ngay, trang_thai)
         ngay = self.repo.ngay_bao_cao()
         return {

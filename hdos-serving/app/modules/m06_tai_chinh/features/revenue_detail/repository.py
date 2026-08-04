@@ -55,7 +55,10 @@ class RevenueDetailRepository(BaseTaiChinhRepository):
             f"       f.ma_dich_vu, d.ten_dich_vu, d.loai_dich_vu, "
             f"       CAST(f.doi_tuong_key AS integer) AS doi_tuong_key, t.ten_doi_tuong, "
             f"       f.luot_dieu_tri_id, "
-            f"       f.thanh_tien, f.bhyt_tra, f.bn_tra, f.bncct, f.bntt "
+            # `bh_tu_tra` tách khỏi `bhyt_tra` 03/08/2026 (quỹ BHYT ≠ BH tư nhân).
+            # Đi qua `cot_bh_tu()` vì cột có thể CHƯA TỒN TẠI — xem docstring ở đó.
+            f"       f.thanh_tien, f.bhyt_tra, {self.cot_bh_tu()} AS bh_tu_tra, "
+            f"       f.bn_tra, f.bncct, f.bntt "
             f"{self._tu_dau(self._dieu_kien(tu, den, doi_tuong, khoa, loai_phieu, chi_doanh_thu))}"
             f"ORDER BY f.date_key DESC, f.time_key DESC, f.so_phieu, f.id_thu_ngan "
             f"OFFSET {offset} LIMIT {limit}", None)
@@ -73,6 +76,7 @@ class RevenueDetailRepository(BaseTaiChinhRepository):
             f"       CAST(count(DISTINCT f.ma_benh_nhan) AS integer) AS so_benh_nhan, "
             f"       coalesce(sum(f.thanh_tien), 0) AS tong_tien, "
             f"       coalesce(sum(f.bhyt_tra), 0) AS tong_bhyt, "
+            f"       coalesce(sum({self.cot_bh_tu()}), 0) AS tong_bh_tu, "
             f"       coalesce(sum(f.bn_tra), 0) AS tong_bn "
             f"{self._tu_dau(self._dieu_kien(tu, den, doi_tuong, khoa, loai_phieu, chi_doanh_thu))}",
             None)

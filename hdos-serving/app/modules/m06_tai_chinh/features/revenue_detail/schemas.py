@@ -30,7 +30,8 @@ class PhieuThuRow(ApiModel):
     ten_doi_tuong: str | None = None
     luot_dieu_tri_id: int | None = None   # NULL = ngoại trú
     thanh_tien: float = 0
-    bhyt_tra: float = 0
+    bhyt_tra: float = 0                # QUỸ BHYT chi trả
+    bh_tu_tra: float = 0               # BẢO HIỂM TƯ NHÂN chi trả (tách 03/08/2026)
     bn_tra: float = 0
     bncct: float = 0
     bntt: float = 0
@@ -41,7 +42,8 @@ class TongHop(ApiModel):
     so_benh_nhan: int = 0
     tong_tien: float = 0
     tong_tien_nhan: str | None = None
-    tong_bhyt: float = 0
+    tong_bhyt: float = 0               # quỹ BHYT
+    tong_bh_tu: float = 0              # bảo hiểm tư nhân
     tong_bn: float = 0
 
 

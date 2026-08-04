@@ -61,6 +61,57 @@ DEPT_NAME = {ma: ten for ma, ten, _ in DEPTS}
 EMERGENCY_DEPT = "PB001"
 NON_EMERGENCY = [d for d, _, _ in DEPTS if d != EMERGENCY_DEPT]
 
+# ── KHOA SUY TỪ HỒ SƠ BỆNH NHÂN, không bốc ngẫu nhiên ────────────────────────
+# Bản trước bốc khoa bằng `rng.choice`, nên bộ seed có bé 4 tuổi nằm Nội tổng hợp,
+# cụ ông 72 tuổi khám ở Nhi khoa, bệnh nhân NAM nằm khoa Sản và một ca "mổ lấy
+# thai" cho bé trai 9 tuổi. Mọi khoá ngoại vẫn hợp lệ nên bộ kiểm cũ không bắt
+# được — nhưng mở màn hình ra là thấy sai ngay, và đó chính là loại lỗi làm người
+# dùng mất niềm tin vào cả con số đúng nằm bên cạnh.
+#
+# Từ đây khoa là HỆ QUẢ của tuổi + giới, và ba luật dưới là luật DUY NHẤT quyết
+# định chuyện đó — sửa kịch bản hay sửa dân số thì vẫn phải đi qua chúng.
+TUOI_NHI = 16                    # dưới 16 tuổi ⇒ khoa Nhi
+TUOI_SINH_DE = (15, 50)          # khoảng tuổi được vào khoa Sản
+KHOA_NHI, KHOA_SAN, KHOA_KHAM, KHOA_TIM_MACH = "PB003", "PB002", "PB006", "PB005"
+KHOA_NOI_TRU_NGUOI_LON = ["PB004", "PB005", "PB007"]
+
+
+def tuoi_bn(p: dict, moc: date | None = None) -> int:
+    moc = moc or ANCHOR
+    s = date.fromisoformat(p["ngay_sinh"])
+    return moc.year - s.year - ((moc.month, moc.day) < (s.month, s.day))
+
+
+def la_tre_em(p: dict) -> bool:
+    return tuoi_bn(p) < TUOI_NHI
+
+
+def la_san_phu(p: dict) -> bool:
+    """Có thể nằm khoa Sản / mang chẩn đoán sản khoa / mổ lấy thai."""
+    return p["gioi_tinh"] == "Nữ" and TUOI_SINH_DE[0] <= tuoi_bn(p) <= TUOI_SINH_DE[1]
+
+
+def khoa_noi_tru_hop_le(p: dict, cap_cuu: bool = False) -> list[str]:
+    """Các khoa NỘI TRÚ nhận được bệnh nhân này."""
+    if la_tre_em(p):
+        return [KHOA_NHI]
+    ds = list(KHOA_NOI_TRU_NGUOI_LON)
+    if la_san_phu(p):
+        ds.append(KHOA_SAN)
+    if cap_cuu:
+        ds.append(EMERGENCY_DEPT)
+    return ds
+
+
+def khoa_kham_hop_le(p: dict) -> list[str]:
+    """Các khoa khám được cho bệnh nhân này (ngoại trú, không phải ca cấp cứu)."""
+    if la_tre_em(p):
+        return [KHOA_NHI]
+    ds = [KHOA_KHAM, KHOA_TIM_MACH]
+    if la_san_phu(p):
+        ds.append(KHOA_SAN)
+    return ds
+
 TRANG_THAI_KHAM = [(1, "Đang chờ"), (2, "Đang khám"), (3, "Đã khám xong")]
 KT_CHO, KT_DANG_KHAM, KT_XONG = 1, 2, 3
 
@@ -170,6 +221,18 @@ DICH_VU_PT = [
     ("DV_PT07", "Cắt u tuyến giáp", 75),
     ("DV_PT08", "Phẫu thuật thoát vị bẹn", 50),
 ]
+DICH_VU_PT_MAP = {ma: (ten, chuan) for ma, ten, chuan in DICH_VU_PT}
+# Ca mổ nào thuộc khoa nào — bốc ngẫu nhiên trong 8 dịch vụ thì ra "thay van tim ở
+# khoa Nhi" và "khoa Sản mổ thoát vị bẹn". Mổ lấy thai CHỈ có ở khoa Sản, mà khoa
+# Sản chỉ nhận sản phụ, nên chuyện "mổ lấy thai cho bệnh nhân nam" hết đường xảy ra.
+PT_THEO_KHOA = {
+    "PB001": ["DV_PT05", "DV_PT06", "DV_PT08"],            # Cấp cứu: mổ cấp cứu
+    "PB002": ["DV_PT03"],                                  # Sản: mổ lấy thai
+    "PB003": ["DV_PT05", "DV_PT06"],                       # Nhi: ruột thừa, kết hợp xương
+    "PB004": ["DV_PT07", "DV_PT01"],                       # Ung bướu: u giáp, nội soi tiêu hoá
+    "PB005": ["DV_PT04", "DV_PT02"],                       # Tim mạch: van tim, nội soi lồng ngực
+    "PB007": ["DV_PT01", "DV_PT05", "DV_PT08"],            # Nội tổng hợp: ngoại chung
+}
 TRANG_THAI_PHONG_MO = [(1, "Vệ sinh"), (2, "Sẵn sàng"), (3, "Đang mổ")]
 TT_VE_SINH, TT_SAN_SANG, TT_DANG_MO = 1, 2, 3
 DVT = [("DVT01", "Cái"), ("DVT02", "Bộ"), ("DVT03", "Chiếc")]
@@ -179,6 +242,31 @@ TAI_BIEN = [(0, "Không"), (1, "Tai biến do phẫu thuật"),
 TU_VONG = [(0, "Không"), (1, "Tử vong trên bàn mổ"), (2, "Tử vong sau 24 giờ")]
 PP_PTTT = ["Nội soi", "Mổ mở", "Nội soi hỗ trợ", "Vi phẫu"]
 PP_VO_CAM = ["Gây mê nội khí quản", "Gây tê tủy sống", "Gây tê tại chỗ", "Gây mê tĩnh mạch"]
+# Phương pháp mổ và vô cảm ĐI THEO DỊCH VỤ. Bốc ngẫu nhiên thì ra "mổ lấy thai
+# bằng vi phẫu" và "thay van tim gây tê tại chỗ" — và tệ hơn: `gen_vat_tu` đọc
+# `phuong_phap_pttt` để cấp vật tư, nên một ca mổ mở bốc trúng "Nội soi" sẽ tiêu
+# hao trocar mà không có dao mổ. Liệt kê nhiều lựa chọn cho mỗi dịch vụ để cả 4
+# giá trị của PP_PTTT vẫn còn mặt trong bộ seed.
+PP_THEO_DICH_VU = {
+    "DV_PT01": ["Nội soi", "Nội soi hỗ trợ"],
+    "DV_PT02": ["Nội soi"],
+    "DV_PT03": ["Mổ mở"],
+    "DV_PT04": ["Mổ mở"],
+    "DV_PT05": ["Nội soi"],
+    "DV_PT06": ["Mổ mở"],
+    "DV_PT07": ["Mổ mở", "Vi phẫu"],
+    "DV_PT08": ["Mổ mở", "Nội soi hỗ trợ"],
+}
+VO_CAM_THEO_DICH_VU = {
+    "DV_PT01": ["Gây mê nội khí quản", "Gây mê tĩnh mạch"],
+    "DV_PT02": ["Gây mê nội khí quản"],
+    "DV_PT03": ["Gây tê tủy sống"],
+    "DV_PT04": ["Gây mê nội khí quản"],
+    "DV_PT05": ["Gây mê nội khí quản", "Gây mê tĩnh mạch"],
+    "DV_PT06": ["Gây tê tủy sống", "Gây mê nội khí quản"],
+    "DV_PT07": ["Gây mê nội khí quản"],
+    "DV_PT08": ["Gây tê tủy sống", "Gây tê tại chỗ"],
+}
 
 # ── Vật tư phòng mổ ───────────────────────────────────────────────────────────
 # (mã, tên, nhóm, đơn vị). Đơn vị CHỈ dùng 3 mã của DVT ở trên — thêm "Đôi",
@@ -335,11 +423,29 @@ def gen_dims(rng) -> dict[str, list[dict]]:
     ]
 
     # 50 bệnh nhân BN001..BN050
+    #
+    # CƠ CẤU TUỔI ĐẶT THEO KHỐI, không bốc đều 1–88. `gen_population` gán kịch bản
+    # theo THỨ TỰ: 24 người đầu là khối NGOẠI TRÚ, 26 người sau là khối NỘI TRÚ.
+    # Mà bệnh nhi nội trú chỉ nằm được ở khoa Nhi — 8 giường. Bốc tuổi đều thì có
+    # lần ra 9–10 bệnh nhi nội trú và không còn giường đúng chuyên khoa để xếp;
+    # cố định 4 bệnh nhi mỗi khối vừa dưới trần đó, vừa đủ để khoa Nhi luôn có ca
+    # ngoại trú lẫn nội trú thay vì trống trơn.
+    tre_em, nguoi_lon, cao_tuoi = (2, TUOI_NHI - 1), (TUOI_NHI, 64), (65, 88)
+    khoi_tuoi = [[tre_em] * 4 + [nguoi_lon] * 14 + [cao_tuoi] * 6,    # 24 ngoại trú
+                 [tre_em] * 4 + [nguoi_lon] * 16 + [cao_tuoi] * 6]    # 26 nội trú
+    for k in khoi_tuoi:
+        rng.shuffle(k)
+    ke_hoach_tuoi = khoi_tuoi[0] + khoi_tuoi[1]
     benh_nhan = []
     for i in range(1, 51):
         nam = rng.random() < 0.48
-        tuoi = rng.randint(1, 88)
-        sinh = date(ANCHOR.year - tuoi, rng.randint(1, 12), rng.randint(1, 28))
+        tuoi = rng.randint(*ke_hoach_tuoi[i - 1])
+        # Lùi thêm một năm nếu sinh nhật CHƯA tới trong năm neo, để tuổi tính ở
+        # ngày neo đúng bằng `tuoi`. Không lùi thì người "16 tuổi" hoá 15 và bị
+        # xếp thành bệnh nhi — đúng thứ làm vỡ trần 8 giường của khoa Nhi.
+        thang, ngay_sinh = rng.randint(1, 12), rng.randint(1, 28)
+        sinh = date(ANCHOR.year - tuoi - ((thang, ngay_sinh) > (ANCHOR.month, ANCHOR.day)),
+                    thang, ngay_sinh)
         benh_nhan.append({
             "ma_benh_nhan": f"BN{i:03d}",
             "ten_benh_nhan": ten_nguoi(rng, nam),
@@ -353,8 +459,13 @@ def gen_dims(rng) -> dict[str, list[dict]]:
 
     # 50 nhân viên NV001..NV050, chia vai trò đủ cho M01 (khám), M03 (XN/CĐHA),
     # M04 (kíp mổ + kíp mê). Vai trò viết theo chú thích trong silver.TABLE_SPECS.
-    vai_tro_plan = (["BS điều trị"] * 20 + ["BS phẫu thuật"] * 8 + ["BS gây mê"] * 5
-                    + ["BS đọc"] * 4 + ["KTV"] * 5 + ["Điều dưỡng"] * 8)
+    # 11 điều dưỡng (trước là 8): mỗi kíp mổ cần 3 người RỜI NHAU (phụ mê 1 · 2 +
+    # điều dưỡng dụng cụ), nên 8 người chỉ đủ 2 kíp chạy song song — không đủ để
+    # xếp hết số ca mổ của ngày neo và ca tử vong bị đẩy sang hôm trước, làm card
+    # "Tử vong" của M04 rỗng. Bù lại từ nhóm BS điều trị (20 → 17, mỗi khoa vẫn
+    # còn ít nhất 2 người) để giữ nguyên 50 nhân sự lâm sàng.
+    vai_tro_plan = (["BS điều trị"] * 17 + ["BS phẫu thuật"] * 8 + ["BS gây mê"] * 5
+                    + ["BS đọc"] * 4 + ["KTV"] * 5 + ["Điều dưỡng"] * 11)
     # Khoa chia VÒNG TRÒN theo từng vai trò, không bốc ngẫu nhiên: bốc ngẫu nhiên
     # thì có khoa không còn bác sĩ điều trị nào, và lượt khám của khoa đó buộc phải
     # mượn bác sĩ khoa khác — soi ra ngay là dữ liệu bịa.
@@ -929,17 +1040,28 @@ DOI_TUONG_TT = [
 ]
 DT_BHYT, DT_VIEN_PHI, DT_DICH_VU, DT_BH_TU = 1, 2, 3, 4
 
-# Cơ cấu chi trả theo đối tượng: (phần bảo hiểm trả, phần bệnh nhân CÙNG CHI TRẢ).
-# Phần còn lại là bệnh nhân TỰ TRẢ (dịch vụ ngoài phạm vi chi trả).
+# Cơ cấu chi trả theo đối tượng: (quỹ BHYT trả, BẢO HIỂM TƯ NHÂN trả, bệnh nhân
+# CÙNG CHI TRẢ). Phần còn lại là bệnh nhân TỰ TRẢ (`bntt`).
 #
-# BA CỘT PHẢI CÙNG KHÁC 0 VỚI ÍT NHẤT MỘT ĐỐI TƯỢNG: `bhyt_tra`, `bncct`, `bntt`
-# là ba cột riêng trên fact, và bộ dữ liệu mà `bntt` luôn bằng 0 thì không phân
-# biệt được "bệnh nhân không tự trả đồng nào" với "cột chưa bao giờ được nạp".
+# ⚠️ QUỸ BHYT VÀ BẢO HIỂM TƯ NHÂN LÀ HAI KHÁI NIỆM KHÁC HẲN NHAU — tách 03/08/2026.
+# Bản cũ khai `DT_BH_TU: (0.70, 0.20)`, tức đổ 70% doanh thu bảo hiểm tư nhân vào
+# chính cột `bhyt_tra`. Hậu quả đo trên .60 ngày 03/08/2026: bảng "Doanh thu theo
+# ngày" báo "Phần BHYT 167,06 triệu" trong khi biểu đồ "Phân loại doanh thu" báo
+# nhóm BHYT chỉ 107,91 triệu — chênh đúng 60,15 triệu là tiền BH tư nhân bị tính
+# thành tiền quỹ BHYT. Không có cách nào tách lại từ dữ liệu đã nạp.
+#
+# `bncct` (bệnh nhân cùng chi trả) CHỈ dùng cho nhóm BHYT: đó là khái niệm pháp lý
+# của BHYT, không áp cho bảo hiểm tư nhân. Phần bệnh nhân BH tư nhân tự bỏ ra vào
+# thẳng `bntt`.
+#
+# BỐN CỘT PHẢI CÙNG KHÁC 0 VỚI ÍT NHẤT MỘT ĐỐI TƯỢNG: `bhyt_tra`, `bh_tu_tra`,
+# `bncct`, `bntt` là bốn cột riêng trên fact, và bộ dữ liệu mà một cột luôn bằng 0
+# thì không phân biệt được "không ai trả đồng nào" với "cột chưa bao giờ được nạp".
 CO_CAU_CHI_TRA = {
-    DT_BHYT:    (0.80, 0.15),      # 80% BHYT · 15% cùng chi trả · 5% ngoài danh mục
-    DT_VIEN_PHI: (0.0, 0.0),       # tự trả toàn bộ
-    DT_DICH_VU: (0.0, 0.0),
-    DT_BH_TU:   (0.70, 0.20),      # bảo hiểm tư nhân trả 70%
+    DT_BHYT:    (0.80, 0.0, 0.15),   # 80% quỹ BHYT · 15% cùng chi trả · 5% ngoài danh mục
+    DT_VIEN_PHI: (0.0, 0.0, 0.0),    # tự trả toàn bộ
+    DT_DICH_VU: (0.0, 0.0, 0.0),
+    DT_BH_TU:   (0.0, 0.70, 0.0),    # bảo hiểm TƯ NHÂN trả 70% · 30% bệnh nhân tự trả
 }
 # Phân bố đối tượng trên 50 bệnh nhân. Tổng = 50; tỷ trọng theo dáng thật của
 # tuyến tỉnh (BHYT áp đảo), KHÔNG chia đều: chia đều thì biểu đồ cơ cấu doanh thu
@@ -970,6 +1092,11 @@ GIA_GIUONG = {"Thường": ("DV_GB_TH", 180000),
 # được với "thuốc xuất kho"; đặt mã riêng cho M06 là cắt đứt mối nối đó.
 GIA_THUOC = {"T0001": 1200, "T0007": 62000, "T0015": 12000, "T0016": 12000,
              "T0030": 2500, "T0031": 28000, "T0034": 78000, "T0004": 32000}
+# Thuốc dùng thường quy ở buồng bệnh, tách khỏi thuốc mê / giảm đau sau mổ:
+# T0034 Propofol là thuốc mê tĩnh mạch, T0004 Morphin là giảm đau bậc 3 — hai thứ
+# đó chỉ xuất hiện ở đợt CÓ CA MỔ.
+THUOC_NOI_TRU = ["T0001", "T0007", "T0015", "T0016", "T0030", "T0031"]
+THUOC_HAU_PHAU = ["T0034", "T0004"]
 GIA_VAT_TU = {"VT0401": 2500, "VT0402": 12000, "VT0403": 15000, "VT0404": 9000,
               "VT0405": 18000, "VT0406": 65000, "VT0407": 42000, "VT0408": 6000,
               "VT0409": 85000, "VT0410": 2400000, "VT0411": 320000,
@@ -1006,8 +1133,20 @@ MA_BENH_ICD10 = [
     ("A09", "Tiêu chảy và viêm dạ dày - ruột do nhiễm khuẩn", "PB003"),
     ("J06.9", "Nhiễm khuẩn đường hô hấp trên cấp, không xác định", "PB003"),
     ("C50.9", "U ác của vú, không xác định vị trí", "PB004"),
+    ("C34.9", "U ác của phế quản và phổi, không xác định", "PB004"),
+    ("C16.9", "U ác của dạ dày, không xác định", "PB004"),
     ("S72.0", "Gãy cổ xương đùi", "PB006"),
+    # Khoa Cấp cứu cũng là khoa NỘI TRÚ (6 giường) nên hồ sơ BHYT của nó cần mã
+    # bệnh riêng; thiếu thì bộ sinh rơi về "bốc trong toàn danh mục" và cấp mã sản
+    # khoa cho bệnh nhân nam.
+    ("S06.0", "Chấn động não", "PB001"),
+    ("R55", "Ngất và trụy mạch", "PB001"),
 ]
+# Mã bệnh CHỈ dùng được cho sản phụ. Đây là ràng buộc của MÃ, không của khoa —
+# khoa Sản chỉ nhận sản phụ nên vế kia tự đúng, nhưng hồ sơ lịch sử bốc khoa tự do
+# thì vẫn cần chặn ở đây.
+ICD_SAN_KHOA = {"O80", "O82"}
+ICD_CHI_NU = ICD_SAN_KHOA | {"C50.9"}       # u vú: giữ cho bệnh nhân nữ
 
 # Trạng thái hồ sơ BHYT do cơ quan bảo hiểm trả — danh mục ĐÓNG 4 mã.
 # `la_ket_qua_cuoi` = BHXH ĐÃ trả lời (mẫu số của denial rate và days in A/R).
@@ -1139,6 +1278,19 @@ def _vai(dims, vt):
     return [n["ma_nhan_vien"] for n in dims["dim_nhan_vien"] if n["vai_tro"] == vt]
 
 
+def bs_dieu_tri_theo_khoa(dims) -> dict[str, list[str]]:
+    """{mã khoa: bác sĩ điều trị của khoa đó}. `gen_dims` chia khoa VÒNG TRÒN nên
+    khoa nào cũng có ít nhất 2 người — thiếu là lỗi cấu hình nhân sự, báo ngay."""
+    out: dict[str, list[str]] = {}
+    for n in dims["dim_nhan_vien"]:
+        if n["vai_tro"] == "BS điều trị":
+            out.setdefault(n["ma_khoa"], []).append(n["ma_nhan_vien"])
+    thieu = [d for d, _, _ in DEPTS if not out.get(d)]
+    if thieu:
+        raise SystemExit(f"Khoa không có bác sĩ điều trị nào: {thieu}")
+    return out
+
+
 def _row_kcb(stt, p, khoa, bs, tt_kham, tt_xn, tt_tt, ylenh, cap_cuu, nhap_vien, moc, ngay):
     """Dựng 1 dòng lượt khám. `moc` = dict {tên cột thời gian: datetime|None}.
 
@@ -1157,7 +1309,7 @@ def _row_kcb(stt, p, khoa, bs, tt_kham, tt_xn, tt_tt, ylenh, cap_cuu, nhap_vien,
     }
 
 
-def gen_hanh_trinh(rng, dims, pop, beds):
+def gen_hanh_trinh(rng, dims, pop, beds, lich):
     """Sinh TOÀN BỘ fact của M01–M04 từ 50 hành trình. Trả về dict các bảng.
 
     Thứ tự sinh phản ánh thứ tự nghiệp vụ THẬT: khám → (chỉ định CLS) → nhập viện
@@ -1165,15 +1317,22 @@ def gen_hanh_trinh(rng, dims, pop, beds):
     bảng nào "tự bịa" bệnh nhân/khoa/bác sĩ riêng.
     """
     bs_kham = _vai(dims, "BS điều trị")
+    bs_theo_khoa = bs_dieu_tri_theo_khoa(dims)
     bs_pt, bs_gm = _vai(dims, "BS phẫu thuật"), _vai(dims, "BS gây mê")
     dd, ktv = _vai(dims, "Điều dưỡng"), _vai(dims, "KTV")
-    bed_ward = {g["ma"]: g["ward"] for g in beds}
 
     kcb, dieu_tri, su_kien, kq_xn, cdha, ca_mo = [], [], [], [], [], []
     giuong_dang_dung = set()
     luot_id, ev_id, xn_id, ha_id = LUOT_BASE, EVENT_BASE, 0, 0
-    bed_pool = [g["ma"] for g in beds]
-    rng.shuffle(bed_pool)
+    # Giường CHIA THEO KHOA, không còn một hàng đợi chung đã trộn: khoa phải chọn
+    # được TRƯỚC (theo tuổi/giới bệnh nhân) rồi mới lấy giường của khoa đó. Bản
+    # trước bốc giường trước rồi lấy khoa của giường làm khoa điều trị — khoa vì
+    # thế hoàn toàn ngẫu nhiên so với người bệnh.
+    bed_pool: dict[str, list[str]] = {}
+    for g in beds:
+        bed_pool.setdefault(g["ward"], []).append(g["ma"])
+    for ds in bed_pool.values():
+        rng.shuffle(ds)
 
     for rec in pop:
         kb, p, stt = rec["kb"], rec["bn"], rec["stt"]
@@ -1181,10 +1340,14 @@ def gen_hanh_trinh(rng, dims, pop, beds):
         # nên card "ca cấp cứu trong ngày" của M01 ra 31/50 — không bệnh viện nào
         # có 62% lượt khám là cấp cứu, và con số đó làm hỏng luôn ý nghĩa của card.
         cap_cuu = kb in ("CHO_CAPCUU", "CAPCUU_DANGKHAM", "NOITRU_DANG")
-        khoa = EMERGENCY_DEPT if cap_cuu else rng.choice(["PB006", "PB005", "PB003"])
+        # Khoa khám SUY TỪ TUỔI/GIỚI (xem `khoa_kham_hop_le`): trẻ dưới 16 vào Nhi,
+        # người lớn vào Khám bệnh / Tim mạch, sản phụ có thêm khoa Sản.
+        khoa = EMERGENCY_DEPT if cap_cuu else rng.choice(khoa_kham_hop_le(p))
         # Ca chờ cấp cứu CHƯA phân công: bác sĩ để rỗng — đó chính là điều kiện
         # lọc của /emergency-unassigned, để chuỗi rỗng thay vì NULL là hỏng.
-        bs = None if kb == "CHO_CAPCUU" else rng.choice(bs_kham)
+        # Bác sĩ khám lấy TRONG KHOA đó — mượn bác sĩ khoa khác là dữ liệu soi ra
+        # ngay được (bản trước bốc trong cả 20 bác sĩ nên 320/387 lượt lệch khoa).
+        bs = None if kb == "CHO_CAPCUU" else rng.choice(bs_theo_khoa[khoa])
 
         # Ca CÒN DỞ DANG (đang chờ / đang khám) phải đăng ký NGAY TRƯỚC mốc neo,
         # vì loader tịnh tiến ANCHOR_NOW về đúng lúc chạy: đăng ký lúc 6h sáng thì
@@ -1266,12 +1429,21 @@ def gen_hanh_trinh(rng, dims, pop, beds):
         # ── Nội trú: chỉ bệnh nhân ĐÃ có lượt khám mới được nhập viện ────────
         if kb in KB_NOI_TRU:
             tt_kham, nhap_vien, tt_tt = KT_XONG, True, TT_DA_TT
-            moc["time_hoan_thanh"] = moc["time_bat_dau_kham"] + timedelta(minutes=40)
+            # Lượt khám kết thúc SAU mốc muộn nhất đang có, không phải sau mốc bắt
+            # đầu khám: ca nội trú có xét nghiệm trả lúc 11h mà "hoàn thành" lúc
+            # 9h40 là mốc đi lùi — 26 lượt của bản trước dính đúng lỗi này.
+            moc["time_hoan_thanh"] = max(x for x in moc.values() if x) + timedelta(minutes=40)
             luot_id += 1
             con_nam = kb != "RA_VIEN"
             vao = at(ANCHOR - timedelta(days=rng.randint(1, 12)), rng.randint(7, 20), 0)
-            giuong = bed_pool.pop()
-            ward = bed_ward[giuong]
+            # Khoa nội trú suy từ hồ sơ bệnh nhân; trong các khoa hợp lệ thì ưu tiên
+            # khoa CÒN NHIỀU GIƯỜNG TRỐNG nhất để công suất trải đều thay vì dồn một chỗ.
+            ung_vien = [k for k in khoa_noi_tru_hop_le(p, cap_cuu) if bed_pool.get(k)]
+            if not ung_vien:
+                raise SystemExit(f"Hết giường đúng chuyên khoa cho {p['ma_benh_nhan']}")
+            con_trong = max(len(bed_pool[k]) for k in ung_vien)
+            ward = rng.choice([k for k in ung_vien if len(bed_pool[k]) == con_trong])
+            giuong = bed_pool[ward].pop()
             ra = None if con_nam else vao + timedelta(days=rng.randint(2, 8))
             moc_cuoi = ra or datetime(ANCHOR.year, ANCHOR.month, ANCHOR.day, 23, 59)
             so_ngay = round((moc_cuoi - vao).total_seconds() / 86400, 2)
@@ -1279,7 +1451,10 @@ def gen_hanh_trinh(rng, dims, pop, beds):
                 giuong_dang_dung.add(giuong)
             dieu_tri.append({
                 "luot_dieu_tri_id": luot_id, "ma_benh_nhan": p["ma_benh_nhan"],
-                "ma_phong_ban": ward, "ma_bac_si_dt": rng.choice(bs_kham),
+                # Bác sĩ điều trị phải là bác sĩ CỦA KHOA đang nằm — bản trước bốc
+                # trong cả 20 bác sĩ nên 18/26 đợt do bác sĩ khoa khác phụ trách,
+                # kể cả bác sĩ phòng Khám bệnh "điều trị nội trú" ở Nội tổng hợp.
+                "ma_phong_ban": ward, "ma_bac_si_dt": rng.choice(bs_theo_khoa[ward]),
                 "ma_giuong_benh": giuong, "time_nhap_vien_dt": iso(vao),
                 "trang_thai": TT_DANG_DT if con_nam else TT_XUAT_VIEN,
                 "time_ra_vien": iso(ra), "so_ngay_dt": so_ngay,
@@ -1317,7 +1492,7 @@ def gen_hanh_trinh(rng, dims, pop, beds):
 
             # ── Phẫu thuật: gắn với ĐÚNG đợt nội trú này ─────────────────────
             if kb in KB_CO_MO:
-                ca_mo.append(_row_mo(rng, len(ca_mo) + 1, p, ward, kb, stt, vao,
+                ca_mo.append(_row_mo(rng, lich, len(ca_mo) + 1, p, ward, kb, stt, vao,
                                      bs_pt, bs_gm, dd, ktv))
 
         kcb.append(_row_kcb(stt, p, khoa, bs, tt_kham, tt_xn, tt_tt, ylenh,
@@ -1429,15 +1604,95 @@ def _row_cdha(rng, i, p, bs, khoa, buoc, t_cd):
     }
 
 
+# ── Lịch phòng mổ: một người / một phòng KHÔNG ở hai chỗ cùng lúc ────────────
+# Bản trước bốc từng vai trò bằng `rng.choice` độc lập, nên có ca mà bác sĩ mổ
+# chính CŨNG LÀ phụ mổ 1, phụ mê 1 trùng phụ mê 2 trùng điều dưỡng dụng cụ — kíp
+# 7 người thực chất chỉ 4 người. Giờ mổ cũng bốc độc lập nên hai ca cùng phòng
+# OR_02 chồng giờ nhau, và một điều dưỡng có mặt ở hai phòng cùng lúc.
+#
+# Sổ lịch dưới đây giữ khoảng BẬN của từng phòng và từng người, rồi mọi ca mổ đều
+# phải xin qua nó. Ràng buộc "không ở hai chỗ cùng lúc" nhờ vậy là hệ quả của cấu
+# trúc, không phải của may rủi.
+GIO_MO = [7, 8, 9, 10, 11, 13, 15]      # khung giờ bắt đầu ca mổ phiên
+
+
+class LichMo:
+    def __init__(self):
+        self._ban: dict[str, list[tuple[datetime, datetime]]] = {}
+
+    def ranh(self, ma: str, t1: datetime, t2: datetime) -> bool:
+        return all(t2 <= a or t1 >= b for a, b in self._ban.get(ma, ()))
+
+    def dat(self, ma: str, t1: datetime, t2: datetime) -> None:
+        self._ban.setdefault(ma, []).append((t1, t2))
+
+    def chon(self, rng, ds: list[str], n: int, t1: datetime, t2: datetime):
+        """`n` phòng/người RỜI NHAU và đều rảnh trong [t1, t2) — None nếu không đủ."""
+        co = [x for x in ds if self.ranh(x, t1, t2)]
+        return rng.sample(co, n) if len(co) >= n else None
+
+
+def _kip_mo(rng, lich, t1, t2, bs_pt, bs_gm, dd, ktv):
+    """Phòng mổ + kíp 7 người RỜI NHAU, đều rảnh trong [t1, t2). None nếu kẹt.
+
+    Đặt chỗ NGAY khi chọn được: hàm này là nơi DUY NHẤT ghi vào sổ lịch, nên
+    không có đường nào cấp cùng một người cho hai ca.
+    """
+    phong = lich.chon(rng, [ma for ma, _ in PHONG_MO], 1, t1, t2)
+    mo = lich.chon(rng, bs_pt, 2, t1, t2)        # PTV chính + phụ mổ 1
+    gm = lich.chon(rng, bs_gm, 1, t1, t2)
+    dds = lich.chon(rng, dd, 3, t1, t2)          # phụ mê 1 · 2 + điều dưỡng dụng cụ
+    kt = lich.chon(rng, ktv, 1, t1, t2)          # phụ mổ 2
+    if not all((phong, mo, gm, dds, kt)):
+        return None
+    for x in phong + mo + gm + dds + kt:
+        lich.dat(x, t1, t2)
+    return {"ma_phong_mo": phong[0], "bac_si_pt": mo[0], "phu_mo_1": mo[1],
+            "phu_mo_2": kt[0], "bac_si_gay_me": gm[0], "phu_me_1": dds[0],
+            "phu_me_2": dds[1], "dieu_duong": dds[2]}
+
+
+def _xep_ca_mo(rng, lich, ngay_ung_vien, keo_dai, kip_pool):
+    """Tìm (giờ bắt đầu, kíp) đầu tiên còn trống trong các ngày ứng viên.
+
+    Ca của NGÀY NEO phải KẾT THÚC TRƯỚC `ANCHOR_NOW`: một ca đã đóng lúc 15h
+    trong khi "bây giờ" của bộ dữ liệu là 12h là ca mổ ở tương lai — sau khi
+    loader tịnh tiến mốc neo về lúc chạy, nó thành ca mổ của chiều nay chưa xảy ra.
+    """
+    for ng in ngay_ung_vien:
+        for gio in GIO_MO:
+            t1 = at(ng, gio, 0)
+            if ng >= ANCHOR and t1 + keo_dai > ANCHOR_NOW:
+                continue
+            kip = _kip_mo(rng, lich, t1, t1 + keo_dai, *kip_pool)
+            if kip:
+                return t1, kip
+    raise SystemExit(f"Không xếp nổi ca mổ trong {ngay_ung_vien} — hết phòng/kíp")
+
+
 # Tai biến & tử vong: PHỦ ĐỦ MÃ, không bốc theo tỷ lệ. 3 ca tai biến → mã 1·2·3,
 # 2 ca tử vong → mã 1·2. Bốc theo tỷ lệ trên 13 ca thì mã hiếm gần như chắc chắn
 # vắng mặt, và màn hình không có cách nào phân biệt "không có ca nào" với "join sai".
-def _row_mo(rng, i, p, ward, kb, stt, vao_vien, bs_pt, bs_gm, dd, ktv):
-    ma_dv, ten_dv, chuan = rng.choice(DICH_VU_PT)
+def _row_mo(rng, lich, i, p, ward, kb, stt, vao_vien, bs_pt, bs_gm, dd, ktv):
+    # Dịch vụ mổ SUY TỪ KHOA — xem PT_THEO_KHOA. Khoa lại suy từ tuổi/giới bệnh
+    # nhân, nên "mổ lấy thai cho bệnh nhân nam" không còn dựng được nữa.
+    ma_dv = rng.choice(PT_THEO_KHOA[ward])
+    ten_dv, chuan = DICH_VU_PT_MAP[ma_dv]
     dang_mo = kb == "NOITRU_DANG_MO"
     keo_dai = timedelta(minutes=max(20, int(rng.gauss(chuan, chuan * 0.2))))
+    kip_pool = (bs_pt, bs_gm, dd, ktv)
     if dang_mo:
-        bat_dau = ANCHOR_NOW - timedelta(minutes=rng.randint(25, 140))
+        # Ca CHƯA ĐÓNG: giờ bắt đầu bị mốc neo ghim chặt, không trượt sang khung
+        # khác được. Giữ chỗ tới ANCHOR_NOW + `chuan` để phòng và kíp của ca này
+        # không bị ca khác mượn mất trong lúc nó còn đang mổ.
+        for lui in range(25, 145, 15):
+            bat_dau = ANCHOR_NOW - timedelta(minutes=lui)
+            kip = _kip_mo(rng, lich, bat_dau,
+                          ANCHOR_NOW + timedelta(minutes=chuan), *kip_pool)
+            if kip:
+                break
+        else:
+            raise SystemExit("Không xếp nổi ca ĐANG MỔ — hết phòng/kíp quanh mốc neo")
     else:
         # Ca mổ phải nằm SAU giờ nhập viện và TRONG ngày làm việc. Không để ca
         # vắt qua nửa đêm: `ngay_key` suy từ mốc bắt đầu, ca 22:41→00:39 làm
@@ -1451,7 +1706,16 @@ def _row_mo(rng, i, p, ward, kb, stt, vao_vien, bs_pt, bs_gm, dd, ktv):
         # thật vs truy vấn hỏng" mà bộ seed này sinh ra để loại bỏ.
         ngay_mo = ANCHOR if kb in ("MO_TAI_BIEN", "MO_TU_VONG") \
             else max(som_nhat, ANCHOR - timedelta(days=rng.randint(0, 3)))
-        bat_dau = at(min(ngay_mo, ANCHOR), rng.randint(8, 14), rng.choice([0, 15, 30, 45]))
+        ngay_mo = min(ngay_mo, ANCHOR)
+        # Ngày dự phòng lùi dần về `som_nhat`: kẹt phòng/kíp thì lùi ngày mổ chứ
+        # KHÔNG đẩy sang tương lai — mổ sau ngày neo là dữ liệu của ngày mai.
+        # Ca TAI BIẾN / TỬ VONG không có ngày dự phòng: chúng phải nằm trong ngày
+        # báo cáo, lùi một ngày là card của M04 rỗng. Hết chỗ thì dừng bộ sinh để
+        # người sửa biết mà nới nhân lực, chứ không lặng lẽ ra bộ seed thiếu.
+        ung_vien = [ngay_mo] if kb in ("MO_TAI_BIEN", "MO_TU_VONG") else \
+            [ngay_mo] + [d for d in (ngay_mo - timedelta(days=k) for k in range(1, 5))
+                         if d >= som_nhat]
+        bat_dau, kip = _xep_ca_mo(rng, lich, ung_vien, keo_dai, kip_pool)
     ket_thuc = None if dang_mo else bat_dau + keo_dai
     tai_bien = {"MO_TAI_BIEN": ((stt - 1) % 3) + 1}.get(kb, 0)
     tu_vong = {"MO_TU_VONG": ((stt - 1) % 2) + 1}.get(kb, 0)
@@ -1460,22 +1724,21 @@ def _row_mo(rng, i, p, ward, kb, stt, vao_vien, bs_pt, bs_gm, dd, ktv):
     return {
         "ca_phau_thuat_id": f"PT{bat_dau.strftime('%Y%m%d')}-{i:03d}",
         "benh_nhan_ma": p["ma_benh_nhan"], "benh_nhan_ten": p["ten_benh_nhan"],
-        "ma_phong_ban": ward, "ma_phong_mo": f"OR_{(i % 6) + 1:02d}",
+        "ma_phong_ban": ward,
         "ma_dich_vu": ma_dv, "ten_dich_vu": ten_dv,
-        "phuong_phap_pttt": rng.choice(PP_PTTT), "phuong_phap_vo_cam": rng.choice(PP_VO_CAM),
+        "phuong_phap_pttt": rng.choice(PP_THEO_DICH_VU[ma_dv]),
+        "phuong_phap_vo_cam": rng.choice(VO_CAM_THEO_DICH_VU[ma_dv]),
         "time_bat_dau_phau_thuat": iso(bat_dau), "time_ket_thuc_phau_thuat": iso(ket_thuc),
         "time_tieu_chuan_phau_thuat": chuan,
         "ma_trang_thai_phong_mo": TT_DANG_MO if dang_mo else rng.choice([TT_VE_SINH, TT_SAN_SANG]),
-        "bac_si_pt": rng.choice(bs_pt), "phu_mo_1": rng.choice(bs_pt),
-        "phu_mo_2": rng.choice(ktv), "bac_si_gay_me": rng.choice(bs_gm),
-        "phu_me_1": rng.choice(dd), "phu_me_2": rng.choice(dd), "dieu_duong": rng.choice(dd),
+        **kip,
         "ma_tt_tai_bien": tai_bien, "ma_tinh_trang_tv": tu_vong,
         "ngay_key": dkey(bat_dau.date()),
     }
 
 
 # ── Lịch sử mỏng cho biểu đồ xu hướng ────────────────────────────────────────
-def gen_lich_su(rng, dims, pop, bs_kham):
+def gen_lich_su(rng, dims, pop, bs_theo_khoa):
     """~4 lượt khám/ngày trong 89 ngày trước, TẤT CẢ đã đóng.
 
     Dùng LẠI chính 50 bệnh nhân (một người tái khám nhiều lần là chuyện thật) nên
@@ -1496,13 +1759,17 @@ def gen_lich_su(rng, dims, pop, bs_kham):
                           ("time_hoan_thanh", 5)):
                 t += timedelta(minutes=rng.randint(dm - 5, dm + 15))
                 moc[c] = t
-            rows.append(_row_kcb(i + 1, p, rng.choice(["PB006", "PB005", "PB003"]),
-                                 rng.choice(bs_kham), KT_XONG, XN_KHONG, TT_DA_TT,
-                                 YL_DA_XUAT, False, False, moc, d))
+            # Khoa khám và bác sĩ theo ĐÚNG luật của lượt khám hôm nay: cùng một
+            # bệnh nhân thì lần tái khám nào cũng phải rơi vào khoa hợp lệ với
+            # tuổi/giới của họ, không thì biểu đồ 90 ngày đầy trẻ em khám tim mạch.
+            khoa = rng.choice(khoa_kham_hop_le(p))
+            rows.append(_row_kcb(i + 1, p, khoa,
+                                 rng.choice(bs_theo_khoa[khoa]), KT_XONG, XN_KHONG,
+                                 TT_DA_TT, YL_DA_XUAT, False, False, moc, d))
     return rows
 
 
-def gen_lich_su_mo(rng, pop, bs_pt, bs_gm, dd, ktv):
+def gen_lich_su_mo(rng, lich, pop, bs_pt, bs_gm, dd, ktv):
     """~1-2 ca mổ/ngày trong 30 ngày trước, tất cả đã đóng — cho xu hướng M04."""
     rows, bn = [], [r["bn"] for r in pop]
     for off in range(LICH_SU_MO_NGAY, 0, -1):
@@ -1510,9 +1777,15 @@ def gen_lich_su_mo(rng, pop, bs_pt, bs_gm, dd, ktv):
         if d.weekday() >= 5:
             continue                                   # mổ phiên không chạy cuối tuần
         for i in range(rng.randint(1, 2)):
-            ma_dv, ten_dv, chuan = rng.choice(DICH_VU_PT)
             p = rng.choice(bn)
-            bat_dau = at(d, rng.randint(8, 15), rng.choice([0, 30]))
+            # Khoa mổ suy từ HỒ SƠ BỆNH NHÂN rồi dịch vụ suy từ khoa — y hệt ca mổ
+            # của đợt nội trú. Bản trước bốc cả hai độc lập nên lịch sử có "mổ lấy
+            # thai" cho cụ bà 85 tuổi và cho bệnh nhân nam.
+            khoa = rng.choice(khoa_noi_tru_hop_le(p))
+            ma_dv = rng.choice(PT_THEO_KHOA[khoa])
+            ten_dv, chuan = DICH_VU_PT_MAP[ma_dv]
+            keo_dai = timedelta(minutes=max(20, int(rng.gauss(chuan, chuan * 0.2))))
+            bat_dau, kip = _xep_ca_mo(rng, lich, [d], keo_dai, (bs_pt, bs_gm, dd, ktv))
             rows.append({
                 # Tiền tố PTH (H = history): ca mổ LỊCH SỬ chỉ để vẽ đường xu
                 # hướng, KHÔNG thuộc đợt nội trú nào đang mở. Phân biệt được bằng
@@ -1520,20 +1793,15 @@ def gen_lich_su_mo(rng, pop, bs_pt, bs_gm, dd, ktv):
                 # giờ nhập viện" — bất biến đó chỉ đúng với ca của đợt hiện tại.
                 "ca_phau_thuat_id": f"PTH{d.strftime('%Y%m%d')}-{i + 1:03d}",
                 "benh_nhan_ma": p["ma_benh_nhan"], "benh_nhan_ten": p["ten_benh_nhan"],
-                "ma_phong_ban": rng.choice(["PB002", "PB004", "PB005", "PB007"]),
-                "ma_phong_mo": f"OR_{rng.randint(1, 6):02d}",
+                "ma_phong_ban": khoa,
                 "ma_dich_vu": ma_dv, "ten_dich_vu": ten_dv,
-                "phuong_phap_pttt": rng.choice(PP_PTTT),
-                "phuong_phap_vo_cam": rng.choice(PP_VO_CAM),
+                "phuong_phap_pttt": rng.choice(PP_THEO_DICH_VU[ma_dv]),
+                "phuong_phap_vo_cam": rng.choice(VO_CAM_THEO_DICH_VU[ma_dv]),
                 "time_bat_dau_phau_thuat": iso(bat_dau),
-                "time_ket_thuc_phau_thuat": iso(bat_dau + timedelta(
-                    minutes=max(20, int(rng.gauss(chuan, chuan * 0.2))))),
+                "time_ket_thuc_phau_thuat": iso(bat_dau + keo_dai),
                 "time_tieu_chuan_phau_thuat": chuan,
                 "ma_trang_thai_phong_mo": rng.choice([TT_VE_SINH, TT_SAN_SANG]),
-                "bac_si_pt": rng.choice(bs_pt), "phu_mo_1": rng.choice(bs_pt),
-                "phu_mo_2": rng.choice(ktv), "bac_si_gay_me": rng.choice(bs_gm),
-                "phu_me_1": rng.choice(dd), "phu_me_2": rng.choice(dd),
-                "dieu_duong": rng.choice(dd),
+                **kip,
                 "ma_tt_tai_bien": 0, "ma_tinh_trang_tv": 0,
                 "ngay_key": dkey(d),
             })
@@ -2141,18 +2409,22 @@ def _so_ngay_thang(nam: int, thang: int) -> int:
     return _cuoi_thang(nam, thang).day
 
 
-def _tach_tien(tong: int, doi_tuong: int) -> tuple[int, int, int, int]:
-    """Chia một khoản thu thành (bhyt_tra, bn_tra, bncct, bntt).
+def _tach_tien(tong: int, doi_tuong: int) -> tuple[int, int, int, int, int]:
+    """Chia một khoản thu thành (bhyt_tra, bh_tu_tra, bn_tra, bncct, bntt).
 
-    `bntt` tính bằng PHÉP TRỪ chứ không nhân tỷ lệ thứ ba: ba lần làm tròn độc lập
-    thì tổng ba cột lệch tổng chung vài đồng, và bất biến
-    `thanh_tien = bhyt_tra + bncct + bntt` vỡ ở đúng những dòng không ai để ý.
+    `bntt` tính bằng PHÉP TRỪ chứ không nhân tỷ lệ cuối: mấy lần làm tròn độc lập
+    thì tổng các cột lệch tổng chung vài đồng, và bất biến
+    `thanh_tien = bhyt_tra + bh_tu_tra + bncct + bntt` vỡ ở đúng những dòng không
+    ai để ý.
+
+    `bn_tra` = `bncct + bntt` — TIỀN TÚI BỆNH NHÂN, không gồm phần bảo hiểm nào.
     """
-    r_bh, r_cct = CO_CAU_CHI_TRA[doi_tuong]
+    r_bh, r_bh_tu, r_cct = CO_CAU_CHI_TRA[doi_tuong]
     bhyt = round(tong * r_bh)
+    bh_tu = round(tong * r_bh_tu)
     bncct = round(tong * r_cct)
-    bntt = tong - bhyt - bncct
-    return bhyt, bncct + bntt, bncct, bntt
+    bntt = tong - bhyt - bh_tu - bncct
+    return bhyt, bh_tu, bncct + bntt, bncct, bntt
 
 
 def gen_tai_chinh(rng, tables, pop, beds, ca_mo) -> dict[str, list[dict]]:
@@ -2298,6 +2570,8 @@ def gen_tai_chinh(rng, tables, pop, beds, ca_mo) -> dict[str, list[dict]]:
     vt_theo_ca = {}
     for v in tables["fact_vat_tu_phau_thuat"]:
         vt_theo_ca.setdefault(v["ca_phau_thuat_id"], []).append(v)
+    bn_co_mo = {c["benh_nhan_ma"] for c in ca_mo
+                if not c["ca_phau_thuat_id"].startswith("PTH")}
     for ca in ca_mo:
         moc = datetime.fromisoformat(ca["time_bat_dau_phau_thuat"])
         bn, khoa = ca["benh_nhan_ma"], ca["ma_phong_ban"]
@@ -2331,9 +2605,15 @@ def gen_tai_chinh(rng, tables, pop, beds, ca_mo) -> dict[str, list[dict]]:
             _cd(at(ngay, 8, 0), bn, ma_gb, r["ma_phong_ban"], r["ma_bac_si_dt"],
                 luot, 1, da_thu)
             ngay += timedelta(days=1)
-        for ma_t in rng.sample(sorted(GIA_THUOC), 3):
+        # Thuốc nội trú bốc trong danh mục ĐIỀU TRỊ; Propofol và Morphin là thuốc
+        # mê/giảm đau sau mổ nên chỉ cấp cho đợt CÓ CA MỔ. Bốc chung cả 8 mã thì
+        # bệnh nhân nằm theo dõi tăng huyết áp cũng được kê Propofol.
+        for ma_t in rng.sample(THUOC_NOI_TRU, 3):
             _cd(vao + timedelta(days=1, hours=1), bn, ma_t, r["ma_phong_ban"],
                 r["ma_bac_si_dt"], luot, rng.choice([1, 2, 4, 10]), da_thu)
+        if bn in bn_co_mo:
+            _cd(vao + timedelta(days=1, hours=2), bn, rng.choice(THUOC_HAU_PHAU),
+                r["ma_phong_ban"], r["ma_bac_si_dt"], luot, rng.choice([1, 2]), da_thu)
 
     chi_dinh.sort(key=lambda r: (r["date_key"], r["time_key"], r["id_chi_dinh"]))
     out["fact_chi_dinh_dich_vu"] = chi_dinh
@@ -2357,9 +2637,9 @@ def gen_tai_chinh(rng, tables, pop, beds, ca_mo) -> dict[str, list[dict]]:
         # TẠM ỨNG / HOÀN ỨNG / MIỄN GIẢM không đi qua cơ cấu chi trả của BHYT: đó
         # là tiền của bệnh nhân đưa vào hoặc lấy ra, không phải tiền dịch vụ.
         if loai == "Thu tiền":
-            bhyt, bn_tra, bncct, bntt = _tach_tien(tong, dt)
+            bhyt, bh_tu, bn_tra, bncct, bntt = _tach_tien(tong, dt)
         else:
-            bhyt, bn_tra, bncct, bntt = 0, tong, 0, tong
+            bhyt, bh_tu, bn_tra, bncct, bntt = 0, 0, tong, 0, tong
         thu.append({
             "id_thu_ngan": f"TN{moc.strftime('%Y%m%d')}-{len(thu) + 1:05d}",
             "date_key": dkey(moc.date()), "time_key": moc.hour * 100,
@@ -2368,7 +2648,8 @@ def gen_tai_chinh(rng, tables, pop, beds, ca_mo) -> dict[str, list[dict]]:
             "doi_tuong_key": dt, "luot_dieu_tri_id": "" if luot is None else luot,
             "time_vao_vien": iso(vao), "time_ra_vien": iso(ra),
             "so_phieu": _so_phieu(bn, moc.date()), "loai_phieu": loai,
-            "thanh_tien": float(tong), "bhyt_tra": float(bhyt), "bn_tra": float(bn_tra),
+            "thanh_tien": float(tong), "bhyt_tra": float(bhyt),
+            "bh_tu_tra": float(bh_tu), "bn_tra": float(bn_tra),
             "bncct": float(bncct), "bntt": float(bntt),
             # Quy tắc spec rút gọn còn một vế vì trong bộ dữ liệu này hai vế trùng
             # nhau: phiếu quyết toán nội trú cũng mang loai_phieu = 'Thu tiền'.
@@ -2463,7 +2744,8 @@ def gen_tai_chinh(rng, tables, pop, beds, ca_mo) -> dict[str, list[dict]]:
 
     # ── fact_ra_soat_ho_so_bhyt ──────────────────────────────────────────────
     out["fact_ra_soat_ho_so_bhyt"] = _gen_ho_so_bhyt(
-        rng, doi_tuong, dieu_tri, chi_dinh, giam_dinh)
+        rng, doi_tuong, dieu_tri, chi_dinh, giam_dinh,
+        {r["ma_benh_nhan"]: r for r in tables["dim_benh_nhan"]})
     return out
 
 
@@ -2474,7 +2756,21 @@ HO_SO_TUOI_CHUA_GUI = 4        # ≤ 4 ngày: kế toán còn đang hoàn thiệ
 HO_SO_TUOI_DANG_XU_LY = 14     # ≤ 14 ngày: đã gửi, BHXH chưa trả lời
 
 
-def _gen_ho_so_bhyt(rng, doi_tuong, dieu_tri, chi_dinh, giam_dinh):
+def _icd_hop_le(rng, p, khoa, icd_theo_khoa, moi_icd):
+    """Mã bệnh chính của khoa đó, LỌC THEO tuổi và giới bệnh nhân.
+
+    Bản trước bốc thẳng trong danh mục của khoa (và rơi về TOÀN danh mục khi khoa
+    không có mã nào), nên hồ sơ BHYT có "bệnh nhân NAM 2 tuổi — đẻ một thai bằng
+    mổ lấy thai". Khoa giờ đã hợp với người bệnh, nhưng lọc thêm ở đây để hồ sơ
+    LỊCH SỬ (bốc khoa tự do) không lách qua được.
+    """
+    ds = [m for m in (icd_theo_khoa.get(khoa) or moi_icd)
+          if m not in ICD_CHI_NU or p["gioi_tinh"] == "Nữ"]
+    ds = [m for m in ds if m not in ICD_SAN_KHOA or la_san_phu(p)]
+    return rng.choice(ds or [m for m in moi_icd if m not in ICD_CHI_NU])
+
+
+def _gen_ho_so_bhyt(rng, doi_tuong, dieu_tri, chi_dinh, giam_dinh, bn_theo_ma):
     """Hồ sơ BHYT — accumulating snapshot, một dòng đi qua 3 mốc.
 
     ĐI TỪ ĐỢT NỘI TRÚ CÓ THẬT TRƯỚC, rồi mới bù thêm hồ sơ lịch sử: hồ sơ của đợt
@@ -2514,12 +2810,15 @@ def _gen_ho_so_bhyt(rng, doi_tuong, dieu_tri, chi_dinh, giam_dinh):
         lui = rng.randint(1, HO_SO_LUI_NGAY)
         ra = at(ANCHOR - timedelta(days=lui), rng.randint(8, 16), 0)
         vao = ra - timedelta(days=rng.randint(2, 9))
-        khoa = rng.choice([d for d, _, _ in DEPTS if d != EMERGENCY_DEPT])
+        # Hồ sơ lịch sử cũng phải rơi vào khoa NHẬN ĐƯỢC bệnh nhân đó — bốc trong
+        # cả 6 khoa thì có hồ sơ "bé 9 tuổi nằm khoa Sản".
+        khoa = rng.choice(khoa_noi_tru_hop_le(bn_theo_ma[bn]))
         nguon.append((bn, khoa, ra, rng.randrange(3_000_000, 46_000_000, 100_000),
                       None, vao))
     nguon.sort(key=lambda x: x[2])
 
     rows = []
+    da_co_ket_qua = 0        # đếm hồ sơ ĐÃ CÓ kết quả — mẫu số của nhịp từ chối
     for i, (bn, khoa, ra, tong_chi, luot, vao) in enumerate(nguon):
         tuoi = (ANCHOR - ra.date()).days
         # Đối soát diễn ra sau khi ra viện một ngày, NHƯNG KHÔNG QUÁ NGÀY NEO: hồ
@@ -2538,9 +2837,14 @@ def _gen_ho_so_bhyt(rng, doi_tuong, dieu_tri, chi_dinh, giam_dinh):
                 trang_thai, tra_kq = TT_DANG_XU_LY, None
             else:
                 tra_kq = gui + timedelta(days=cho, hours=rng.randint(0, 8))
-                # `i and …` loại hồ sơ đầu tiên: chỉ số 0 chia hết cho mọi N nên
-                # không có nó thì đổi N cũng không đổi được số hồ sơ bị từ chối.
-                trang_thai = (TT_TU_CHOI if i and i % CU_MOI_N_HO_SO_TU_CHOI == 0
+                # Nhịp từ chối đếm trên HỒ SƠ ĐÃ CÓ KẾT QUẢ, không trên chỉ số của
+                # cả bảng: chỉ số chạy qua cả hồ sơ chưa gửi / đang xử lý, nên chỉ
+                # cần một hồ sơ xê dịch nhánh là bội số rơi trượt và bộ seed KHÔNG
+                # còn hồ sơ TỪ CHỐI nào — denial rate về 0 và không phân biệt được
+                # với truy vấn hỏng. Đếm trên mẫu số thật thì mỗi 25 hồ sơ có kết
+                # quả chắc chắn có 1 hồ sơ bị từ chối.
+                da_co_ket_qua += 1
+                trang_thai = (TT_TU_CHOI if da_co_ket_qua % CU_MOI_N_HO_SO_TU_CHOI == 0
                               else TT_CHAP_NHAN)
         # Lỗi RPA: hồ sơ bị TỪ CHỐI chắc chắn có lỗi, còn lại ~1/5. Ép thêm mấy hồ
         # sơ đối soát ĐÚNG HÔM NAY có lỗi — card "Sai lệch RPA" lọc theo ngày đối
@@ -2552,7 +2856,7 @@ def _gen_ho_so_bhyt(rng, doi_tuong, dieu_tri, chi_dinh, giam_dinh):
         rows.append({
             "ma_ho_so": f"BHYT-{ANCHOR.year % 100:02d}-{i + 1:04d}",
             "ma_benh_nhan": bn, "ma_phong_ban": khoa,
-            "ma_benh_chinh": rng.choice(icd_theo_khoa.get(khoa) or moi_icd),
+            "ma_benh_chinh": _icd_hop_le(rng, bn_theo_ma[bn], khoa, icd_theo_khoa, moi_icd),
             "doi_tuong_key": DT_BHYT,
             "ma_nhan_vien": giam_dinh[i % len(giam_dinh)],
             "luot_dieu_tri_id": "" if luot is None else luot,
@@ -2862,8 +3166,11 @@ def build(seed: int) -> dict[str, list[dict]]:
     beds = _beds()
 
     pop = gen_population(tables)
-    hj = gen_hanh_trinh(rng, tables, pop, beds)
-    bs_kham = _vai(tables, "BS điều trị")
+    # MỘT sổ lịch phòng mổ dùng chung cho cả ca của đợt nội trú lẫn ca lịch sử —
+    # hai bộ sinh mà mỗi bộ một sổ thì ca của bộ này vẫn chồng giờ ca của bộ kia.
+    lich_mo = LichMo()
+    hj = gen_hanh_trinh(rng, tables, pop, beds, lich_mo)
+    bs_theo_khoa = bs_dieu_tri_theo_khoa(tables)
 
     # `is_su_dung` khớp ĐÚNG tập giường có sự kiện nằm chưa đóng — BOR của M02
     # đếm theo cách này, lệch là ra số sai.
@@ -2876,10 +3183,10 @@ def build(seed: int) -> dict[str, list[dict]]:
         for m, t, _, _, nh, dv in VTYT]
 
     ca_mo = hj["ca_mo"] + gen_lich_su_mo(
-        rng, pop, _vai(tables, "BS phẫu thuật"), _vai(tables, "BS gây mê"),
+        rng, lich_mo, pop, _vai(tables, "BS phẫu thuật"), _vai(tables, "BS gây mê"),
         _vai(tables, "Điều dưỡng"), _vai(tables, "KTV"))
 
-    tables["fact_kham_chua_benh"] = gen_lich_su(rng, tables, pop, bs_kham) + hj["kcb"]
+    tables["fact_kham_chua_benh"] = gen_lich_su(rng, tables, pop, bs_theo_khoa) + hj["kcb"]
     tables["fact_dieu_tri"] = hj["dieu_tri"]
     tables["fact_giuong_thay_doi"] = hj["su_kien"]
     tables["fact_giuong_hang_ngay_snapshot"] = gen_snapshot_giuong(
@@ -3057,8 +3364,8 @@ COLUMNS: dict[str, list[str]] = {
     "fact_thu_ngan": ["id_thu_ngan", "date_key", "time_key", "ma_benh_nhan",
                       "ma_dich_vu", "ma_phong_ban", "ma_nhan_vien", "doi_tuong_key",
                       "luot_dieu_tri_id", "time_vao_vien", "time_ra_vien", "so_phieu",
-                      "loai_phieu", "thanh_tien", "bhyt_tra", "bn_tra", "bncct",
-                      "bntt", "la_doanh_thu"],
+                      "loai_phieu", "thanh_tien", "bhyt_tra", "bh_tu_tra", "bn_tra",
+                      "bncct", "bntt", "la_doanh_thu"],
     "fact_ra_soat_ho_so_bhyt": ["ma_ho_so", "ma_benh_nhan", "ma_phong_ban",
                                 "ma_benh_chinh", "doi_tuong_key", "ma_nhan_vien",
                                 "luot_dieu_tri_id", "time_vao_vien", "time_ra_vien",

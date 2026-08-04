@@ -12,6 +12,7 @@ chính là phần bị gộp mất: TỪNG LÔ ở TỪNG KHO, kèm hạn dùng 
 from fastapi import HTTPException
 
 from app.shared import gold
+from app.shared.song_song import nap_truoc
 
 from ..stock_kpis.service import _dmy
 from ..stock_list.service import StockListService
@@ -35,6 +36,16 @@ class StockDetailService:
         if not rows:
             raise HTTPException(404, f"Không có mặt hàng '{ma_thuoc_vtyt}' trong danh mục")
         row = rows[0]
+
+        # 3 truy vấn còn lại độc lập nhau → nạp trước song song. Đặt SAU hai guard
+        # ở trên có chủ ý: mã không tồn tại thì endpoint trả 404, chạy trước ba câu
+        # này là làm việc cho một phản hồi lỗi.
+        nap_truoc(
+            lambda: self.repo.cac_lo(ma),
+            lambda: self.repo.mo_ta_phan_nhom(row.get("ma_nhom_abc"),
+                                              row.get("ma_nhom_ven")),
+            self.repo.ngay_chot,
+        )
 
         lo = self.repo.cac_lo(ma) or []
         mo_ta = self.repo.mo_ta_phan_nhom(row.get("ma_nhom_abc"), row.get("ma_nhom_ven"))

@@ -13,6 +13,7 @@ trong khi bộ lọc khớp 37.
 """
 
 from app.shared import gold
+from app.shared.song_song import nap_truoc
 
 from ...common.repository import TRANG_THAI_HOP_LE
 from ..stock_kpis.service import _dmy
@@ -46,6 +47,17 @@ class StockListService:
         }
         n = gold.safe_limit(limit, default=TRANG_MAC_DINH, maximum=TRANG_TRAN)
         off = max(0, int(offset or 0))
+
+        # 5 truy vấn độc lập (bộ lọc `loc`/`n`/`off` đã tính xong ở trên nên gọi
+        # trước được), câu nào cũng chạy → nạp trước song song rồi 5 dòng dưới
+        # trúng cache.
+        nap_truoc(
+            lambda: self.repo.danh_sach(loc, n, off),
+            lambda: self.repo.dem_loc(loc),
+            self.repo.dem_theo_trang_thai,
+            self.repo.ngay_chot,
+            self.repo.bo_loc_co_san,
+        )
 
         rows = self.repo.danh_sach(loc, n, off)
         tong = self.repo.dem_loc(loc)

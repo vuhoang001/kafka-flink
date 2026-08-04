@@ -18,6 +18,7 @@ success/warning là một phán xét, mà ngưỡng để phán xét thì spec c
 tỷ lệ tai biến: chuẩn <3% là con số tham khảo, chưa phải quy định áp cho BV này).
 """
 
+from app.shared.song_song import nap_truoc
 from app.shared.trino_client import dmy
 
 from ...common.repository import TT_MAC_DINH
@@ -35,6 +36,18 @@ class OrKpisService:
         self.repo = repo
 
     def kpis(self) -> list[dict]:
+        # 5 truy vấn độc lập nhau, nạp trước song song rồi các `_card_*` bên dưới
+        # trúng cache — logic từng card giữ nguyên. `trang_thai_phong` nằm sau một
+        # nhánh `if` nhưng nhánh đó chỉ tắt khi Trino lỗi, lúc đó cả endpoint đã
+        # hỏng nên không có chuyện nạp thừa trong đường chạy bình thường.
+        nap_truoc(
+            self.repo.ngay_bao_cao,
+            self.repo.so_phong_mo,
+            self.repo.trang_thai_phong,
+            self.repo.ca_mo_hom_nay,
+            self.repo.tai_bien_tu_vong,
+        )
+
         ngay = self.repo.ngay_bao_cao()
         moc = f"ngày {dmy(ngay)}" if ngay else None
         return [

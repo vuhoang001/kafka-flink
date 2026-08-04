@@ -13,6 +13,7 @@ tình huống `diag_giuong` kiểm là 0.
 """
 
 from app.shared import gold
+from app.shared.song_song import nap_truoc
 
 from ...common.pagination import envelope
 from .repository import SORTS, InpatientsRepository
@@ -23,8 +24,12 @@ class InpatientsService:
         self.repo = repo
 
     def inpatients(self, page, page_size, sort, q, khoa, nguy_kich,
-                   nhap_hom_nay, tu_ngay, den_ngay, co_giuong) -> dict:
-        items, total = self.repo.inpatients(
+                   nhap_hom_nay, tu_ngay, den_ngay, co_giuong, bac_si=None) -> dict:
+        # Gom tham số ra biến để dùng được cả ở lượt nạp trước lẫn lượt gọi thật —
+        # viết lại nguyên khối kwargs hai lần là cách chắc chắn nhất để mai kia
+        # sửa một bên quên bên kia, và khi đó nạp trước sẽ hâm nóng SAI câu SQL
+        # (khác tham số = khác khoá cache) mà không ai nhận ra, chỉ thấy chậm.
+        loc = dict(
             offset=(page - 1) * page_size,
             limit=page_size,
             sort=sort if sort in SORTS else "nguy_kich",
@@ -35,7 +40,16 @@ class InpatientsService:
             tu_ngay=gold.safe_date(tu_ngay, "tu_ngay") if tu_ngay else None,
             den_ngay=gold.safe_date(den_ngay, "den_ngay") if den_ngay else None,
             co_giuong=co_giuong,
+            bac_si=gold.safe_str(bac_si) if bac_si else None,
         )
+        # 3 truy vấn độc lập (danh sách · card nội trú · công suất giường) → song song.
+        nap_truoc(
+            lambda: self.repo.inpatients(**loc),
+            self.repo.noi_tru,
+            self.repo.bed_occupancy,
+        )
+
+        items, total = self.repo.inpatients(**loc)
 
         row = self.repo.noi_tru()
         tong = int(row["dang_nam"] or 0) if row else 0

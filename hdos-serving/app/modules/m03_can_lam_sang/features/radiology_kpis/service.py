@@ -14,6 +14,7 @@ Storage CÓ tô ngưỡng vì đây là chỉ số hạ tầng, ngưỡng đầy
 chứ không phải phán xét lâm sàng cần Bộ Y tế quy định.
 """
 
+from app.shared.song_song import nap_truoc
 from app.shared.trino_client import dmy
 
 from .repository import RadiologyKpisRepository
@@ -33,6 +34,16 @@ class RadiologyKpisService:
         self.repo = repo
 
     def kpis(self) -> list[dict]:
+        # 5 truy vấn độc lập, câu nào cũng chạy → nạp trước song song, 4 card bên
+        # dưới giữ nguyên logic và chỉ việc trúng cache.
+        nap_truoc(
+            lambda: self.repo.ngay_bao_cao("fact_cdha"),
+            self.repo.chi_dinh_theo_modality,
+            self.repo.tat_ct,
+            self.repo.hang_cho_ct,
+            self.repo.pacs_storage,
+        )
+
         ngay = self.repo.ngay_bao_cao("fact_cdha")
         moc = f"ngày {dmy(ngay)}" if ngay else None
         return [

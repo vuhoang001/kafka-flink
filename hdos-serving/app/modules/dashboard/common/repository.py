@@ -28,10 +28,12 @@ VN lưu trong các cột `time_*`. Chạy session UTC thì từ 00:00–07:00 gi
 nhầm sang ngày hôm trước.
 """
 
+import os
 from typing import Any
 
 from app.core.database import Database
 from app.core.sources import ExecutiveSources
+from app.shared import gold
 
 # Khoa NỘI TRÚ = khoa có kê giường. Khoa ngoại trú (so_giuong = 0) phải loại khỏi
 # mọi phép tính BOR: chia cho 0 giường thì tỷ lệ vô nghĩa, mà để lẫn vào tổng toàn
@@ -45,6 +47,28 @@ WARD = "p.so_giuong > 0"
 # ⚠️ KIỂU BOOLEAN, viết `f.la_doanh_thu` chứ KHÔNG `= 1`: Trino không so boolean
 # với số nguyên và cả câu hỏng: `query_or` nuốt lỗi rồi lặng lẽ rơi về mart.
 DOANH_THU = "f.la_doanh_thu"
+
+# ── TẦNG GOLD LÀM DỰ PHÒNG — TẮT MẶC ĐỊNH (04/08/2026) ───────────────────────
+# Ba truy vấn doanh thu vẫn viết theo hai tầng (silver → gold), nhưng tầng gold
+# CHỈ CHẠY khi bật cờ này. Mặc định tắt.
+#
+# Vì sao đổi mặc định: dự phòng im lặng làm người xem KHÔNG PHÂN BIỆT ĐƯỢC "hôm
+# nay chưa có dữ liệu" với "hôm nay có dữ liệu". Xoá sạch silver ngày 04/08/2026
+# rồi mở dashboard vẫn thấy card Doanh thu 66.015 triệu và biểu đồ phân loại 41 tỷ
+# BHYT — số của mart partner, kỳ 17/01–12/06, đứng cạnh "Lượt khám hôm nay 0" và
+# "BOR 0%". Nhãn `nguon: "gold"` có ghi kỳ dữ liệu, nhưng nhãn không cứu được ấn
+# tượng đầu tiên: người dùng đọc con số trước, và kết luận việc xoá đã không chạy.
+#
+# Cùng lập luận M06 đã dùng khi bỏ hẳn tầng gold (`TaiChinhSources`): hai nguồn
+# khác kỳ, khác hợp đồng cột, không được trộn trên một màn hình. Khác M06 ở chỗ
+# đây giữ đường quay lại bằng ENV thay vì xoá code, vì tile tổng quan là nơi duy
+# nhất từng có lý do chính đáng để hiện số cũ (môi trường chưa nối luồng ingest).
+#
+#     HDOS_DASHBOARD_GOLD_FALLBACK=1   → bật lại hành vi cũ
+#
+# Tắt thì widget ra 0 / rỗng — ĐÓ LÀ TÍN HIỆU ingest chưa chạy, đúng như đoạn
+# "MỐC THỜI GIAN" ở đầu file đã chọn cho `current_date`.
+GOLD_FALLBACK = os.environ.get("HDOS_DASHBOARD_GOLD_FALLBACK", "0") == "1"
 
 # Bảng nào CÓ THẬT trong schema — cache theo TIẾN TRÌNH, khoá (schema, bảng).
 #
@@ -83,6 +107,16 @@ class BaseExecutiveRepository:
         (không so chuỗi) để phép so không phụ thuộc collation.
         """
         return f"CAST(format_datetime({moc}, 'yyyyMMdd') AS integer)"
+
+    def _cot_bh_tu(self) -> str:
+        """Biểu thức tổng `bh_tu_tra`, hoặc NULL khi bảng chưa có cột đó.
+
+        NULL chứ không phải 0 — 0 đồng bảo hiểm tư nhân là một khẳng định, "nguồn
+        không tách được khoản này" là chuyện khác, và front-end hiện '—' cho NULL.
+        """
+        if gold.co_cot(self.db, self.silver, "fact_thu_ngan", "bh_tu_tra"):
+            return "sum(coalesce(f.bh_tu_tra, 0))"
+        return "CAST(NULL AS double)"
 
     def _co_bang(self, source, name: str) -> bool:
         """Bảng có tồn tại trong schema không (hỏi 1 lần rồi cache — xem `_CO_BANG`).
@@ -301,9 +335,13 @@ class BaseExecutiveRepository:
         `phan_bhyt` / `phan_benh_nhan` chỉ mart mới có; đường silver để None và
         front-end hiện '—' thay vì 0 — 0 đồng BHYT là một khẳng định, None là "không
         biết", và hai thứ đó khác nhau.
+
+        `phan_bh_tu_nhan` CHỈ ĐƯỜNG SILVER CÓ. Mart partner không tách bảo hiểm tư
+        nhân (hợp đồng của họ không có cột đó), nên rơi về gold thì trường này None
+        và front-end phải hiện '—', KHÔNG hiện 0 — cùng lập luận vừa nói.
         """
         if not self._co_bang(self.silver, "fact_thu_ngan"):
-            return self._gold_theo_ngay()
+            return self._gold_theo_ngay() if GOLD_FALLBACK else {"items": [], "nguon": "silver"}
 
         rows = self._q(
             f"SELECT CAST(f.date_key AS varchar) AS ngay, "
@@ -311,14 +349,27 @@ class BaseExecutiveRepository:
             # Silver CÓ hai cột này (`bhyt_tra` / `bn_tra`), khác hẳn lúc câu này
             # còn là code chờ và phải trả NULL. Trả số thật thì drawer không còn
             # phải hiện '—' ở hai cột chỉ vì nguồn là silver.
+            # QUỸ BHYT ≠ BẢO HIỂM TƯ NHÂN — tách 03/08/2026. Trước đó `bhyt_tra`
+            # gộp cả hai, nên cột "Phần BHYT" của drawer báo 167,06 triệu trong khi
+            # biểu đồ "Phân loại doanh thu" cạnh đó báo nhóm BHYT 107,91 triệu, và
+            # không ai giải thích được chênh lệch.
+            #
+            # ⚠️ HỎI `co_cot` TRƯỚC, ĐỪNG CHỈ `coalesce`: cột chỉ ra đời khi ingest
+            # ghi lần đầu, và dữ liệu đối tác thì KHÔNG BAO GIỜ có nó. Nhắc tên một
+            # cột chưa tồn tại là Trino hỏng CẢ CÂU ngay ở bước phân giải tên —
+            # `coalesce` không cứu được — rồi `query_or` nuốt lỗi và drawer lặng lẽ
+            # bỏ số thật hôm nay để hiện mart cũ. Đã xảy ra đúng như vậy 03/08/2026.
             f"       sum(f.bhyt_tra) AS phan_bhyt, "
+            f"       {self._cot_bh_tu()} AS phan_bh_tu_nhan, "
             f"       sum(f.bn_tra) AS phan_benh_nhan, "
             f"       CAST(count(*) AS integer) AS so_chi_dinh "
             f"FROM {self.silver.table('fact_thu_ngan')} f "
             f"WHERE {DOANH_THU} "
             f"GROUP BY f.date_key "
             f"ORDER BY 1 DESC", [])
-        return {"items": rows, "nguon": "silver"} if rows else self._gold_theo_ngay()
+        if rows:
+            return {"items": rows, "nguon": "silver"}
+        return self._gold_theo_ngay() if GOLD_FALLBACK else {"items": [], "nguon": "silver"}
 
     def _gold_theo_ngay(self) -> dict:
         """Doanh thu từng ngày từ mart partner — tầng 2 của `doanh_thu_theo_ngay`."""
@@ -351,6 +402,8 @@ class BaseExecutiveRepository:
         dt = self._silver_doanh_thu_ngay("current_date")
         if dt is not None:
             return {"doanh_thu": dt, "nguon": "silver", "tu": None, "den": None}
+        if not GOLD_FALLBACK:
+            return None
         row = self._gold_doanh_thu_ky()
         if row and row.get("doanh_thu"):
             return {"doanh_thu": float(row["doanh_thu"]), "nguon": "gold",
@@ -362,6 +415,8 @@ class BaseExecutiveRepository:
         rows = self._silver_theo_doi_tuong("current_date")
         if rows:
             return {"items": rows, "nguon": "silver"}
+        if not GOLD_FALLBACK:
+            return {"items": [], "nguon": "silver"}
         rows = self._gold_theo_doi_tuong()
         if rows:
             return {"items": rows, "nguon": "gold"}

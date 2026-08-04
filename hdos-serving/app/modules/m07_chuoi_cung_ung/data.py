@@ -48,10 +48,10 @@ COLD_CHAIN = [
 ]
 
 TENDERS = [
-    {"tender": "Thuốc KS Q3/2026", "value": "12.5 tỷ", "registered_vendors": 8,
+    {"tender": "Thuốc KS Q3/2026", "value": "12.500 triệu", "registered_vendors": 8,
      "deadline": "25/04/2026", "status": "Đang mở"},
-    {"tender": "Vật tư tiêu hao 6 tháng", "value": "6.2 tỷ", "registered_vendors": 12,
+    {"tender": "Vật tư tiêu hao 6 tháng", "value": "6.200 triệu", "registered_vendors": 12,
      "deadline": "28/04/2026", "status": "Đang mở"},
-    {"tender": "Máy xét nghiệm sinh hóa", "value": "18 tỷ", "registered_vendors": 5,
+    {"tender": "Máy xét nghiệm sinh hóa", "value": "18.000 triệu", "registered_vendors": 5,
      "deadline": "30/04/2026", "status": "Chấm thầu AI"},
 ]

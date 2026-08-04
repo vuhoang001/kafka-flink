@@ -20,6 +20,7 @@ Ba trạng thái ô deadline, không phải hai:
 """
 
 from app.shared import gold
+from app.shared.song_song import nap_truoc
 
 from .repository import IncidentsRepository
 
@@ -46,6 +47,13 @@ class IncidentsService:
         tt = gold.safe_str(ma_trang_thai) if ma_trang_thai else None
         n = gold.safe_limit(limit, default=TRANG_MAC_DINH, maximum=TRANG_TRAN)
         off = max(0, int(offset or 0))
+
+        # 3 truy vấn độc lập, tham số đã chốt xong ở trên → nạp trước song song.
+        nap_truoc(
+            lambda: self.repo.danh_sach(th, loai, tt, n, off),
+            lambda: self.repo.dem(th, loai, tt),
+            self.repo.thang_neo,
+        )
 
         rows = self.repo.danh_sach(th, loai, tt, n, off)
         dem = self.repo.dem(th, loai, tt)

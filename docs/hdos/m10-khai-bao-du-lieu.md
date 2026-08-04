@@ -278,7 +278,7 @@ cd kafka-flink/hdos-serving
 python tools/seed_build.py --check          # → "OK — 56 bảng khớp cột với silver."
 
 # 2. 183 bất biến (43 cái là của M10, 63 của M06)
-python tools/seed_check.py                  # → "TẤT CẢ BẤT BIẾN ĐỀU ĐẠT (183 kiểm)."
+python tools/seed_check.py                  # → "TẤT CẢ BẤT BIẾN ĐỀU ĐẠT (217 kiểm)."
 
 # 3. Sinh lại và so byte — phải ra ĐÚNG file cũ (rng tất định)
 python tools/seed_build.py && git diff --stat hdos-serving/seed/

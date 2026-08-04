@@ -4,6 +4,8 @@ Trả về THEO THỨ TỰ MỚI → CŨ (bảng đọc từ trên xuống là g
 đường thì tự đảo lại; đừng đổi thứ tự ở đây kẻo bảng và biểu đồ lệch nhau.
 """
 
+from app.shared.song_song import nap_truoc
+
 from ... import data
 from ...common.pagination import paginate
 from .repository import BedCensusRepository
@@ -14,6 +16,9 @@ class BedCensusService:
         self.repo = repo
 
     def _rows_from_gold(self, days: int) -> tuple[list[dict], int] | None:
+        # Hai truy vấn độc lập, cả hai đều chạy → nạp trước song song.
+        nap_truoc(lambda: self.repo.census_daily(days), self.repo.total_beds)
+
         rows = self.repo.census_daily(days)
         tong_giuong = self.repo.total_beds()
         if not rows or not tong_giuong:

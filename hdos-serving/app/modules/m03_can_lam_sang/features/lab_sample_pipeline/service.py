@@ -16,6 +16,9 @@ kia là mốc đã đi qua nên trung tính. Cộng hai bậc cảnh báo = tổ
 quả, trùng card "Mẫu đang xử lý" của /lab/kpis.
 """
 
+from functools import partial
+
+from app.shared.song_song import nap_truoc
 from app.shared.trino_client import dmy
 
 from .repository import SamplePipelineRepository
@@ -35,6 +38,9 @@ class SamplePipelineService:
         self.repo = repo
 
     def sample_pipeline(self) -> dict:
+        # Hai truy vấn độc lập, cả hai đều chạy → nạp trước song song.
+        nap_truoc(self.repo.funnel, partial(self.repo.ngay_bao_cao, "fact_ket_qua_xn"))
+
         row = self.repo.funnel()
         ngay = self.repo.ngay_bao_cao("fact_ket_qua_xn")
         if row is None:

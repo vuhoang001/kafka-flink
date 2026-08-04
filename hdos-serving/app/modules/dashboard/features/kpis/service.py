@@ -84,19 +84,29 @@ class KpisService:
         """
         dt = self.repo.doanh_thu()
         if dt is None:
+            # KHÔNG `return` TRỐNG — `cards` khởi tạo từ `data.KPIS` (mock), nên trả
+            # sớm là để nguyên 2.840 triệu / "84% KH ngày" của mock đứng đó như số
+            # thật. Trước 04/08/2026 nhánh này gần như không bao giờ chạy vì tầng
+            # gold luôn đỡ được; tắt fallback (`GOLD_FALLBACK`) thì nó thành đường
+            # đi thường xuyên và cái mock lộ ra ngay.
+            #
+            # Chưa có phiếu thu nào hôm nay là MỘT SỰ THẬT — hiện 0 và nói rõ, đúng
+            # như card "Lượt khám hôm nay" vẫn làm.
+            cards[1] = {**cards[1], "value": 0, "unit": "triệu",
+                        "trend": "chưa có phiếu thu hôm nay", "status": "info"}
             return
 
-        # ĐƠN VỊ THÍCH ỨNG, KHÔNG ÉP VỀ "TỶ" — sửa 30/07/2026.
+        # ĐƠN VỊ CỐ ĐỊNH "TRIỆU" — 03/08/2026, theo yêu cầu.
         #
-        # Bản cũ luôn làm `round(doanh_thu / 1e9, 2)` với đơn vị "tỷ". Với nguồn
-        # gold (cộng dồn cả kỳ, 66 tỷ) thì đúng, nhưng với nguồn SILVER — doanh
-        # thu MỘT NGÀY của một bệnh viện 50 giường, cỡ mươi triệu — nó cho ra
-        # `0.01 tỷ`, và người xem đọc thành "hệ thống không chạy". Đúng cái bẫy
-        # đã thấy ở màn M06 cũ: 50.861đ hiện thành `0.0 tỷ`.
+        # Bản đầu ép về "tỷ" (`round(doanh_thu / 1e9, 2)`): đúng cho nguồn gold
+        # (cộng dồn cả kỳ, 66 tỷ) nhưng với nguồn SILVER — doanh thu MỘT NGÀY của
+        # bệnh viện 50 giường, cỡ mươi triệu — nó ra `0.01 tỷ` và người xem đọc
+        # thành "hệ thống không chạy". Bản kế tiếp cho `tien()` chọn đơn vị theo
+        # độ lớn, hết "0.0 tỷ" nhưng đẻ ra vấn đề khác: cùng màn hình lúc tỷ lúc
+        # triệu lúc đồng, không so trực tiếp được.
         #
-        # `tien()` chọn đ / triệu / tỷ theo độ lớn nên số LUÔN hiện ra. Dùng chung
-        # helper với M06 (`app/shared/tien.py`) để hai màn không hiện cùng một số
-        # theo hai kiểu.
+        # Nay `tien()` luôn trả "triệu" (xem `app/shared/tien.py`). Vẫn dùng CHUNG
+        # helper đó với M06 để hai màn không hiện cùng một số theo hai kiểu.
         gia_tri, don_vi = tien(dt["doanh_thu"])
 
         if dt["nguon"] != "silver":

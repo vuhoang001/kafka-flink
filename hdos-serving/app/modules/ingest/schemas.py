@@ -1326,10 +1326,21 @@ class FactThuNgan(RawDim):
     ⚠️ KIỂU BOOLEAN, không phải 1/0. SQL viết `WHERE f.la_doanh_thu`, KHÔNG viết
     `= 1` — Trino không so boolean với số nguyên, cả câu hỏng chứ không phải lệch số.
 
-    NĂM CỘT TIỀN, KHÔNG ĐƯỢC CỘNG BỪA VÀO NHAU:
-        thanh_tien = bhyt_tra + bn_tra          (tổng dòng thu)
-        bn_tra     = bncct + bntt               (phần bệnh nhân, tách cùng chi trả / tự trả)
-    Cộng cả 5 cột là đếm phần bệnh nhân ba lần.
+    SÁU CỘT TIỀN, KHÔNG ĐƯỢC CỘNG BỪA VÀO NHAU:
+        thanh_tien = bhyt_tra + bh_tu_tra + bn_tra   (tổng dòng thu)
+        bn_tra     = bncct + bntt                    (phần bệnh nhân, tách cùng chi trả / tự trả)
+    Cộng cả 6 cột là đếm phần bệnh nhân ba lần.
+
+    ⚠️ `bh_tu_tra` TÁCH RA TỪ 03/08/2026 — QUỸ BHYT ≠ BẢO HIỂM TƯ NHÂN.
+    Trước đó bộ sinh đổ 70% doanh thu bảo hiểm tư nhân vào chính `bhyt_tra`, vì hợp
+    đồng chưa có cột nào cho nó. Hậu quả đo trên .60: bảng "Doanh thu theo ngày" báo
+    "Phần BHYT 167,06 triệu" còn biểu đồ phân loại báo nhóm BHYT 107,91 triệu —
+    chênh 60,15 triệu là tiền BH tư nhân bị tính thành tiền quỹ BHYT.
+
+    ⚠️ CỘT NÀY LỆCH KHỎI HỢP ĐỒNG GỐC CỦA ĐỐI TÁC. Dữ liệu thật họ bơm sang sẽ KHÔNG
+    có `bh_tu_tra` → ingest để None và các truy vấn phải `coalesce(..., 0)`. Dòng cũ
+    đã nạp cũng None, và KHÔNG tách ngược lại được: `bhyt_tra` của chúng đã trộn hai
+    nguồn tiền, không còn thông tin để chia lại.
 
     `time_vao_vien` / `time_ra_vien` chép xuống đây theo spec để bảng đứng một mình
     vẫn trả lời được "phiếu này của đợt nằm viện nào" mà không phải join — với ca
@@ -1350,7 +1361,8 @@ class FactThuNgan(RawDim):
     so_phieu: Str                            # số phiếu thu (degenerate), vd PT-2026-04511
     loai_phieu: str                          # Thu tiền | Tạm ứng | Hoàn ứng | Miễn giảm
     thanh_tien: Float | None
-    bhyt_tra: Float | None
+    bhyt_tra: Float | None                   # QUỸ BHYT chi trả — chỉ đối tượng BHYT
+    bh_tu_tra: Float | None = None           # BẢO HIỂM TƯ NHÂN chi trả — xem docstring
     bn_tra: Float | None
     bncct: Float | None                      # bệnh nhân CÙNG CHI TRẢ (phần đồng chi trả BHYT)
     bntt: Float | None                       # bệnh nhân TỰ TRẢ (ngoài phạm vi BHYT)

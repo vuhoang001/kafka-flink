@@ -26,13 +26,12 @@ class PatientsInExamRepository(BaseKcbRepository):
             f"       ON tt.trang_thai_kham_id = f.trang_thai_kham_id "
             f"LEFT JOIN {src.table('dim_phong_ban')} pb "
             f"       ON pb.ma_phong_ban = f.ma_phong_ban ")
-        total = self._count(frm, where)
-        items = self._q(
+        # Đếm tổng và lấy trang chạy SONG SONG — xem `_dem_va_lay`.
+        return self._dem_va_lay(frm, where, (
             f"SELECT f.so_kham_benh_id, "
             f"       bn.ma_benh_nhan, bn.ten_benh_nhan, "
             f"       f.trang_thai_kham_id, tt.trang_thai_kham_desc, "
             f"       pb.ten_phong_ban, f.time_dang_ky_kham, f.time_bat_dau_kham "
             f"{frm}{where} "
             f"ORDER BY bn.ma_benh_nhan, f.so_kham_benh_id "
-            f"OFFSET {offset} LIMIT {page_size}", [])
-        return items, total
+            f"OFFSET {offset} LIMIT {page_size}"))

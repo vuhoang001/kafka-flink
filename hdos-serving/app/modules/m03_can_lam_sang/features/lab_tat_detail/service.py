@@ -20,6 +20,9 @@ tức nó luôn mô tả đúng tập đang hiện trong bảng. Lúc mới mở
 
 import re
 from decimal import ROUND_HALF_UP, Decimal
+from functools import partial
+
+from app.shared.song_song import nap_truoc
 
 from .repository import TatDetailRepository
 
@@ -60,10 +63,18 @@ class TatDetailService:
         page: int = 1,
         page_size: int = 20,
     ) -> dict:
-        ngay_bao_cao = self.repo.ngay_bao_cao("fact_ket_qua_xn")
+        # `ngay_xem` chỉ dựa vào tham số URL nên tính được TRƯỚC khi hỏi Trino —
+        # nhờ vậy hai truy vấn vốn không liên quan gì nhau chạy được cùng lượt
+        # thay vì nối đuôi.
         ngay_xem = (ngay or "").strip()[:10]
         if ngay_xem and not NGAY_RE.match(ngay_xem):
             ngay_xem = ""
+        nap_truoc(
+            partial(self.repo.ngay_bao_cao, "fact_ket_qua_xn"),
+            partial(self.repo.tat_tung_ca, ngay_xem or None),
+        )
+
+        ngay_bao_cao = self.repo.ngay_bao_cao("fact_ket_qua_xn")
 
         rows = self.repo.tat_tung_ca(ngay_xem or None)
         if rows is None:

@@ -93,11 +93,21 @@ seed-reset-60:
 	@test -n "$(INGEST_API_KEY)" || { echo 'Thiếu INGEST_API_KEY — xem chú thích trong Makefile'; exit 1; }
 	@$(S60_ENV) $(S60_PY)/seed_reset.py --base-url $(S60_URL)
 
-# Đổ nhanh một mẻ nghiệp vụ "hôm nay" lên 10 bảng fact. SIM_BURST đổi số nhịp.
+# Đổ nhanh một mẻ nghiệp vụ "hôm nay" lên 14 bảng fact. SIM_BURST đổi số nhịp.
 sim-60:
 	@test -n "$(INGEST_API_KEY)" || { echo 'Thiếu INGEST_API_KEY — xem chú thích trong Makefile'; exit 1; }
 	@cd hdos-serving && SIM_API_BASE=$(S60_URL) SIM_TRINO_HOST=$(S60_HOST) \
 		.venv/bin/python tools/simulator.py --burst $${SIM_BURST:-300}
+
+# KIỂM LIÊN THÔNG sau khi bơm — chạy ngay sau `sim-60`.
+#
+# Simulator nay sinh theo NHÂN QUẢ (lượt khám → chỉ định CLS → nhập viện → mổ →
+# tiền → hồ sơ BHYT). Bộ kiểm này chứng minh các mối nối đó không đứt: mỗi đợt nội
+# trú truy được về lượt khám đã chốt nhập viện, mỗi đồng doanh thu ứng với một dịch
+# vụ đã làm, không bệnh nhân nào ở hai chỗ cùng lúc. Không có nó thì "dữ liệu liên
+# thông" chỉ là lời hứa — đúng bài học của `seed_check.py` với bộ seed.
+sim-check-60:
+	@cd hdos-serving && SIM_TRINO_HOST=$(S60_HOST) .venv/bin/python tools/sim_check.py
 
 # Vòng lặp realtime — chạy nền cho tới khi Ctrl+C.
 sim-60-loop:

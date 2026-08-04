@@ -1,5 +1,7 @@
 """Business logic /kpis — dựng 4 card + status; rơi về mock khi silver trống."""
 
+from app.shared.song_song import nap_truoc
+
 from ... import data
 from ...common.status import status
 from .repository import KpisRepository
@@ -10,6 +12,16 @@ class KpisService:
         self.repo = repo
 
     def kpis(self) -> list[dict]:
+        # 4 card = 4 truy vấn độc lập, câu nào cũng chạy dù nhánh `if` bên dưới có
+        # ra sao. Nạp trước song song để 4 đoạn phía dưới trúng cache — logic giữ
+        # nguyên. Xem `app/shared/song_song.py`.
+        nap_truoc(
+            self.repo.count_visits_today,
+            self.repo.wait_avg_today,
+            self.repo.count_emergency_today,
+            self.repo.max_wait_today,
+        )
+
         cards: list[dict] = []
 
         rows = self.repo.count_visits_today()

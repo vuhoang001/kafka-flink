@@ -1,54 +1,54 @@
 ma_nhan_vien,ten_nhan_vien,vai_tro,khoa,ma_khoa,gioi_tinh
-NV001,Cao Thị Bích Hiền,BS điều trị,Cấp cứu,PB001,Nữ
-NV002,Đặng Thị Hoài Chi,BS điều trị,Sản khoa,PB002,Nữ
-NV003,Huỳnh Bá Quân,BS điều trị,Nhi khoa,PB003,Nam
-NV004,Phan Gia Đạo,BS điều trị,Ung bướu,PB004,Nam
-NV005,Dương Đức Phúc,BS điều trị,Tim mạch,PB005,Nam
-NV006,Lê Thị Kim Tú,BS điều trị,Khám bệnh,PB006,Nữ
-NV007,Lý Thị Kiều,BS điều trị,Nội tổng hợp,PB007,Nữ
-NV008,Dương Thị Bích Quyên,BS điều trị,Cấp cứu,PB001,Nữ
-NV009,Dương Thị Ngọc Thu,BS điều trị,Sản khoa,PB002,Nữ
-NV010,Phan Thị Thu Bích,BS điều trị,Nhi khoa,PB003,Nữ
-NV011,Đinh Thị Trang,BS điều trị,Ung bướu,PB004,Nữ
-NV012,Phan Thị Đài,BS điều trị,Tim mạch,PB005,Nữ
-NV013,Phan Thị Bích Quyên,BS điều trị,Khám bệnh,PB006,Nữ
-NV014,Hồ Văn Lợi,BS điều trị,Nội tổng hợp,PB007,Nam
-NV015,Vũ Đức Đạo,BS điều trị,Cấp cứu,PB001,Nam
-NV016,Hoàng Thị Kim Mai,BS điều trị,Sản khoa,PB002,Nữ
-NV017,Võ Văn Lộc,BS điều trị,Nhi khoa,PB003,Nam
-NV018,Đặng Gia Nhật,BS điều trị,Ung bướu,PB004,Nam
-NV019,Bùi Thị Ngọc Nguyệt,BS điều trị,Tim mạch,PB005,Nữ
-NV020,Đỗ Quang Khang,BS điều trị,Khám bệnh,PB006,Nam
-NV021,Hoàng Thị Ngọc Dung,BS phẫu thuật,Cấp cứu,PB001,Nữ
-NV022,Trần Thị Ngọc Mai,BS phẫu thuật,Sản khoa,PB002,Nữ
-NV023,Nguyễn Quang Thịnh,BS phẫu thuật,Nhi khoa,PB003,Nam
-NV024,Trịnh Thị Hoài My,BS phẫu thuật,Ung bướu,PB004,Nữ
-NV025,Mai Hữu Nam,BS phẫu thuật,Tim mạch,PB005,Nam
-NV026,Phạm Thị Ngọc Bích,BS phẫu thuật,Khám bệnh,PB006,Nữ
-NV027,Lý Minh Quân,BS phẫu thuật,Nội tổng hợp,PB007,Nam
-NV028,Hồ Đức Hưng,BS phẫu thuật,Cấp cứu,PB001,Nam
-NV029,Đặng Minh Hưng,BS gây mê,Cấp cứu,PB001,Nam
-NV030,Trần Hữu Trung,BS gây mê,Sản khoa,PB002,Nam
-NV031,Bùi Thị Ngọc Dung,BS gây mê,Nhi khoa,PB003,Nữ
-NV032,Huỳnh Thị Hoài Mai,BS gây mê,Ung bướu,PB004,Nữ
-NV033,Đặng Thị Bích Yến,BS gây mê,Tim mạch,PB005,Nữ
-NV034,Hoàng Văn Tùng,BS đọc,Cấp cứu,PB001,Nam
-NV035,Lý Thị Bích Trinh,BS đọc,Sản khoa,PB002,Nữ
-NV036,Phạm Bá Hoà,BS đọc,Nhi khoa,PB003,Nam
-NV037,Phan Văn Quân,BS đọc,Ung bướu,PB004,Nam
-NV038,Trần Văn Thắng,KTV,Cấp cứu,PB001,Nam
-NV039,Hồ Văn Khang,KTV,Sản khoa,PB002,Nam
-NV040,Phạm Thị Bích Tú,KTV,Nhi khoa,PB003,Nữ
-NV041,Nguyễn Hữu Nhật,KTV,Ung bướu,PB004,Nam
-NV042,Bùi Thị Thu Ngọc,KTV,Tim mạch,PB005,Nữ
-NV043,Huỳnh Thị Kim Ngọc,Điều dưỡng,Cấp cứu,PB001,Nữ
-NV044,Trần Thị Nhung,Điều dưỡng,Sản khoa,PB002,Nữ
-NV045,Bùi Bá Anh,Điều dưỡng,Nhi khoa,PB003,Nam
-NV046,Trần Thị Ngọc Nhi,Điều dưỡng,Ung bướu,PB004,Nữ
-NV047,Huỳnh Đức Hoà,Điều dưỡng,Tim mạch,PB005,Nam
-NV048,Phan Văn Thắng,Điều dưỡng,Khám bệnh,PB006,Nam
-NV049,Ngô Đức Đạo,Điều dưỡng,Nội tổng hợp,PB007,Nam
-NV050,Đỗ Thị Ngọc Tú,Điều dưỡng,Cấp cứu,PB001,Nữ
+NV001,Hồ Thị Bích Chi,BS điều trị,Cấp cứu,PB001,Nữ
+NV002,Vũ Đức Đạo,BS điều trị,Sản khoa,PB002,Nam
+NV003,Hoàng Thị Kim Mai,BS điều trị,Nhi khoa,PB003,Nữ
+NV004,Võ Văn Lộc,BS điều trị,Ung bướu,PB004,Nam
+NV005,Đặng Gia Nhật,BS điều trị,Tim mạch,PB005,Nam
+NV006,Bùi Thị Ngọc Nguyệt,BS điều trị,Khám bệnh,PB006,Nữ
+NV007,Đỗ Quang Khang,BS điều trị,Nội tổng hợp,PB007,Nam
+NV008,Hoàng Thị Ngọc Dung,BS điều trị,Cấp cứu,PB001,Nữ
+NV009,Trần Thị Ngọc Mai,BS điều trị,Sản khoa,PB002,Nữ
+NV010,Nguyễn Quang Thịnh,BS điều trị,Nhi khoa,PB003,Nam
+NV011,Trịnh Thị Hoài My,BS điều trị,Ung bướu,PB004,Nữ
+NV012,Mai Hữu Nam,BS điều trị,Tim mạch,PB005,Nam
+NV013,Phạm Thị Ngọc Bích,BS điều trị,Khám bệnh,PB006,Nữ
+NV014,Lý Minh Quân,BS điều trị,Nội tổng hợp,PB007,Nam
+NV015,Hồ Đức Hưng,BS điều trị,Cấp cứu,PB001,Nam
+NV016,Đặng Minh Hưng,BS điều trị,Sản khoa,PB002,Nam
+NV017,Trần Hữu Trung,BS điều trị,Nhi khoa,PB003,Nam
+NV018,Bùi Thị Ngọc Dung,BS phẫu thuật,Cấp cứu,PB001,Nữ
+NV019,Huỳnh Thị Hoài Mai,BS phẫu thuật,Sản khoa,PB002,Nữ
+NV020,Đặng Thị Bích Yến,BS phẫu thuật,Nhi khoa,PB003,Nữ
+NV021,Hoàng Văn Tùng,BS phẫu thuật,Ung bướu,PB004,Nam
+NV022,Lý Thị Bích Trinh,BS phẫu thuật,Tim mạch,PB005,Nữ
+NV023,Phạm Bá Hoà,BS phẫu thuật,Khám bệnh,PB006,Nam
+NV024,Phan Văn Quân,BS phẫu thuật,Nội tổng hợp,PB007,Nam
+NV025,Trần Văn Thắng,BS phẫu thuật,Cấp cứu,PB001,Nam
+NV026,Hồ Văn Khang,BS gây mê,Cấp cứu,PB001,Nam
+NV027,Phạm Thị Bích Tú,BS gây mê,Sản khoa,PB002,Nữ
+NV028,Nguyễn Hữu Nhật,BS gây mê,Nhi khoa,PB003,Nam
+NV029,Bùi Thị Thu Ngọc,BS gây mê,Ung bướu,PB004,Nữ
+NV030,Huỳnh Thị Kim Ngọc,BS gây mê,Tim mạch,PB005,Nữ
+NV031,Trần Thị Nhung,BS đọc,Cấp cứu,PB001,Nữ
+NV032,Bùi Bá Anh,BS đọc,Sản khoa,PB002,Nam
+NV033,Trần Thị Ngọc Nhi,BS đọc,Nhi khoa,PB003,Nữ
+NV034,Huỳnh Đức Hoà,BS đọc,Ung bướu,PB004,Nam
+NV035,Phan Văn Thắng,KTV,Cấp cứu,PB001,Nam
+NV036,Ngô Đức Đạo,KTV,Sản khoa,PB002,Nam
+NV037,Đỗ Thị Ngọc Tú,KTV,Nhi khoa,PB003,Nữ
+NV038,Ngô Thị Bích Lan,KTV,Ung bướu,PB004,Nữ
+NV039,Cao Thị Bích Thu,KTV,Tim mạch,PB005,Nữ
+NV040,Đỗ Hữu Tiến,Điều dưỡng,Cấp cứu,PB001,Nam
+NV041,Bùi Thị Hoài Dung,Điều dưỡng,Sản khoa,PB002,Nữ
+NV042,Trần Thị Mai,Điều dưỡng,Nhi khoa,PB003,Nữ
+NV043,Lý Văn Đạo,Điều dưỡng,Ung bướu,PB004,Nam
+NV044,Hoàng Đức Hoà,Điều dưỡng,Tim mạch,PB005,Nam
+NV045,Lê Minh Trung,Điều dưỡng,Khám bệnh,PB006,Nam
+NV046,Mai Đức Lợi,Điều dưỡng,Nội tổng hợp,PB007,Nam
+NV047,Võ Gia Đông,Điều dưỡng,Cấp cứu,PB001,Nam
+NV048,Bùi Bá Hưng,Điều dưỡng,Sản khoa,PB002,Nam
+NV049,Nguyễn Thị Hoài Chi,Điều dưỡng,Nhi khoa,PB003,Nữ
+NV050,Ngô Văn Hải,Điều dưỡng,Ung bướu,PB004,Nam
 NV051,Nguyễn Quang Hưng,Kế toán viện phí,Nhi khoa,PB003,Nam
 NV052,Hồ Quang Phước,Kế toán viện phí,Ung bướu,PB004,Nam
 NV053,Hoàng Thị Hà,Kế toán viện phí,Tim mạch,PB005,Nữ

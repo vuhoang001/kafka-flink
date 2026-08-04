@@ -273,7 +273,7 @@ cd kafka-flink/hdos-serving
 python tools/seed_build.py --check          # → "OK — 56 bảng khớp cột với silver."
 
 # 2. 183 bất biến (63 cái là của M06)
-python tools/seed_check.py                  # → "TẤT CẢ BẤT BIẾN ĐỀU ĐẠT (183 kiểm)."
+python tools/seed_check.py                  # → "TẤT CẢ BẤT BIẾN ĐỀU ĐẠT (217 kiểm)."
 
 # 3. Hợp đồng ingest với bên dựng DAG còn nguyên
 python tools/check_ingest_contract.py       # → "HỢP ĐỒNG NGUYÊN VẸN" (56 bảng)

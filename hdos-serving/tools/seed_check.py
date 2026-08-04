@@ -11,7 +11,7 @@ tập giao nhau đều 50/50, trông như liên thông hoàn hảo, trong khi th
 BÃO HOÀ (34 lượt khám và 33 ca mổ mỗi người) và ca mổ bốc bệnh nhân ngẫu nhiên
 chứ không gắn với đợt nội trú nào.
 
-Bốn nhóm kiểm, mỗi nhóm chặn một loại lỗi khác nhau:
+Năm nhóm kiểm, mỗi nhóm chặn một loại lỗi khác nhau:
 
   A. TOÀN VẸN THAM CHIẾU — mọi khoá ngoại trỏ tới một dòng dim có thật.
      Chặn: join ra rỗng, LEFT JOIN ra cột NULL trên giao diện.
@@ -25,14 +25,28 @@ Bốn nhóm kiểm, mỗi nhóm chặn một loại lỗi khác nhau:
   D. NHẤT QUÁN NỘI TẠI — trạng thái khớp mốc thời gian, tồn kho khớp tiêu hao.
      Chặn: bản ghi tự mâu thuẫn (khai đã trả kết quả mà mọi mốc XN đều NULL).
 
+  E. HỢP LÝ NGHIỆP VỤ — khoa khớp tuổi/giới, dịch vụ mổ khớp chuyên khoa, không ai
+     ở hai chỗ cùng lúc. Chặn: dữ liệu KHÔNG mâu thuẫn nhưng KHÔNG XẢY RA ĐƯỢC
+     ngoài đời — bé 4 tuổi nằm Nội tổng hợp, "mổ lấy thai" cho bệnh nhân nam, kíp
+     mổ 7 vai trò mà chỉ 4 người. Bốn nhóm trên đều báo xanh với những dòng đó.
+
 PASS = in "TẤT CẢ BẤT BIẾN ĐỀU ĐẠT" và thoát 0.
+
+⚠️ FILE NÀY CHỈ KIỂM BỘ SEED, TRÊN CSV, TRƯỚC KHI NẠP. Dữ liệu do `simulator.py`
+bơm thêm KHÔNG đi qua đây — nó chỉ tồn tại sau khi đã vào kho, nên có bộ kiểm
+riêng cùng tinh thần:
+
+    python tools/sim_check.py        # bất biến LIÊN THÔNG của dữ liệu simulator
+
+Hai bộ chặn hai loại lỗi khác nhau và không thay thế nhau: file này chặn bộ nền
+sinh sai, `sim_check.py` chặn các module nói ngược nhau sau khi bơm.
 """
 
 import argparse
 import csv
 import sys
 from collections import Counter, defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 # Ngày neo lấy TỪ CHÍNH bộ sinh, không chép lại thành hằng số thứ hai ở đây: hai
@@ -581,18 +595,36 @@ def main() -> int:
 
     # ── M06: nhất quán nội tại ───────────────────────────────────────────────
     #
-    # NĂM CỘT TIỀN CỦA `fact_thu_ngan` PHẢI CỘNG ĐÚNG. Đây là bất biến quan trọng
-    # nhất của bảng: chúng là năm cột RIÊNG chứ không phải một cột và bốn cột dẫn
+    # SÁU CỘT TIỀN CỦA `fact_thu_ngan` PHẢI CỘNG ĐÚNG. Đây là bất biến quan trọng
+    # nhất của bảng: chúng là sáu cột RIÊNG chứ không phải một cột và năm cột dẫn
     # xuất, nên chỉ cần một lần làm tròn lệch là báo cáo BHYT và báo cáo doanh thu
     # cộng ra hai con số khác nhau — mà không phép kiểm nào của SQL bắt được.
+    #
+    # `bh_tu_tra` thêm 03/08/2026 (quỹ BHYT ≠ bảo hiểm tư nhân). CSV cũ chưa có cột
+    # này nên đọc bằng `.get(..., 0)` — thiếu cột là dữ liệu cũ, không phải hỏng.
+    def _f(r, k):
+        return float(r.get(k) or 0)
+
     lech_tien = [r["id_thu_ngan"] for r in tn
-                 if abs(float(r["thanh_tien"]) - float(r["bhyt_tra"])
-                        - float(r["bncct"]) - float(r["bntt"])) > 0.5
-                 or abs(float(r["bn_tra"]) - float(r["bncct"])
-                        - float(r["bntt"])) > 0.5]
+                 if abs(_f(r, "thanh_tien") - _f(r, "bhyt_tra") - _f(r, "bh_tu_tra")
+                        - _f(r, "bncct") - _f(r, "bntt")) > 0.5
+                 or abs(_f(r, "bn_tra") - _f(r, "bncct") - _f(r, "bntt")) > 0.5]
     kiem(not lech_tien,
-         "M06: thanh_tien ≠ bhyt_tra + bncct + bntt (hoặc bn_tra ≠ bncct + bntt) — "
-         + "; ".join(lech_tien[:3]))
+         "M06: thanh_tien ≠ bhyt_tra + bh_tu_tra + bncct + bntt "
+         "(hoặc bn_tra ≠ bncct + bntt) — " + "; ".join(lech_tien[:3]))
+
+    # QUỸ BHYT VÀ BẢO HIỂM TƯ NHÂN KHÔNG ĐƯỢC LẪN VÀO NHAU (03/08/2026). Đây chính
+    # là lỗi đã lọt ra production: phiếu của đối tượng "BH tư nhân" mang `bhyt_tra`
+    # khác 0, làm cột "Phần BHYT" trên dashboard cộng thêm 60,15 triệu không phải
+    # của quỹ BHYT. Bất biến này chặn nó tái diễn.
+    dt_bhyt = {r["doi_tuong_key"] for r in T["dim_doi_tuong_thanh_toan"]
+               if (r.get("ten_doi_tuong") or "").strip() == "BHYT"}
+    lan_bh = [r["id_thu_ngan"] for r in tn
+              if (r["doi_tuong_key"] not in dt_bhyt and _f(r, "bhyt_tra") > 0)
+              or (r["doi_tuong_key"] in dt_bhyt and _f(r, "bh_tu_tra") > 0)]
+    kiem(not lan_bh,
+         "M06: tiền quỹ BHYT lẫn với bảo hiểm tư nhân (bhyt_tra khác 0 ở đối tượng "
+         "không phải BHYT, hoặc ngược lại) — " + "; ".join(lan_bh[:3]))
     # Cột DẪN XUẤT được lưu tường minh ⇒ phải canh, đúng như `phan_loai_su_co` của
     # M10: trôi khỏi cột gốc thì mọi con số doanh thu sai mà bảng vẫn hiện bình thường.
     kiem(all((r["la_doanh_thu"] == "true") == (r["loai_phieu"] == "Thu tiền") for r in tn),
@@ -731,6 +763,111 @@ def main() -> int:
          "M09: không ca trực nào thiếu người — thẻ 'Thiếu ca trực' luôn bằng 0")
     kiem(any(r["la_vang_mat"] == "true" for r in ttlv),
          "M09: không trạng thái nào được đánh dấu vắng mặt")
+
+    # ── E. HỢP LÝ NGHIỆP VỤ ──────────────────────────────────────────────────
+    # Bốn nhóm trên chỉ hỏi "dữ liệu có TỰ MÂU THUẪN không". Nhóm này hỏi câu khác:
+    # dữ liệu KHÔNG mâu thuẫn nhưng có ĐÚNG VỚI ĐỜI THẬT không. Bộ seed trước đó
+    # đạt cả 202 bất biến ở trên trong khi vẫn chứa: bé 4 tuổi nằm Nội tổng hợp,
+    # cụ ông 72 tuổi khám ở Nhi khoa, bệnh nhân NAM nằm khoa Sản, "mổ lấy thai"
+    # cho bé trai 9 tuổi, kíp mổ 7 vai trò mà chỉ 4 người, hai ca mổ chồng giờ
+    # trong cùng phòng OR_02, và 320/387 lượt khám do bác sĩ khoa khác khám.
+    #
+    # Khoá ngoại đều hợp lệ nên không nhóm nào ở trên bắt được — nhưng mở màn hình
+    # ra là thấy sai ngay, và một con số sai kiểu đó làm người dùng nghi ngờ luôn
+    # cả những con số đúng nằm cạnh nó. Vì vậy đây là nhóm kiểm riêng.
+    print("E. HỢP LÝ NGHIỆP VỤ (tuổi · giới · chuyên khoa · lịch mổ)")
+
+    TUOI_NHI, TUOI_SINH_DE = 16, (15, 50)
+    KHOA_NHI, KHOA_SAN = "PB003", "PB002"
+    bn_ho_so = {r["ma_benh_nhan"]: r for r in T["dim_benh_nhan"]}
+    nv_ho_so = {r["ma_nhan_vien"]: r for r in T["dim_nhan_vien"]}
+
+    def _tuoi(ma):
+        s = date.fromisoformat(bn_ho_so[ma]["ngay_sinh"])
+        return ANCHOR.year - s.year - ((ANCHOR.month, ANCHOR.day) < (s.month, s.day))
+
+    def _san_phu(ma):
+        return (bn_ho_so[ma]["gioi_tinh"] == "Nữ"
+                and TUOI_SINH_DE[0] <= _tuoi(ma) <= TUOI_SINH_DE[1])
+
+    # E1. Khoa khớp tuổi và giới -----------------------------------------------
+    kiem(all(_tuoi(r["ma_benh_nhan"]) < TUOI_NHI for r in dt
+             if r["ma_phong_ban"] == KHOA_NHI),
+         "E: có bệnh nhân TỪ 16 TUỔI TRỞ LÊN nằm khoa Nhi")
+    kiem(all(r["ma_phong_ban"] == KHOA_NHI for r in dt
+             if _tuoi(r["ma_benh_nhan"]) < TUOI_NHI),
+         "E: có bệnh nhi DƯỚI 16 TUỔI nằm khoa người lớn")
+    kiem(all(_san_phu(r["ma_benh_nhan"]) for r in dt if r["ma_phong_ban"] == KHOA_SAN),
+         "E: có bệnh nhân KHÔNG PHẢI sản phụ (nam / ngoài tuổi sinh đẻ) nằm khoa Sản")
+    kiem(all(_tuoi(r["benh_nhan_ma"]) < TUOI_NHI for r in kcb
+             if r["ma_phong_ban"] == KHOA_NHI),
+         "E: có người lớn KHÁM ở khoa Nhi")
+    # Ca CẤP CỨU không xét: phòng cấp cứu tiếp nhận mọi lứa tuổi, trẻ vào cấp cứu
+    # thì khám ở đó rồi mới chuyển khoa Nhi — đó là luồng thật, không phải lỗi.
+    kiem(all(r["ma_phong_ban"] == KHOA_NHI for r in kcb
+             if _tuoi(r["benh_nhan_ma"]) < TUOI_NHI and r["is_ca_cap_cuu"] != "true"),
+         "E: có trẻ dưới 16 tuổi KHÁM ở khoa người lớn")
+
+    # E2. Nhân sự đúng khoa ----------------------------------------------------
+    kiem(all(nv_ho_so[r["ma_bac_si_dt"]]["ma_khoa"] == r["ma_phong_ban"] for r in dt),
+         "E: bác sĩ điều trị KHÔNG thuộc khoa của đợt nội trú")
+    kiem(all(nv_ho_so[r["ma_nhan_vien"]]["ma_khoa"] == r["ma_phong_ban"]
+             for r in kcb if r["ma_nhan_vien"]),
+         "E: bác sĩ khám KHÔNG thuộc khoa của lượt khám")
+
+    # E3. Ca mổ: dịch vụ hợp chuyên khoa, hợp giới tính -------------------------
+    PT_THEO_KHOA = {"PB001": {"DV_PT05", "DV_PT06", "DV_PT08"},
+                    "PB002": {"DV_PT03"},
+                    "PB003": {"DV_PT05", "DV_PT06"},
+                    "PB004": {"DV_PT07", "DV_PT01"},
+                    "PB005": {"DV_PT04", "DV_PT02"},
+                    "PB007": {"DV_PT01", "DV_PT05", "DV_PT08"}}
+    kiem(all(r["ma_dich_vu"] in PT_THEO_KHOA.get(r["ma_phong_ban"], set()) for r in pt),
+         "E: ca mổ có dịch vụ KHÔNG thuộc chuyên khoa của khoa mổ")
+    kiem(all(_san_phu(r["benh_nhan_ma"]) for r in pt if r["ma_dich_vu"] == "DV_PT03"),
+         "E: MỔ LẤY THAI cho bệnh nhân nam hoặc ngoài tuổi sinh đẻ")
+
+    # E4. Kíp mổ và phòng mổ: không ai ở hai chỗ cùng lúc -----------------------
+    VAI_KIP = ["bac_si_pt", "phu_mo_1", "phu_mo_2", "bac_si_gay_me",
+               "phu_me_1", "phu_me_2", "dieu_duong"]
+    kiem(all(len({r[k] for k in VAI_KIP if r[k]}) == len([k for k in VAI_KIP if r[k]])
+             for r in pt),
+         "E: một người giữ HAI VAI TRÒ trong cùng một kíp mổ")
+
+    def _chong_gio(khoa_lay):
+        theo = defaultdict(list)
+        for r in pt:
+            t1 = datetime.fromisoformat(r["time_bat_dau_phau_thuat"])
+            t2 = (datetime.fromisoformat(r["time_ket_thuc_phau_thuat"])
+                  if r["time_ket_thuc_phau_thuat"] else t1 + timedelta(
+                      minutes=int(float(r["time_tieu_chuan_phau_thuat"]))))
+            for ma in khoa_lay(r):
+                theo[ma].append((t1, t2, r["ca_phau_thuat_id"]))
+        for ma, iv in theo.items():
+            iv.sort()
+            for a, b_ in zip(iv, iv[1:]):
+                if b_[0] < a[1] and a[2] != b_[2]:
+                    return False
+        return True
+
+    kiem(_chong_gio(lambda r: [r["ma_phong_mo"]]),
+         "E: hai ca mổ CHỒNG GIỜ trong cùng một phòng mổ")
+    kiem(_chong_gio(lambda r: [r[k] for k in VAI_KIP if r[k]]),
+         "E: một người tham gia hai ca mổ CHỒNG GIỜ")
+
+    # E5. Chẩn đoán khớp giới tính và tuổi --------------------------------------
+    ICD_SAN_KHOA, ICD_CHI_NU = {"O80", "O82"}, {"O80", "O82", "C50.9"}
+    kiem(all(bn_ho_so[r["ma_benh_nhan"]]["gioi_tinh"] == "Nữ" for r in hs
+             if r["ma_benh_chinh"] in ICD_CHI_NU),
+         "E: chẩn đoán chỉ có ở nữ (sản khoa / u vú) gắn cho bệnh nhân NAM")
+    kiem(all(_san_phu(r["ma_benh_nhan"]) for r in hs
+             if r["ma_benh_chinh"] in ICD_SAN_KHOA),
+         "E: chẩn đoán SẢN KHOA gắn cho bệnh nhân ngoài tuổi sinh đẻ")
+
+    # E6. Mốc kết thúc lượt khám là mốc CUỐI CÙNG ------------------------------
+    kiem(all(not (r["time_hoan_thanh"] and r["time_tra_ket_qua_xn"]
+                  and r["time_hoan_thanh"] < r["time_tra_ket_qua_xn"]) for r in kcb),
+         "E: lượt khám 'hoàn thành' TRƯỚC khi có kết quả xét nghiệm")
 
     # ── Kết luận ─────────────────────────────────────────────────────────────
     print()

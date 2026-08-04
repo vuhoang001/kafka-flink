@@ -21,9 +21,12 @@ Bộ lọc trong drawer THU HẸP tập của card, không đổi sang tập kh�
 biết mình đang xem một phần của bao nhiêu.
 """
 
+from functools import partial
+
 from fastapi import HTTPException
 
 from app.shared import gold
+from app.shared.song_song import nap_truoc
 
 from ..stock_kpis.service import _dmy
 from ..stock_list.service import (
@@ -75,6 +78,19 @@ class KpiDetailService:
         }
         n = gold.safe_limit(limit, default=TRANG_MAC_DINH, maximum=TRANG_TRAN)
         off = max(0, int(offset or 0))
+        # 4 truy vấn của lượt này độc lập nhau: ngày chốt kho + 3 câu của ĐÚNG
+        # nhánh sẽ chạy (`lo_ai` đã chốt ở trên nên biết trước là nhánh nào). Chỉ
+        # nạp nhánh được chọn — nạp cả hai là chạy thừa nguyên một nửa.
+        if lo_ai == LOAI_CAN_DATE:
+            cua_nhanh = (partial(self.repo.theo_lo, loc, n, off),
+                         partial(self.repo.dem_lo, loc),
+                         partial(self.repo.dem_lo, {}))
+        else:
+            cua_nhanh = (partial(self.repo.theo_ma, lo_ai, loc, n, off),
+                         partial(self.repo.dem_ma, lo_ai, loc),
+                         partial(self.repo.dem_ma, lo_ai, {}))
+        nap_truoc(self.repo.ngay_chot, *cua_nhanh)
+
         ngay = self.repo.ngay_chot()
         ket = {
             "items": [], "lo": [], "loai": lo_ai, "loai_label": NHAN[lo_ai],

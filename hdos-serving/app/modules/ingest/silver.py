@@ -886,8 +886,14 @@ TABLE_SPECS = {
         # NGUỒN DOANH THU DUY NHẤT. `la_doanh_thu` là BOOLEAN — SQL viết
         # `WHERE f.la_doanh_thu`, KHÔNG `= 1` (Trino không so bool với số).
         #
-        # Năm cột tiền có quan hệ, đừng cộng bừa:
-        #     thanh_tien = bhyt_tra + bn_tra ;  bn_tra = bncct + bntt
+        # Sáu cột tiền có quan hệ, đừng cộng bừa:
+        #     thanh_tien = bhyt_tra + bh_tu_tra + bn_tra ;  bn_tra = bncct + bntt
+        #
+        # `bh_tu_tra` thêm 03/08/2026 — QUỸ BHYT ≠ BẢO HIỂM TƯ NHÂN (xem
+        # `schemas.py: ThuNgan`). Cột này KHÔNG có trong dữ liệu đối tác và không có
+        # ở dòng nạp trước ngày đó → mọi truy vấn phải `coalesce(bh_tu_tra, 0)`.
+        # Bảng Iceberg đang chạy tự nhận cột mới qua `update_schema().union_by_name()`
+        # ở cuối file, không cần ALTER tay.
         "key": "id_thu_ngan",
         "cols": [
             ("id_thu_ngan", pa.string(), _str),          # PK bên gửi, vd TN20260727-00001
@@ -904,7 +910,8 @@ TABLE_SPECS = {
             ("so_phieu", pa.string(), _str),             # degenerate, vd PT-2026-04511
             ("loai_phieu", pa.string(), _str),           # Thu tiền|Tạm ứng|Hoàn ứng|Miễn giảm
             ("thanh_tien", pa.float64(), _float),
-            ("bhyt_tra", pa.float64(), _float),
+            ("bhyt_tra", pa.float64(), _float),          # QUỸ BHYT chi trả
+            ("bh_tu_tra", pa.float64(), _float),         # BẢO HIỂM TƯ NHÂN chi trả
             ("bn_tra", pa.float64(), _float),
             ("bncct", pa.float64(), _float),             # bệnh nhân cùng chi trả
             ("bntt", pa.float64(), _float),              # bệnh nhân tự trả

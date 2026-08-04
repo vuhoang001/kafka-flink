@@ -16,6 +16,8 @@ def inpatients(
     page: int = Query(1, ge=1, description="Trang hiện tại (1-based)"),
     page_size: int = Query(20, ge=1, le=100, description="Số dòng mỗi trang"),
     q: str | None = Query(None, description="Tìm theo tên hoặc mã bệnh nhân (khớp một phần)"),
+    bac_si: str | None = Query(
+        None, description="Tìm theo tên hoặc mã bác sĩ điều trị (khớp một phần)"),
     khoa: str | None = Query(None, description="Tên khoa (khớp đúng)"),
     nguy_kich: bool | None = Query(None, description="Chỉ ca nguy kịch (true) / không (false)"),
     nhap_hom_nay: bool | None = Query(
@@ -34,4 +36,4 @@ def inpatients(
     để xem riêng những ca chưa được gán giường.
     """
     return svc.inpatients(page, page_size, sort, q, khoa, nguy_kich,
-                          nhap_hom_nay, tu_ngay, den_ngay, co_giuong)
+                          nhap_hom_nay, tu_ngay, den_ngay, co_giuong, bac_si)

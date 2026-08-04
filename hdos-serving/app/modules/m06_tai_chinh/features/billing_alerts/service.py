@@ -15,6 +15,7 @@ phải tự tra quy trình, và mỗi người tra ra một cách xử lý khác
 """
 
 from app.shared import gold
+from app.shared.song_song import nap_truoc
 from app.shared.tien import nhan_tien
 from .repository import BillingAlertsRepository
 
@@ -26,21 +27,33 @@ class BillingAlertsService:
     def __init__(self, repo: BillingAlertsRepository):
         self.repo = repo
 
-    def alerts(self, ngay=None, ma_phong_ban=None, limit=None, offset=None) -> dict:
+    def alerts(self, ngay=None, ma_phong_ban=None, limit=None, offset=None, q=None) -> dict:
         n = gold.safe_limit(limit, default=TRANG_MAC_DINH, maximum=TRANG_TRAN)
         off = max(0, int(offset or 0))
         khoa = gold.safe_str(ma_phong_ban) if ma_phong_ban else None
+        # `safe_str` nhân đôi nháy đơn — bắt buộc, vì `q` là chữ người dùng gõ và
+        # nó được ghép thẳng vào literal SQL. Cắt khoảng trắng trước khi kiểm rỗng:
+        # gõ vài dấu cách rồi xoá là một chuỗi "có nội dung" theo `if q`, và bộ lọc
+        # LIKE '%   %' im lặng cắt sạch bảng.
+        tim = gold.safe_str(q.strip()) if q and q.strip() else None
         # Ngày do người dùng chọn phải đúng dạng ISO trước khi ghép vào `DATE '…'`:
         # chuỗi lạ là LỖI CÚ PHÁP SQL, cả câu hỏng chứ không phải lọc trượt.
         chon = gold.safe_date(ngay, "ngay") if ngay else None
         neo = self.repo.ngay_doi_soat_moi()
         dang_xem = chon or neo
 
-        rows = self.repo.danh_sach(dang_xem, khoa, n, off)
-        tong = self.repo.tong_hop(dang_xem, khoa)
+        # Hai truy vấn độc lập (cùng chỉ cần `dang_xem` đã có ở trên) → song song.
+        nap_truoc(
+            lambda: self.repo.danh_sach(dang_xem, khoa, n, off, tim),
+            lambda: self.repo.tong_hop(dang_xem, khoa, tim),
+        )
+
+        rows = self.repo.danh_sach(dang_xem, khoa, n, off, tim)
+        tong = self.repo.tong_hop(dang_xem, khoa, tim)
         if rows is None:
             return {"items": [], "total": 0, "limit": n, "offset": off,
                     "ngay": dang_xem, "nhan": CHUA_DOC_DUOC, "ma_phong_ban": khoa,
+                    "q": q, "khoa": [],
                     "tong_rui_ro": 0, "tong_rui_ro_nhan": nhan_tien(0), "so_khoa": 0}
 
         rui_ro = float((tong or {}).get("tong_rui_ro") or 0)
@@ -52,6 +65,14 @@ class BillingAlertsService:
             "nhan": (f"đối soát {dang_xem[8:10]}/{dang_xem[5:7]}" if dang_xem
                      else "chưa hồ sơ nào được đối soát"),
             "ma_phong_ban": khoa,
+            "q": q,
+            # Options của ô lọc khoa — đi kèm trang dữ liệu thay vì bắt front-end
+            # gọi thêm một endpoint danh mục. Với phân trang phía server, front-end
+            # KHÔNG còn cầm cả bảng để tự rút ra danh sách khoa nữa.
+            "khoa": [{"ma_phong_ban": r["ma_phong_ban"],
+                      "ten_phong_ban": r["ten_phong_ban"],
+                      "so_ho_so": r["so_ho_so"]}
+                     for r in (self.repo.khoa_co_canh_bao(dang_xem) or [])],
             "tong_rui_ro": rui_ro,
             "tong_rui_ro_nhan": nhan_tien(rui_ro),
             "so_khoa": (tong or {}).get("so_khoa") or 0,

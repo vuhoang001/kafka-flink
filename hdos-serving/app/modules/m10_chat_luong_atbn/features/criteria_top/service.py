@@ -6,6 +6,7 @@ trên màn hình này: kỳ đang chấm dở và kỳ đã chốt trông giốn
 """
 
 from app.shared import gold
+from app.shared.song_song import nap_truoc
 
 from ...common.repository import KY_QUY
 from .repository import CriteriaTopRepository
@@ -23,6 +24,13 @@ class CriteriaTopService:
     def top(self, ma_ky=None, limit=None) -> dict:
         ky = self._ky(ma_ky)
         n = gold.safe_limit(limit, default=TOP_MAC_DINH, maximum=TOP_TRAN)
+        # Hai truy vấn độc lập. `ky_hien_hanh` nằm sau một nhánh `if` nhưng nhánh
+        # đó chỉ tắt khi Trino lỗi — đường chạy bình thường luôn cần cả hai.
+        nap_truoc(
+            lambda: self.repo.top_can_cai_thien(ky, n),
+            lambda: self.repo.ky_hien_hanh("fact_danh_gia_tieu_chi_chat_luong", KY_QUY),
+        )
+
         rows = self.repo.top_can_cai_thien(ky, n)
         if rows is None:
             return {"items": [], "ma_ky": ky, "ky_label": CHUA_DOC_DUOC, "limit": n}

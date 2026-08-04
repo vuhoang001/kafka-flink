@@ -27,15 +27,13 @@ class EmergencyUnassignedRepository(BaseKcbRepository):
                 f"OR lower(benh_nhan_ma) LIKE lower('%{q_esc}%'))")
         where = "WHERE " + " AND ".join(conds)
         frm = f"FROM {src.table('fact_kham_chua_benh')} "
-        total = self._count(frm, where)
-
         so_phut_cho = (
             f"date_diff('minute', {src.ts('time_dang_ky_kham')}, "
             f"COALESCE({src.ts('time_bat_dau_kham')}, current_timestamp))")
-        items = self._q(
+        # Đếm tổng và lấy trang chạy SONG SONG — xem `_dem_va_lay`.
+        return self._dem_va_lay(frm, where, (
             f"SELECT so_kham_benh_id, benh_nhan_ma, benh_nhan_ten, ma_nhan_vien, "
             f"       {so_phut_cho} AS so_phut_cho, time_dang_ky_kham, time_bat_dau_kham "
             f"{frm}{where} "
             f"ORDER BY time_dang_ky_kham DESC, so_kham_benh_id "
-            f"OFFSET {offset} LIMIT {page_size}", [])
-        return items, total
+            f"OFFSET {offset} LIMIT {page_size}"))

@@ -25,6 +25,9 @@ class RevenueBreakdownRepository(BaseTaiChinhRepository):
             f"       d.ten_doi_tuong, d.nhom, "
             f"       coalesce(sum(f.thanh_tien), 0) AS doanh_thu, "
             f"       coalesce(sum(f.bhyt_tra), 0) AS bhyt_tra, "
+            # Tách 03/08/2026 — quỹ BHYT ≠ bảo hiểm tư nhân. Đi qua `cot_bh_tu()`
+            # vì cột có thể CHƯA TỒN TẠI (dòng cũ / dữ liệu đối tác).
+            f"       coalesce(sum({self.cot_bh_tu()}), 0) AS bh_tu_tra, "
             f"       coalesce(sum(f.bncct), 0) AS bncct, "
             f"       coalesce(sum(f.bntt), 0) AS bntt, "
             f"       CAST(count(f.id_thu_ngan) AS integer) AS so_dong "

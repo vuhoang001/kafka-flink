@@ -51,6 +51,37 @@ services:
       retries: 10
 
   # ─────────────────────────────────────────
+  # REDIS — cache L2 dùng chung cho các uvicorn worker của hdos-serving
+  #
+  # KHÔNG phải nơi lưu dữ liệu: chỉ giữ kết quả truy vấn Trino trong đúng
+  # HDOS_QUERY_CACHE_TTL giây. Mất sạch Redis thì chỉ chậm lại một nhịp rồi đầy
+  # lại — vì thế KHÔNG có volume, đúng tinh thần "stack không trạng thái" ở đầu file.
+  #
+  # Vì sao cần: 4 worker × cache theo tiến trình = mỗi câu SQL chạy tới 4 lần mỗi
+  # TTL (đo được 12 lần gọi cùng endpoint → 9 câu Trino thay vì 3).
+  #
+  # KHÔNG mở cổng ra ngoài: chỉ hdos-serving trong network `confluent` dùng tới,
+  # mà .60 là máy dùng chung nhiều dự án nên đừng chiếm thêm cổng 6379 của host.
+  # ─────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: hdos-redis
+    # maxmemory + LRU: cache thì phải có trần, không thì nó ăn dần RAM của .60.
+    # `noeviction` (mặc định) sẽ làm lệnh SET báo lỗi khi đầy — với cache thì bỏ
+    # mục cũ đúng hơn là báo lỗi.
+    command: ["redis-server", "--save", "", "--appendonly", "no",
+              "--maxmemory", "${HDOS_REDIS_MAXMEMORY:-256mb}",
+              "--maxmemory-policy", "allkeys-lru"]
+    restart: unless-stopped
+    networks:
+      - confluent
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ─────────────────────────────────────────
   # HDOS SERVING API (FastAPI)
   # ─────────────────────────────────────────
   hdos-serving:
@@ -68,6 +99,14 @@ services:
       HDOS_GOLD_SCHEMA: ${HDOS_GOLD_SCHEMA:-hdos_dw}
       # Silver mà front-end đọc — trỏ vào catalog def của Trino ở trên.
       HDOS_SILVER_SCHEMA: ${HDOS_SILVER_SCHEMA:-hdos_silver.hdos_silver}
+
+      # ── Hiệu năng đường đọc ──
+      # Số tiến trình uvicorn. Mặc định 8 (.60 có 16 core) — xem Dockerfile.
+      HDOS_WORKERS: ${HDOS_WORKERS:-8}
+      # Cache L2 dùng chung. BỎ TRỐNG biến này là tắt L2, app quay về chỉ dùng
+      # cache trong tiến trình y như trước — không sập, chỉ chậm hơn.
+      HDOS_REDIS_URL: ${HDOS_REDIS_URL:-redis://redis:6379/0}
+      HDOS_QUERY_CACHE_TTL: ${HDOS_QUERY_CACHE_TTL:-60}
 
       # ── Ingest: raw zone (boto3 ghi thẳng S3) ──
       MINIO_ENDPOINT: ${MINIO_ENDPOINT}
@@ -91,6 +130,11 @@ services:
       INGEST_SILVER_EXPLICIT_LOCATION: ${INGEST_SILVER_EXPLICIT_LOCATION:-0}
       INGEST_SILVER_ENABLED: ${INGEST_SILVER_ENABLED:-1}
       INGEST_API_KEY: ${INGEST_API_KEY:-}
+    # Chỉ để xếp THỨ TỰ khởi động, cố ý KHÔNG dùng `condition: service_healthy`:
+    # cache L2 hỏng thì serving vẫn phải lên (nó tự rơi về cache trong tiến trình).
+    # Buộc điều kiện healthy là biến một thứ phụ trợ thành thứ chặn cả API.
+    depends_on:
+      - redis
     networks:
       - confluent
     healthcheck:

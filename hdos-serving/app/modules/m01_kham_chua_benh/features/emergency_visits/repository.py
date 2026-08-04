@@ -21,13 +21,13 @@ class EmergencyVisitsRepository(BaseKcbRepository):
             f"       ON tt.trang_thai_kham_id = f.trang_thai_kham_id "
             f"LEFT JOIN {src.table('dim_phong_ban')} pb "
             f"       ON pb.ma_phong_ban = f.ma_phong_ban ")
-        total = self._count(frm, where)
         # so_phut_cho = time_bat_dau_kham − time_dang_ky_kham; chưa vào khám
         # (time_bat_dau_kham NULL) → đếm tới current_timestamp = số phút đang chờ.
         so_phut_cho = (
             f"date_diff('minute', {src.ts('f.time_dang_ky_kham')}, "
             f"COALESCE({src.ts('f.time_bat_dau_kham')}, current_timestamp))")
-        items = self._q(
+        # Đếm tổng và lấy trang chạy SONG SONG — xem `_dem_va_lay`.
+        return self._dem_va_lay(frm, where, (
             f"SELECT f.so_kham_benh_id, "
             f"       f.benh_nhan_ma AS ma_benh_nhan, f.benh_nhan_ten AS ten_benh_nhan, "
             f"       f.trang_thai_kham_id, tt.trang_thai_kham_desc, "
@@ -35,5 +35,4 @@ class EmergencyVisitsRepository(BaseKcbRepository):
             f"       {so_phut_cho} AS so_phut_cho "
             f"{frm}{where} "
             f"ORDER BY f.time_dang_ky_kham DESC, f.so_kham_benh_id "
-            f"OFFSET {offset} LIMIT {page_size}", [])
-        return items, total
+            f"OFFSET {offset} LIMIT {page_size}"))

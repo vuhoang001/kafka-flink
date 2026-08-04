@@ -14,6 +14,17 @@ phần chênh này lên tới 15 người vì simulator gán trùng giường (x
 
 `so_ngay_dt` tính lại bằng `date_diff` tới BÂY GIỜ chứ không đọc cột `so_ngay_dt`
 của fact: cột đó là ảnh chụp lúc ghi, đợt nằm 5 ngày mà ghi từ hôm đầu thì vẫn ghi 0.
+
+BÁC SĨ ĐIỀU TRỊ — TÊN, không phải mã (03/08/2026). `fact_dieu_tri` chỉ giữ
+`ma_bac_si_dt`, nên phải LEFT JOIN `dim_nhan_vien` mới ra tên. Đây KHÔNG phá luật
+"dashboard đừng thêm bảng mới cho nó" ghi ở `core/sources.py: ExecutiveSources`:
+`dim_nhan_vien` đã nằm sẵn trong cùng schema silver và đã có ba module nghiệp vụ
+đọc (m03 lab_critical_values, m04 ê-kíp mổ, m09 nhân sự) — ở đây chỉ đọc lại.
+
+LEFT chứ không INNER: mã bác sĩ trong fact có thể trống hoặc không khớp dim, INNER
+sẽ ÂM THẦM NUỐT MẤT những đợt điều trị đó khỏi cả bảng lẫn `count(*)`, làm tổng
+lệch tile. Dim khoá theo `ma_nhan_vien` (1 dòng/người) nên join không nhân dòng —
+cùng lập luận với hai LEFT JOIN dim đã có sẵn ở đây.
 """
 
 from ...common.repository import BaseExecutiveRepository
@@ -33,7 +44,8 @@ class InpatientsRepository(BaseExecutiveRepository):
     def inpatients(self, offset: int, limit: int, sort: str, q: str | None,
                    khoa: str | None, nguy_kich: bool | None,
                    nhap_hom_nay: bool | None, tu_ngay: str | None,
-                   den_ngay: str | None, co_giuong: bool | None) -> tuple[list[dict], int]:
+                   den_ngay: str | None, co_giuong: bool | None,
+                   bac_si: str | None = None) -> tuple[list[dict], int]:
         src = self.silver
         ts_nhap = src.ts("dt.time_nhap_vien_dt")
 
@@ -60,12 +72,18 @@ class InpatientsRepository(BaseExecutiveRepository):
             conds.append(f"date({ts_nhap}) <= DATE '{den_ngay}'")
         if co_giuong is not None:
             conds.append(co_gi_sql if co_giuong else f"NOT {co_gi_sql}")
+        # Khớp cả TÊN lẫn MÃ bác sĩ: người dùng gõ "Hùng" hay "BS007" đều ra. Cùng
+        # kiểu khớp một phần, không phân biệt hoa thường như bộ lọc bệnh nhân.
+        if bac_si:
+            conds.append(f"(lower(coalesce(nv.ten_nhan_vien, '')) LIKE lower('%{bac_si}%') "
+                         f"OR lower(coalesce(dt.ma_bac_si_dt, '')) LIKE lower('%{bac_si}%'))")
         where = "WHERE " + " AND ".join(conds)
 
         frm = (
             f"FROM {src.table('fact_dieu_tri')} dt "
             f"LEFT JOIN {src.table('dim_benh_nhan')} bn ON bn.ma_benh_nhan = dt.ma_benh_nhan "
-            f"LEFT JOIN {src.table('dim_phong_ban')} pb ON pb.ma_phong_ban = dt.ma_phong_ban ")
+            f"LEFT JOIN {src.table('dim_phong_ban')} pb ON pb.ma_phong_ban = dt.ma_phong_ban "
+            f"LEFT JOIN {src.table('dim_nhan_vien')} nv ON nv.ma_nhan_vien = dt.ma_bac_si_dt ")
 
         rows = self._q(f"SELECT count(*) AS total {frm}{where}", None)
         total = int(rows[0]["total"]) if rows and rows[0]["total"] else 0
@@ -77,7 +95,8 @@ class InpatientsRepository(BaseExecutiveRepository):
             f"       dt.ma_benh_nhan, "
             f"       coalesce(bn.ten_benh_nhan, dt.ma_benh_nhan) AS ten_benh_nhan, "
             f"       coalesce(pb.ten_phong_ban, '—') AS ten_phong_ban, "
-            f"       dt.ma_bac_si_dt, dt.ma_giuong_benh, "
+            f"       dt.ma_bac_si_dt, nv.ten_nhan_vien AS ten_bac_si_dt, "
+            f"       dt.ma_giuong_benh, "
             f"       to_iso8601({ts_nhap}) AS time_nhap_vien_dt, "
             f"       CAST(date_diff('day', {ts_nhap}, current_timestamp) AS integer) AS so_ngay_dt, "
             f"       coalesce(dt.is_nguy_kich, false) AS is_nguy_kich, "

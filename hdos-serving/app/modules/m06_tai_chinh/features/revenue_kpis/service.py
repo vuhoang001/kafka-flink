@@ -21,6 +21,7 @@ vẫn đúng như spec định nghĩa.
 """
 
 from ...common.repository import MUC_TIEU_DENIAL
+from app.shared.song_song import nap_truoc
 from app.shared.tien import nhan_tien, tien
 from ..kpi_detail.repository import (
     CARD_DOI_SOAT,
@@ -49,7 +50,33 @@ class RevenueKpisService:
         self.repo = repo
 
     def kpis(self) -> list[dict]:
+        # HAI ĐỢT, không phải một: 4 card này có DÂY CHUYỀN phụ thuộc chứ không
+        # độc lập hết như các màn KPI khác. Ngày báo cáo và ngày đối soát phải có
+        # trước thì mới biết hỏi doanh thu / rủi ro của ngày nào.
+        #
+        #   đợt 1  ngay_bao_cao · ngay_doi_soat_moi · doi_soat_hai_thang
+        #   đợt 2  doanh_thu_ngay_va_thang(ngay) · ke_hoach_thang(tháng của ngay)
+        #          · rui_ro_theo_khoa(ngay_doi_soat)
+        #
+        # Xếp thành 2 đợt song song thay vì 6 câu nối đuôi: độ trễ tụt về "câu lâu
+        # nhất đợt 1 + câu lâu nhất đợt 2".
+        nap_truoc(
+            self.repo.ngay_bao_cao,
+            self.repo.ngay_doi_soat_moi,
+            self.repo.doi_soat_hai_thang,
+        )
+
         ngay = self.repo.ngay_bao_cao()
+        ngay_doi_soat = self.repo.ngay_doi_soat_moi()
+
+        dot_hai = []
+        if ngay:
+            dot_hai.append(lambda: self.repo.doanh_thu_ngay_va_thang(ngay))
+            dot_hai.append(lambda: self.repo.ke_hoach_thang(self.repo.thang_cua(ngay)))
+        if ngay_doi_soat:
+            dot_hai.append(lambda: self.repo.rui_ro_theo_khoa(ngay_doi_soat))
+        nap_truoc(*dot_hai)
+
         doanh_thu = self.repo.doanh_thu_ngay_va_thang(ngay) if ngay else None
         return [self._card_ngay(ngay, doanh_thu),
                 self._card_thang(ngay, doanh_thu),

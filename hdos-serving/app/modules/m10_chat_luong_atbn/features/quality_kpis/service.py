@@ -23,6 +23,8 @@ cáo NHIỀU sự cố mức nhẹ là dấu hiệu văn hoá an toàn TỐT, t�
 thưởng cho việc giấu sự cố. Chỉ tô cảnh báo khi có ca NC3 (tổn thương nặng).
 """
 
+from app.shared.song_song import nap_truoc
+
 from ...common.repository import HAI_HE_SO, HAI_NGUONG_TONG_HOP
 from .repository import QualityKpisRepository
 
@@ -39,6 +41,13 @@ class QualityKpisService:
         self.repo = repo
 
     def kpis(self) -> list[dict]:
+        # 4 truy vấn độc lập của 3 card → nạp trước song song, 3 hàm dưới trúng cache.
+        nap_truoc(
+            self.repo.diem_83_hai_ky,
+            self.repo.su_co_theo_muc,
+            self.repo.thang_neo,
+            self.repo.hai_hai_ky,
+        )
         return [self._card_83(), self._card_su_co(), self._card_hai()]
 
     # ── Card 1: 83 tiêu chí BYT ──────────────────────────────────────────────

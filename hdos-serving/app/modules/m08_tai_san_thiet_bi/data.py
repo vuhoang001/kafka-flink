@@ -1,7 +1,7 @@
 # M08 · Tài sản & Thiết bị Y tế — dữ liệu mẫu
 
 KPIS = [
-    {"label": "Tổng thiết bị", "value": 864, "trend": "Giá trị 182 tỷ", "status": "info"},
+    {"label": "Tổng thiết bị", "value": 864, "trend": "Giá trị 182.000 triệu", "status": "info"},
     {"label": "MTBF trung bình", "value": 2184, "unit": "h", "trend": "▲ 8% năm trước", "status": "success"},
     {"label": "MTTR trung bình", "value": 18, "unit": "h", "trend": "<24h mục tiêu", "status": "success"},
     {"label": "PM quá hạn", "value": 8, "trend": "Cần lên lịch", "status": "warning"},

@@ -23,6 +23,7 @@ quy định Bộ Y tế theo hạng bệnh viện. Ngưỡng theo nhóm XN vẫn
 mà ngưỡng để phán xét thì spec chưa chốt. Tô bừa còn tệ hơn không tô.
 """
 
+from app.shared.song_song import nap_truoc
 from app.shared.trino_client import dmy
 
 from ...common.repository import NHOM_HUYET_HOC, NHOM_SINH_HOA, NHOM_VI_SINH
@@ -43,6 +44,14 @@ class LabKpisService:
         self.repo = repo
 
     def kpis(self) -> list[dict]:
+        # 4 truy vấn độc lập của 4 card → nạp trước song song. `ngay_bao_cao` được
+        # cả hai hàm dưới hỏi, cache lo phần trùng.
+        nap_truoc(
+            self.repo.mau_dang_xu_ly,
+            lambda: self.repo.ngay_bao_cao("fact_ket_qua_xn"),
+            self.repo.tong_moi_ngay,
+            self.repo.tat_theo_nhom_xn,
+        )
         return [self._card_mau_dang_xu_ly(), *self._cards_tat()]
 
     def _card_mau_dang_xu_ly(self) -> dict:
