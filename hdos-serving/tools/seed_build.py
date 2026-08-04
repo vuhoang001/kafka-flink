@@ -1078,6 +1078,35 @@ CO_CAU_CHI_TRA = {
     DT_DICH_VU: (0.0, 0.0, 0.0),
     DT_BH_TU:   (0.0, 0.70, 0.0),    # bảo hiểm TƯ NHÂN trả 70% · 30% bệnh nhân tự trả
 }
+# ── HỆ SỐ GIÁ THEO ĐỐI TƯỢNG THANH TOÁN (thêm 04/08/2026) ────────────────────
+#
+# VÌ SAO CẦN. Trước đó `_cd()` lấy giá PHẲNG từ danh mục cho mọi bệnh nhân, nên
+# `dim_doi_tuong_thanh_toan` và `fact_chi_dinh_dich_vu` không nối với nhau ở chỗ
+# quan trọng nhất là TIỀN. Hậu quả đo được trên .60 ngày 04/08/2026:
+#
+#     Viện phí   10 BN ·  98 phiếu · TB 827.255đ
+#     Dịch vụ     6 BN ·  50 phiếu · TB 228.580đ   ← RẺ HƠN 3,6 lần
+#
+# Nhóm "Dịch vụ" là khám theo yêu cầu — đắt hơn khung nhà nước mới là lý do nó tồn
+# tại. Bộ dữ liệu nói ngược lại, nên biểu đồ "Phân loại doanh thu" dẫn người đọc
+# đi sai hướng: nhìn vào tưởng bệnh nhân dịch vụ đem lại ít tiền hơn viện phí
+# thường, trong khi thực tế ngược lại. Chênh lệch cũ chỉ là ngẫu nhiên do hai nhóm
+# dùng những dịch vụ khác nhau, không phải một tín hiệu nào cả.
+#
+# BHYT và Viện phí CÙNG hệ số 1.0 — hai nhóm này dùng CHUNG khung giá nhà nước,
+# khác nhau ở chỗ CÓ QUỸ CHI TRẢ hay không (xem `CO_CAU_CHI_TRA`), không phải ở
+# đơn giá. Đừng "sửa cho khác nhau" để biểu đồ đẹp hơn.
+#
+# ⚠️ ĐÂY LÀ THAM SỐ MÔ HÌNH, KHÔNG PHẢI CON SỐ PHÁP LÝ. Giá theo yêu cầu do từng
+# bệnh viện tự xây trong trần của Bộ Y tế, nên 2.5 chỉ là mức hợp lý cho một bệnh
+# viện hạng II để biểu đồ có dáng đúng. Có bảng giá thật thì thay ở đây.
+HE_SO_GIA = {
+    DT_BHYT:     1.00,   # khung giá khám chữa bệnh BHYT
+    DT_VIEN_PHI: 1.00,   # cùng khung nhà nước, chỉ không có quỹ chi trả
+    DT_BH_TU:    1.80,   # giá theo yêu cầu — hãng bảo hiểm chi trả phần lớn
+    DT_DICH_VU:  2.50,   # giá theo yêu cầu, tự chọn bác sĩ / phòng
+}
+
 # Phân bố đối tượng trên 50 bệnh nhân. Tổng = 50; tỷ trọng theo dáng thật của
 # tuyến tỉnh (BHYT áp đảo), KHÔNG chia đều: chia đều thì biểu đồ cơ cấu doanh thu
 # ra 4 miếng bằng nhau và không nhìn ra được gì.
@@ -2673,7 +2702,14 @@ def gen_tai_chinh(rng, tables, pop, beds, ca_mo) -> dict[str, list[dict]]:
 
     def _cd(moc: datetime, bn: str, ma_dv: str, khoa: str, nv: str | None,
             luot: int | None, sl: float, da_thu: bool):
-        gia = don_gia[ma_dv]
+        # ĐƠN GIÁ ÁP DỤNG = giá danh mục × hệ số của ĐỐI TƯỢNG THANH TOÁN.
+        #
+        # `dim_dich_vu_vien_phi.don_gia_chuan` giữ nguyên là GIÁ CHUẨN của danh mục;
+        # `fact_chi_dinh_dich_vu.don_gia` là giá THỰC ÁP cho lần chỉ định này. Hai
+        # tên cột khác nhau ngay từ đầu chính là vì chúng được phép khác nhau — đây
+        # là lần đầu tiên điều đó thành thật. Xem `HE_SO_GIA`.
+        dt_bn = doi_tuong[bn]
+        gia = round(don_gia[ma_dv] * HE_SO_GIA[dt_bn])
         chi_dinh.append({
             "id_chi_dinh": f"CD{moc.strftime('%Y%m%d')}-{len(chi_dinh) + 1:05d}",
             "date_key": dkey(moc.date()),
@@ -2682,7 +2718,7 @@ def gen_tai_chinh(rng, tables, pop, beds, ca_mo) -> dict[str, list[dict]]:
             "time_key": moc.hour * 100,
             "ma_benh_nhan": bn, "ma_dich_vu": ma_dv, "ma_phong_ban": khoa,
             "ma_nhan_vien": nv or "",
-            "doi_tuong_key": doi_tuong[bn],
+            "doi_tuong_key": dt_bn,
             "luot_dieu_tri_id": "" if luot is None else luot,
             "so_luong": float(sl), "don_gia": float(gia),
             "thanh_tien": float(round(gia * sl)),

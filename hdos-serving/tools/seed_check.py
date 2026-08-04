@@ -53,7 +53,14 @@ from pathlib import Path
 # bản sao của cùng một mốc thì sớm muộn lệch nhau, và lúc đó bộ kiểm sẽ báo sai về
 # đúng thứ nó sinh ra để canh. (Chạy `python tools/seed_check.py` thì thư mục
 # tools/ đã nằm trong sys.path nên import thẳng được.)
-from seed_build import ANCHOR, ANCHOR_NOW  # noqa: E402
+from seed_build import (  # noqa: E402
+    ANCHOR,
+    ANCHOR_NOW,
+    DT_BH_TU,
+    DT_DICH_VU,
+    DT_VIEN_PHI,
+    HE_SO_GIA,
+)
 
 # Thêm gốc `hdos-serving/` vào path để import được `app.modules.ingest.schemas` —
 # hợp đồng mà loader dùng để ép kiểu từng dòng (xem phép kiểm cuối `main()`). Cùng
@@ -639,11 +646,38 @@ def main() -> int:
                if abs(float(r["thanh_tien"])
                       - round(float(r["so_luong"]) * float(r["don_gia"]))) > 0.5]
     kiem(not lech_cd, "M06: thanh_tien ≠ so_luong × don_gia — " + "; ".join(lech_cd[:3]))
-    # Đơn giá trên fact là SNAPSHOT của danh mục. Trong bộ seed chưa có lần đổi giá
-    # nào nên hai bên phải bằng nhau — lệch ở đây nghĩa là bộ sinh lấy nhầm bảng giá.
-    kiem(all(float(r["don_gia"]) == float(dvvp[r["ma_dich_vu"]]["don_gia_chuan"])
-             for r in cd),
-         "M06: don_gia trên chỉ định lệch don_gia_chuan của danh mục")
+    # ĐƠN GIÁ ÁP DỤNG = giá chuẩn của danh mục × HỆ SỐ CỦA ĐỐI TƯỢNG THANH TOÁN.
+    #
+    # Bất biến này SIẾT LẠI chứ không nới ra (04/08/2026). Bản cũ đòi
+    # `don_gia == don_gia_chuan` cho mọi dòng — đúng khi mọi bệnh nhân cùng một giá,
+    # nhưng chính nó là thứ cấm nhóm "Dịch vụ" có giá theo yêu cầu, và khiến bệnh
+    # nhân dịch vụ rẻ hơn viện phí thường trên biểu đồ cơ cấu doanh thu.
+    #
+    # Nay kiểm ĐÚNG hệ số: sai hệ số, quên nhân, hay nhân nhầm đối tượng đều vỡ ở
+    # đây. Bỏ hẳn phép kiểm này thì bộ sinh lấy nhầm bảng giá cũng không ai biết.
+    lech_gia = [
+        f"{r['id_chi_dinh']} ({r['ma_dich_vu']}, đối tượng {r['doi_tuong_key']})"
+        for r in cd
+        if abs(
+            float(r["don_gia"])
+            - round(
+                float(dvvp[r["ma_dich_vu"]]["don_gia_chuan"])
+                * HE_SO_GIA[int(r["doi_tuong_key"])]
+            )
+        )
+        > 0.5
+    ]
+    kiem(not lech_gia,
+         "M06: don_gia ≠ don_gia_chuan × hệ số giá của đối tượng — " + "; ".join(lech_gia[:3]))
+
+    # Nhóm giá theo yêu cầu PHẢI đắt hơn khung nhà nước — đó là lý do nó tồn tại.
+    # Kiểm trên ĐƠN GIÁ CÙNG MỘT DỊCH VỤ, không kiểm trên trung bình mỗi phiếu:
+    # trung bình phụ thuộc nhóm ấy dùng dịch vụ nào, nên nó có thể thấp hơn một cách
+    # hợp lệ và không nói lên điều gì về bảng giá.
+    kiem(HE_SO_GIA[DT_DICH_VU] > HE_SO_GIA[DT_VIEN_PHI]
+         and HE_SO_GIA[DT_BH_TU] > HE_SO_GIA[DT_VIEN_PHI],
+         "M06: hệ số giá nhóm theo yêu cầu (Dịch vụ / BH tư nhân) không cao hơn "
+         "khung nhà nước — biểu đồ cơ cấu doanh thu sẽ nói ngược thực tế")
     kiem(all(r["id_chi_dinh"][2:10] == r["date_key"] for r in cd),
          "M06: ngày nhúng trong id_chi_dinh lệch date_key")
     kiem(all(r["id_thu_ngan"][2:10] == r["date_key"] for r in tn),
