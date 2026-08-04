@@ -19,13 +19,28 @@ class TatDetailRepository(BaseClsRepository):
           * TAT = date_diff('minute', t_lay_mau, t_tra_kq) — mốc bắt đầu là LẤY MẪU
             chứ không phải chỉ định (quãng bệnh nhân đi từ phòng khám xuống phòng
             lấy máu không phải lỗi của phòng xét nghiệm).
-          * `t_tra_kq IS NOT NULL AND t_lay_mau IS NOT NULL`.
+          * Cả hai mốc phải ĐÃ XẢY RA — `da_xay_ra()`, không phải `IS NOT NULL`.
           * JOIN (KHÔNG phải LEFT JOIN) vào dim_xet_nghiem/dim_nhom_xn. Ngược hẳn
             với `/lab/pending-samples` — ở đó LEFT JOIN mới đúng vì card "Mẫu đang
             xử lý" cũng LEFT JOIN. Ở đây card TAT dùng JOIN, nên ca có mã XN ngoài
             danh mục KHÔNG được đếm; LEFT JOIN sẽ làm bảng nhiều hơn card.
-          * Lọc theo `date(t_tra_kq)`, còn ngày mặc định thì neo theo `t_chi_dinh`
-            (xem `_ngay_neo`) — đúng như card.
+          * NEO THEO `date(t_chi_dinh)`, ĐÚNG NHƯ CARD (sửa 04/08/2026).
+
+        VỀ CÁI NEO — ĐÃ LỆCH MỘT LẦN, ĐỪNG ĐỔI LẠI. Câu này từng lọc
+        `date(t_tra_kq) = <ngày neo>` trong khi `tat_theo_nhom_xn()` (câu sinh con
+        số trên card) đã đổi sang `date(t_chi_dinh)`. Hai vế là HAI CỘT KHÁC NHAU,
+        nên card và drawer đo hai tập khác nhau: đo trên .60 ngày 04/08/2026, card
+        "TAT Vi sinh TB" ghi 11 ca còn drawer mở ra chỉ liệt kê 5 — 6 ca chênh lệch
+        là mẫu nuôi cấy trả kết quả sang hôm sau, rụng khỏi drawer.
+
+        Tệ hơn con số lệch: 6 ca bị loại là 6 ca CHẬM NHẤT, nên `tat_trung_binh` của
+        drawer tụt còn 348 phút trong khi card ghi 1046 — người mở drawer để tìm ca
+        chậm thì không bao giờ thấy chúng. Chỉ số chất lượng tự làm đẹp chính nó,
+        đúng cái bẫy mà `tat_theo_nhom_xn()` đã ghi chú và tránh được.
+
+        Hệ quả phải biết: bảng nay có thể chứa ca TRẢ KẾT QUẢ SANG NGÀY KHÁC (Vi
+        sinh ủ tới 48 giờ). Đó là chủ ý — đo ĐÚNG MỘT LÔ mẫu vào trong ngày — nên
+        cột `ngay_tra_kq` vẫn trả về để giao diện nói rõ ca nào trả ngày nào.
 
         Ngày truyền vào đã được service kiểm định dạng YYYY-MM-DD trước khi tới đây,
         nên nối vào SQL là an toàn; các bộ lọc còn lại (nhóm) vẫn lọc trong Python.
@@ -48,6 +63,10 @@ class TatDetailRepository(BaseClsRepository):
             f"       CAST(n.tat_tieu_chuan_phut AS integer)    AS tat_tieu_chuan_phut, "
             f"       CAST(f.tat_phut AS integer)               AS tat_phut_nguon, "
             f"       CAST(date({self.ts('f.t_tra_kq')}) AS varchar) AS ngay_tra_kq, "
+            # Ngày CHỈ ĐỊNH — cột neo của cả card lẫn drawer, nên service phải lấy
+            # từ đây để hiện đúng ngày trên DatePicker. Lấy `ngay_tra_kq` là sai:
+            # dòng đầu bảng là ca CHẬM NHẤT, ngày trả của nó có thể là hôm sau.
+            f"       CAST(date({self.ts('f.t_chi_dinh')}) AS varchar) AS ngay_chi_dinh, "
             f"       CAST({self.ts('f.t_lay_mau')} AS varchar) AS t_lay_mau, "
             f"       CAST({self.ts('f.t_tra_kq')} AS varchar)  AS t_tra_kq "
             f"FROM {self.t('fact_ket_qua_xn')} f "
@@ -60,7 +79,7 @@ class TatDetailRepository(BaseClsRepository):
             # loại trùng mã — cùng cái bẫy đã ghi ở /lab/pending-samples.
             f"LEFT JOIN {self.t('dim_trang_thai_cls')} ts "
             f"       ON ts.ma_trang_thai = f.ma_trang_thai_cls AND ts.loai = 'XN' "
-            f"WHERE f.t_tra_kq IS NOT NULL AND f.t_lay_mau IS NOT NULL "
-            f"  AND date({self.ts('f.t_tra_kq')}) = {moc_ngay} "
+            f"WHERE {self.da_xay_ra('f.t_tra_kq')} AND {self.da_xay_ra('f.t_lay_mau')} "
+            f"  AND date({self.ts('f.t_chi_dinh')}) = {moc_ngay} "
             f"ORDER BY date_diff('minute', {self.ts('f.t_lay_mau')}, "
             f"                   {self.ts('f.t_tra_kq')}) DESC", None)

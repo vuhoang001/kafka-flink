@@ -36,12 +36,12 @@ TRANG_THAI_KHONG_RO = "Không rõ trạng thái"
 # BỘ LỌC LÀ TRẠNG THÁI XN THẬT (`dim_trang_thai_cls`, `loai = 'XN'`), theo yêu cầu
 # ngày 28/07/2026.
 #
-# BIẾT TRƯỚC VÀ CHẤP NHẬN: bảng này chỉ chứa ca đã trả kết quả
-# (`t_tra_kq IS NOT NULL`) nên `ten_trang_thai` là "Trả kết quả" cho 100% dòng —
-# kiểm trên seed 1733/1733. Dropdown vì thế chỉ có một lựa chọn và không loại được
-# dòng nào. Đây KHÔNG phải lỗi cấu hình, đừng "sửa" bằng cách nới điều kiện WHERE
-# để có thêm trạng thái: bỏ `t_tra_kq IS NOT NULL` thì ca chưa trả kết quả lọt vào
-# và TAT của chúng không tính được, con số trung bình sẽ lệch hẳn con số trên card.
+# BIẾT TRƯỚC VÀ CHẤP NHẬN: bảng này chỉ chứa ca đã trả kết quả (`da_xay_ra(t_tra_kq)`)
+# nên `ten_trang_thai` là "Trả kết quả" cho 100% dòng — kiểm trên seed 1733/1733.
+# Dropdown vì thế chỉ có một lựa chọn và không loại được dòng nào. Đây KHÔNG phải lỗi
+# cấu hình, đừng "sửa" bằng cách nới điều kiện WHERE để có thêm trạng thái: bỏ điều
+# kiện đó thì ca chưa trả kết quả lọt vào và TAT của chúng không tính được, con số
+# trung bình sẽ lệch hẳn con số trên card.
 #
 # Bộ lọc theo trạng thái CÓ tác dụng thật ở `/lab/pending-samples` (Đã lấy mẫu /
 # Đang thực hiện) — đó mới là drawer mà spec M03 gắn bộ lọc trạng thái vào.
@@ -85,7 +85,12 @@ class TatDetailService:
         rows = [self._row(r) for r in rows]
         # Ngày thực sự đang xem: repo đã tự dùng ngày báo cáo khi không truyền, nên
         # lấy lại từ chính dòng trả về để FE hiện đúng trên DatePicker.
-        ngay_hien = ngay_xem or (rows[0]["ngay_tra_kq"] if rows else ngay_bao_cao)
+        #
+        # LẤY `ngay_chi_dinh`, KHÔNG LẤY `ngay_tra_kq`: cột neo của cả card lẫn
+        # drawer là ngày CHỈ ĐỊNH, mà bảng thì sắp ca CHẬM NHẤT lên đầu — với Vi
+        # sinh (ủ tới 48 giờ) ngày trả kết quả của dòng đầu thường là hôm sau, nên
+        # đọc nó thì DatePicker nhảy sang một ngày không ai chọn.
+        ngay_hien = ngay_xem or (rows[0]["ngay_chi_dinh"] if rows else ngay_bao_cao)
 
         # Danh mục nhóm lấy từ chính tập của ngày đó ⇒ không có lựa chọn chết.
         nhom_options = sorted({r["ten_nhom_xn"] for r in rows})
@@ -128,6 +133,7 @@ class TatDetailService:
             # lấy 0 làm chuẩn — mọi ca sẽ thành "quá chuẩn".
             "chenh_lech": None if chuan is None else tat - chuan,
             "qua_chuan": qua_chuan,
+            "ngay_chi_dinh": r.get("ngay_chi_dinh"),
             "ngay_tra_kq": r.get("ngay_tra_kq"),
             "t_lay_mau": r.get("t_lay_mau"),
             "t_tra_kq": r.get("t_tra_kq"),

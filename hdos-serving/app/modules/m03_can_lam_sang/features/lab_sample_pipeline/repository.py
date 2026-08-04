@@ -22,15 +22,22 @@ class SamplePipelineRepository(BaseClsRepository):
             số card "Mẫu đang xử lý" của /lab/kpis, và tách ra để thấy điểm nghẽn
             nằm ở hàng chờ trước máy hay ở trong máy.
         """
+        # BẬC ĐƯỢC XẾP THEO "MỐC ĐÃ TỚI CHƯA", không theo "cột điền chưa" — xem
+        # `da_xay_ra` / `chua_xay_ra` ở common/repository.py. Đây đúng là câu query
+        # đã báo 61 mẫu trả kết quả trong khi thực tế 51: 10 mẫu Vi sinh có
+        # `t_tra_kq` của ngày hôm sau vẫn lọt vào bậc cuối, và vì `IS NOT NULL` của
+        # chúng cũng làm hỏng vế `t_tra_kq IS NULL` của bậc "Đang thực hiện" nên
+        # chúng biến mất khỏi bậc lẽ ra phải chứa chúng. Phễu vẫn cân, vẫn đủ 5 số,
+        # nên không có cách nào nhìn ra bằng mắt.
         return self._q_one(
-            f"SELECT CAST(count_if(f.t_chi_dinh IS NOT NULL) AS integer) AS chi_dinh, "
-            f"       CAST(count_if(f.t_lay_mau IS NOT NULL) AS integer) AS da_lay_mau, "
+            f"SELECT CAST(count_if({self.da_xay_ra('f.t_chi_dinh')}) AS integer) AS chi_dinh, "
+            f"       CAST(count_if({self.da_xay_ra('f.t_lay_mau')}) AS integer) AS da_lay_mau, "
             # Mẫu đã tiếp nhận nhưng chưa chạy máy — hàng chờ TRƯỚC máy xét nghiệm.
-            f"       CAST(count_if(f.t_lay_mau IS NOT NULL "
-            f"                     AND f.t_thuc_hien IS NULL) AS integer) AS chua_thuc_hien, "
-            f"       CAST(count_if(f.t_thuc_hien IS NOT NULL "
-            f"                     AND f.t_tra_kq IS NULL) AS integer) AS dang_thuc_hien, "
-            f"       CAST(count_if(f.t_tra_kq IS NOT NULL) AS integer) AS tra_ket_qua "
+            f"       CAST(count_if({self.da_xay_ra('f.t_lay_mau')} "
+            f"                 AND {self.chua_xay_ra('f.t_thuc_hien')}) AS integer) AS chua_thuc_hien, "
+            f"       CAST(count_if({self.da_xay_ra('f.t_thuc_hien')} "
+            f"                 AND {self.chua_xay_ra('f.t_tra_kq')}) AS integer) AS dang_thuc_hien, "
+            f"       CAST(count_if({self.da_xay_ra('f.t_tra_kq')}) AS integer) AS tra_ket_qua "
             f"FROM {self.t('fact_ket_qua_xn')} f "
             f"WHERE date({self.ts('f.t_chi_dinh')}) = "
             f"      {self._ngay_neo('fact_ket_qua_xn')}")

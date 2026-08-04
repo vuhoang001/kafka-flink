@@ -53,5 +53,6 @@ class PendingSamplesRepository(BaseClsRepository):
             f"LEFT JOIN {self.t('dim_nhom_xn')} n ON n.ma_nhom_xn = x.ma_nhom_xn "
             f"LEFT JOIN {self.t('dim_trang_thai_cls')} ts "
             f"       ON ts.ma_trang_thai = f.ma_trang_thai_cls AND ts.loai = 'XN' "
-            f"WHERE f.t_lay_mau IS NOT NULL AND f.t_tra_kq IS NULL "
+            # Phải khớp TỪNG CHỮ với card `/lab/kpis` — xem `da_xay_ra`/`chua_xay_ra`.
+            f"WHERE {self.da_xay_ra('f.t_lay_mau')} AND {self.chua_xay_ra('f.t_tra_kq')} "
             f"ORDER BY {self.ts('f.t_lay_mau')} DESC", None)

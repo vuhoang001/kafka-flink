@@ -45,7 +45,10 @@ class LabKpisRepository(BaseClsRepository):
             # ⚠️ f.ma_xn ↔ x.ma_dv_xn — lệch tên (xem common/repository.py).
             f"LEFT JOIN {self.t('dim_xet_nghiem')} x ON x.ma_dv_xn = f.ma_xn "
             f"LEFT JOIN {self.t('dim_nhom_xn')} n ON n.ma_nhom_xn = x.ma_nhom_xn "
-            f"WHERE f.t_lay_mau IS NOT NULL AND f.t_tra_kq IS NULL "
+            # "Đang xử lý" = đã lấy mẫu THẬT và chưa trả kết quả THẬT — xem
+            # `da_xay_ra`/`chua_xay_ra`. Mốc trả kết quả ở tương lai mà đọc bằng
+            # `IS NULL` thì mẫu bị coi như đã xong và biến mất khỏi card này.
+            f"WHERE {self.da_xay_ra('f.t_lay_mau')} AND {self.chua_xay_ra('f.t_tra_kq')} "
             f"  AND date({self.ts('f.t_chi_dinh')}) = {self._ngay_neo('fact_ket_qua_xn')} "
             f"GROUP BY coalesce(n.ten_nhom_xn, 'Khác') "
             f"ORDER BY count(*) DESC", None)
@@ -60,5 +63,6 @@ class LabKpisRepository(BaseClsRepository):
         rows = self._q(
             f"SELECT CAST(count(*) AS integer) AS n "
             f"FROM {self.t('fact_ket_qua_xn')} f "
-            f"WHERE f.t_lay_mau IS NOT NULL AND f.t_tra_kq IS NULL", None)
+            f"WHERE {self.da_xay_ra('f.t_lay_mau')} "
+            f"  AND {self.chua_xay_ra('f.t_tra_kq')}", None)
         return rows[0]["n"] if rows else None

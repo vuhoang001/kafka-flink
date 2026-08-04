@@ -27,7 +27,8 @@ class RadiologyKpiDailyRepository(BaseClsRepository):
         return self._q(
             f"SELECT date({self.ts('t_chi_dinh')}) AS date_key, "
             f"       CAST(count(*) AS integer) AS so_ca_cdha, "
-            f"       round(avg(CASE WHEN t_tra_kq IS NOT NULL "
+            # Chỉ lấy trung bình trên ca ĐÃ trả kết quả thật — xem `da_xay_ra`.
+            f"       round(avg(CASE WHEN {self.da_xay_ra('t_tra_kq')} "
             f"                      THEN date_diff('minute', {self.ts('t_chi_dinh')}, "
             f"                                     {self.ts('t_tra_kq')}) END), 1) "
             f"           AS phut_tra_kq_tb "

@@ -30,6 +30,11 @@ class TatCase(ApiModel):
     # này nó luôn là "Trả kết quả" vì tập ca đã bị giới hạn ở `t_tra_kq IS NOT NULL`
     # — hiện ra để đọc, KHÔNG làm bộ lọc (một lựa chọn thì lọc gì).
     ten_trang_thai: str
+    # NGÀY CHỈ ĐỊNH = cột neo của cả card lẫn drawer. `ngay_tra_kq` CÓ THỂ KHÁC nó:
+    # mẫu Vi sinh ủ tới 48 giờ nên ca chỉ định hôm nay trả kết quả ngày mai vẫn
+    # thuộc lô hôm nay. Giao diện hiện cả hai để chênh lệch đó đọc được, đừng giả
+    # định chúng bằng nhau.
+    ngay_chi_dinh: str | None = None
     ngay_tra_kq: str | None = None
     t_lay_mau: str | None = None
     t_tra_kq: str | None = None
@@ -55,7 +60,7 @@ class TatDetailPage(ApiModel):
 
     nhom: str | None = None          # nhóm XN đang lọc
     trang_thai: str | None = None    # trạng thái XN đang lọc
-    ngay: str | None = None          # ngày trả kết quả đang xem
+    ngay: str | None = None          # ngày CHỈ ĐỊNH đang xem (neo giống card)
     ngay_bao_cao: str | None = None
     nhom_options: list[str] = []
     # Chỉ gồm trạng thái CÓ THẬT trong tập đang xem (sau khi lọc nhóm của card), nên

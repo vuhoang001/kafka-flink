@@ -46,7 +46,8 @@ class RadiologyKpisRepository(BaseClsRepository):
             f"FROM {self.t('fact_cdha')} f "
             f"JOIN {self.t('dim_nhom_dv_cdha')} m ON m.ma_nhom_dv_cdha = f.ma_modality "
             f"WHERE m.ten_nhom_dv_cdha = '{MODALITY_CT}' "
-            f"  AND f.t_tra_kq IS NOT NULL AND f.t_chi_dinh IS NOT NULL "
+            # TAT chỉ tính trên ca ĐÃ TRẢ KẾT QUẢ THẬT — xem `da_xay_ra`.
+            f"  AND {self.da_xay_ra('f.t_tra_kq')} AND {self.da_xay_ra('f.t_chi_dinh')} "
             f"  AND date({self.ts('f.t_tra_kq')}) = "
             f"      {self._ngay_neo('fact_cdha')}", None)
         return rows[0] if rows else None
@@ -62,7 +63,10 @@ class RadiologyKpisRepository(BaseClsRepository):
             f"FROM {self.t('fact_cdha')} f "
             f"JOIN {self.t('dim_nhom_dv_cdha')} m ON m.ma_nhom_dv_cdha = f.ma_modality "
             f"WHERE m.ten_nhom_dv_cdha = '{MODALITY_CT}' "
-            f"  AND f.t_chi_dinh IS NOT NULL AND f.t_thuc_hien IS NULL", None)
+            # Hàng chờ = đã chỉ định THẬT và chưa chụp THẬT: ca mang mốc chụp ở
+            # tương lai vẫn đang xếp hàng, đọc bằng `IS NULL` thì nó biến mất.
+            f"  AND {self.da_xay_ra('f.t_chi_dinh')} "
+            f"  AND {self.chua_xay_ra('f.t_thuc_hien')}", None)
         return rows[0]["so_ca"] if rows else None
 
     def pacs_storage(self) -> dict | None:

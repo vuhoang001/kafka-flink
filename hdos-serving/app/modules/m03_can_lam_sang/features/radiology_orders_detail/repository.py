@@ -13,11 +13,11 @@ Bảng đối chiếu card ↔ truy vấn ở đây:
 
   Card "TAT CT thường"  ← `tat_ct()`
       JOIN (không LEFT) dim_nhom, ten_nhom_dv_cdha = 'CT',
-      t_tra_kq IS NOT NULL AND t_chi_dinh IS NOT NULL,
+      da_xay_ra(t_tra_kq) AND da_xay_ra(t_chi_dinh),
       date(t_tra_kq) = <ngày báo cáo>                       → `tat_ct_tung_ca()`
 
   Card "Hàng chờ CT"    ← `hang_cho_ct()`
-      JOIN dim_nhom, 'CT', t_chi_dinh IS NOT NULL AND t_thuc_hien IS NULL,
+      JOIN dim_nhom, 'CT', da_xay_ra(t_chi_dinh) AND chua_xay_ra(t_thuc_hien),
       KHÔNG lọc ngày (hàng chờ tại thời điểm hiện tại)      → `hang_cho_ct_chi_tiet()`
 
 BA CHỖ DỄ SAI, cả ba đều làm drawer ÍT dòng hơn card mà không báo lỗi:
@@ -138,7 +138,8 @@ class RadiologyOrdersDetailRepository(BaseClsRepository):
             f"       CAST(date({self.ts('f.t_tra_kq')}) AS varchar) AS ngay_moc "
             f"{self._bang(modality_inner=True)}"
             f"WHERE m.ten_nhom_dv_cdha = '{MODALITY_CT}' "
-            f"  AND f.t_tra_kq IS NOT NULL AND f.t_chi_dinh IS NOT NULL "
+            # Phải khớp card `radiology_kpis` — xem `da_xay_ra`.
+            f"  AND {self.da_xay_ra('f.t_tra_kq')} AND {self.da_xay_ra('f.t_chi_dinh')} "
             f"  AND date({self.ts('f.t_tra_kq')}) = {self._moc_ngay(ngay)} "
             f"ORDER BY date_diff('minute', {self.ts('f.t_chi_dinh')}, "
             f"                   {self.ts('f.t_tra_kq')}) DESC", None)
@@ -164,5 +165,7 @@ class RadiologyOrdersDetailRepository(BaseClsRepository):
             f"       CAST(date({self.ts('f.t_chi_dinh')}) AS varchar) AS ngay_moc "
             f"{self._bang(modality_inner=True)}"
             f"WHERE m.ten_nhom_dv_cdha = '{MODALITY_CT}' "
-            f"  AND f.t_chi_dinh IS NOT NULL AND f.t_thuc_hien IS NULL "
+            # Phải khớp card "Hàng chờ CT" — xem `da_xay_ra`/`chua_xay_ra`.
+            f"  AND {self.da_xay_ra('f.t_chi_dinh')} "
+            f"  AND {self.chua_xay_ra('f.t_thuc_hien')} "
             f"ORDER BY {self.ts('f.t_chi_dinh')} ASC", None)

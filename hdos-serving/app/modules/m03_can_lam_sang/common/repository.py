@@ -104,6 +104,40 @@ class BaseClsRepository:
         """
         return self.silver.ts(col)
 
+    # ── "ĐÃ XẢY RA CHƯA" — KHÔNG PHẢI "CÓ GIÁ TRỊ CHƯA" ──────────────────────
+    #
+    # Mọi màn hình của M03 mô tả TÌNH HÌNH LÚC NÀY, nên xếp một mẫu vào bậc nào phải
+    # hỏi "mốc đó đã tới chưa", không phải "cột đó điền chưa". Hai câu hỏi ấy chỉ
+    # trùng nhau khi nguồn không bao giờ ghi mốc tương lai — và nguồn ĐÃ từng ghi.
+    #
+    # CHUYỆN ĐÃ XẢY RA (04/08/2026). Bộ seed sinh TAT ngẫu nhiên với biên trên là
+    # ngưỡng của nhóm; Vi sinh có ngưỡng 2880 phút (48 giờ) nên mẫu chỉ định buổi
+    # sáng mang sẵn `t_tra_kq` của HÔM SAU, kèm `ma_trang_thai_cls = TT_XN_KQ` và
+    # giá trị 'Âm tính'. Phễu "Trạng thái mẫu" đọc `t_tra_kq IS NOT NULL` nên báo 61
+    # mẫu đã trả kết quả trong khi thực tế 51; ô "Đang thực hiện" báo 3 thay vì 13;
+    # card "TAT Vi sinh TB" báo 11 ca / 1046 phút trong khi chỉ 1 ca có kết quả
+    # thật. Bộ seed nay đã vá và `seed_check` canh bất biến đó.
+    #
+    # NHƯNG VÁ Ở SEED KHÔNG THAY ĐƯỢC LỚP NÀY. Dữ liệu thật do HIS gửi sang; đồng hồ
+    # bên gửi không phải đồng hồ của kho, và mốc lệch giờ là chuyện thường trong tích
+    # hợp. Màn hình điều hành thì không được tin cột thời gian của bên gửi tới mức
+    # xếp một xét nghiệm chưa có kết quả vào ô "đã trả kết quả".
+    #
+    # HAI HÀM LÀ PHỦ ĐỊNH CỦA NHAU — cố ý, và phải giữ như vậy. Các bậc của phễu loại
+    # trừ nhau bằng đúng cặp điều kiện này; lệch một chút là có mẫu rơi ra ngoài mọi
+    # bậc (tổng hụt) hoặc lọt vào hai bậc (tổng vượt), mà cả hai kiểu sai đều không
+    # nhìn ra được vì phễu vẫn hiện đủ 5 số.
+    #
+    # `IS NOT NULL` giữ nguyên trên cột THÔ, còn phép so sánh đi qua `ts()`: nguồn có
+    # thể là mart varchar, khi đó cột là chuỗi ISO và phải đổi kiểu trước khi so.
+    def da_xay_ra(self, cot: str) -> str:
+        """SQL: mốc `cot` ĐÃ XẢY RA — có giá trị VÀ đã tới thời điểm hiện tại."""
+        return f"({cot} IS NOT NULL AND {self.ts(cot)} <= current_timestamp)"
+
+    def chua_xay_ra(self, cot: str) -> str:
+        """SQL: mốc `cot` CHƯA XẢY RA — rỗng, HOẶC có giá trị nhưng chưa tới."""
+        return f"({cot} IS NULL OR {self.ts(cot)} > current_timestamp)"
+
     # ── Ngày báo cáo ─────────────────────────────────────────────────────────
     #
     # NEO THEO `t_chi_dinh`, KHÔNG theo `t_tra_kq` — đây là chỗ đã vấp một lần,
@@ -169,7 +203,10 @@ class BaseClsRepository:
             # ⚠️ f.ma_xn ↔ x.ma_dv_xn — lệch tên, xem bẫy #1 đầu file.
             f"JOIN {self.t('dim_xet_nghiem')} x ON x.ma_dv_xn = f.ma_xn "
             f"JOIN {self.t('dim_nhom_xn')} n ON n.ma_nhom_xn = x.ma_nhom_xn "
-            f"WHERE f.t_tra_kq IS NOT NULL AND f.t_lay_mau IS NOT NULL "
+            # TAT chỉ tính được trên ca ĐÃ TRẢ KẾT QUẢ THẬT — xem `da_xay_ra`.
+            # Không có vế này thì card lấy trung bình của những ca chưa xảy ra: đo
+            # được "TAT Vi sinh TB 1046 phút · 11 ca" trong khi chỉ 1 ca có kết quả.
+            f"WHERE {self.da_xay_ra('f.t_tra_kq')} AND {self.da_xay_ra('f.t_lay_mau')} "
             # NEO THEO `t_chi_dinh`, CÙNG CỘT với `_ngay_neo` và với phễu mẫu.
             #
             # Bản cũ lọc `date(t_tra_kq) = <ngày neo>` trong khi ngày neo lấy từ
