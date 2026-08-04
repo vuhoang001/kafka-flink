@@ -1561,7 +1561,16 @@ def gen_hanh_trinh(rng, dims, pop, beds, lich):
                 "so_ngay_dt": so_ngay, "reason": "Nhập viện nội trú",
             })
             # Sự kiện ĐỔI GIƯỜNG và GIẢI PHÓNG — phủ nốt 2/3 loại sự kiện còn lại.
-            if kb == "RA_VIEN":
+            #
+            # `ra is not None` LÀ ĐIỀU KIỆN BẮT BUỘC, không phải phòng xa. Phép kẹp
+            # ngày ra viện ở trên có thể biến một đợt `RA_VIEN` thành "còn nằm" khi
+            # không còn chỗ giữa lúc vào và `ANCHOR_NOW` — lúc đó KHÔNG CÓ cuộc ra
+            # viện nào, nên cũng không được có sự kiện giải phóng giường. Thiếu vế
+            # này thì `iso(None)` cho ra chuỗi rỗng ở `time_bat_dau_nam`, mà hợp đồng
+            # ingest khai cột đó BẮT BUỘC (`schemas.py`: `time_bat_dau_nam: str`) —
+            # loader dừng giữa chừng với "Input should be a valid string". Đã xảy ra
+            # đúng như vậy ở lần nạp thử 04/08/2026, dòng 27 (`770026`).
+            if kb == "RA_VIEN" and ra is not None:
                 ev_id += 1
                 su_kien.append({
                     "thay_doi_giuong_id": ev_id, "luot_dieu_tri_id": luot_id,

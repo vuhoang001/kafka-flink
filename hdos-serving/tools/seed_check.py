@@ -55,6 +55,11 @@ from pathlib import Path
 # tools/ đã nằm trong sys.path nên import thẳng được.)
 from seed_build import ANCHOR, ANCHOR_NOW  # noqa: E402
 
+# Thêm gốc `hdos-serving/` vào path để import được `app.modules.ingest.schemas` —
+# hợp đồng mà loader dùng để ép kiểu từng dòng (xem phép kiểm cuối `main()`). Cùng
+# cách `seed_reset.py` làm. Chỉ cần pydantic, KHÔNG kéo theo pyarrow.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 ANCHOR_ISO = ANCHOR.isoformat()
 
 LOI: list[str] = []
@@ -911,6 +916,43 @@ def main() -> int:
          f"SEED GHI CHUYỆN CHƯA XẢY RA — mốc sự kiện vượt ANCHOR_NOW ({AN_ISO}): "
          + " · ".join(f"{k} ×{len(v)} muộn nhất {max(v)}"
                       for k, v in sorted(vuot.items())))
+
+    # ── HỢP ĐỒNG INGEST: mọi dòng seed phải qua ĐÚNG bộ kiểm mà loader sẽ dùng ──
+    #
+    # `seed_reset.py` ép từng dòng qua model pydantic trong `INGEST_TABLES` trước khi
+    # POST. Nếu một dòng không qua, loader DỪNG GIỮA CHỪNG — silver đã bị xoá xong,
+    # còn dữ liệu mới thì nạp dở. Đó là trạng thái tệ nhất có thể, và bộ kiểm phải
+    # chặn nó TRƯỚC khi ai đó bấm nạp.
+    #
+    # CHUYỆN ĐÃ XẢY RA (04/08/2026). Phép kẹp ngày ra viện (quy ước 1b) biến một đợt
+    # `RA_VIEN` thành "còn nằm" khi không còn chỗ giữa lúc vào và `ANCHOR_NOW`, nhưng
+    # nhánh sinh sự kiện giải phóng giường vẫn chạy và ghi `time_bat_dau_nam` rỗng —
+    # mà hợp đồng khai cột đó BẮT BUỘC. 218 bất biến khi ấy vẫn ĐẠT hết: không phép
+    # kiểm nào nói về kiểu dữ liệu, nên lỗi chỉ lộ ra ở lần nạp thử.
+    #
+    # Đọc hợp đồng TỪ CHÍNH `app/modules/ingest/schemas.py`, không chép lại: đó là
+    # nguồn sự thật mà loader và bên gửi thật cùng dùng.
+    try:
+        from app.modules.ingest.schemas import INGEST_TABLES
+    except ImportError as e:                       # pydantic thiếu / chạy ngoài venv
+        INGEST_TABLES = {}
+        kiem(False, f"không import được hợp đồng ingest để kiểm seed: {e}")
+    loi_hd: list[str] = []
+    for ten_bang, model in INGEST_TABLES.items():
+        f = D / f"{ten_bang}.csv"
+        if not f.exists():
+            continue
+        with f.open(encoding="utf-8") as fh:
+            for i, r in enumerate(csv.DictReader(fh), start=2):   # 2 = sau dòng header
+                try:
+                    # Ô TRỐNG = NULL, đúng quy ước 2 của bộ sinh và đúng cách loader làm.
+                    model(**{k: (v if v != "" else None) for k, v in r.items()})
+                except Exception as e:
+                    loi_hd.append(f"{ten_bang}.csv dòng {i}: "
+                                  f"{str(e).splitlines()[1] if len(str(e).splitlines()) > 1 else e}")
+                    break        # một lỗi mỗi bảng là đủ để biết bảng đó hỏng
+    kiem(not loi_hd, "SEED KHÔNG QUA HỢP ĐỒNG INGEST — loader sẽ dừng giữa chừng: "
+                     + " · ".join(loi_hd[:6]))
 
     # ── Kết luận ─────────────────────────────────────────────────────────────
     print()
