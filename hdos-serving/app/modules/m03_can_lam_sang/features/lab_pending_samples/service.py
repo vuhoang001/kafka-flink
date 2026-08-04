@@ -3,19 +3,25 @@
 Cột theo spec M03: Thời gian thực hiện · Tên bệnh nhân · Nhóm xét nghiệm · Mã XN ·
 Tên XN · Trạng thái XN. Bộ lọc: theo ngày · trạng thái XN · nhóm XN.
 
-MẶC ĐỊNH KHÔNG LỌC NGÀY — HIỆN TỒN CỦA MỌI NGÀY (đổi 31/07/2026 theo yêu cầu chủ
-dự án). Trước đó drawer mặc định lọc về ngày báo cáo, còn card KPI thì đếm mọi
-ngày; hai bên ngược phạm vi nên bấm vào một card ghi 42 lại ra bảng 18 dòng. Nay:
+API MẶC ĐỊNH KHÔNG LỌC NGÀY — không truyền `ngay` là trả tồn của MỌI ngày. Đây là
+quy ước của HỢP ĐỒNG và phải giữ: nó chính là đường để giao diện quay về toàn cảnh
+khi người dùng xoá bộ lọc ngày.
 
-    THẺ    = mẫu CỦA NGÀY HÔM NAY còn đang xử lý  (xem `lab_kpis/repository`)
-    DRAWER = TOÀN BỘ hàng tồn, mọi ngày
+⚠️ ĐỪNG NHẦM VỚI MẶC ĐỊNH CỦA GIAO DIỆN. Từ 04/08/2026, drawer bên front-end MỞ RA
+LÀ ĐÃ LỌC SẴN NGÀY HÔM NAY — nó đọc `ngay_bao_cao` trong phản hồi đầu tiên rồi gọi
+lại kèm ngày đó (theo yêu cầu: bấm vào một thẻ ghi rõ "ngày 04/08" mà rơi vào bảng
+trộn nhiều ngày thì rất khó đọc). Ba mốc, đừng lẫn:
 
-Cách chia này giữ được thứ mà bản cũ suýt làm mất: mẫu lấy từ hôm trước chưa trả
-kết quả — đúng những ca CHẬM NHẤT — vẫn luôn nhìn thấy được, chỉ là nằm trong
-drawer thay vì trên thẻ. Lọc ngày ở CẢ hai nơi mới là giấu chúng đi.
+    THẺ           = mẫu CỦA NGÀY HÔM NAY còn đang xử lý (xem `lab_kpis/repository`)
+    API mặc định  = TOÀN BỘ hàng tồn, mọi ngày
+    DRAWER mở ra  = lọc sẵn hôm nay; xoá lọc thì về toàn bộ
 
-Bộ lọc ngày VẪN CÒN, chỉ là không còn tự bật: người dùng chọn ngày thì bảng thu
-về ngày đó, và `tong_trong_ngay` cho biết ngày đó có bao nhiêu.
+ĐỪNG đẩy mặc định "hôm nay" xuống backend cho gọn: làm vậy thì "xoá lọc" lại tự lọc
+về hôm nay, người dùng bị nhốt trong đúng một ngày và mất đường nhìn thấy mẫu lấy
+từ hôm trước chưa trả kết quả — đúng nhóm ca CHẬM NHẤT.
+
+`tong_dang_xu_ly` (mọi ngày) luôn hiện cạnh `tong_trong_ngay` trên drawer, nên việc
+lọc sẵn hôm nay KHÔNG giấu mất hàng tồn cũ: hai số lệch nhau là thấy ngay còn tồn.
 
 `tong_dang_xu_ly` cố tình tính TRƯỚC mọi bộ lọc để luôn là con số tổng tồn —
 cùng quy ước với các drawer m02.
