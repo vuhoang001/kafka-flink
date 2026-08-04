@@ -39,11 +39,17 @@ class PendingSamplesPage(ApiModel):
     # (xem `lab_kpis/repository.mau_dang_xu_ly`), nên `tong_dang_xu_ly` >= card —
     # phần chênh chính là mẫu tồn từ các ngày trước. Đó là chủ ý, đừng "sửa cho khớp".
     tong_dang_xu_ly: int
-    # Số mẫu của riêng NGÀY đang lọc (trước khi lọc nhóm/trạng thái). Khi người dùng
-    # chưa chọn ngày thì bằng `tong_dang_xu_ly`.
-    tong_trong_ngay: int
+    # Số mẫu trong KHOẢNG ngày đang lọc (trước khi lọc nhóm/trạng thái). Không lọc
+    # ngày thì bằng `tong_dang_xu_ly`.
+    #
+    # Tên là "trong kỳ" chứ không phải "trong ngày" từ 04/08/2026: bộ lọc nay là một
+    # KHOẢNG, và giữ tên cũ thì con số 3 ngày lại nằm dưới nhãn "trong ngày".
+    tong_trong_ky: int
 
-    ngay: str | None = None          # ngày đang lọc; None = đang xem MỌI ngày
+    # Khoảng ngày đang lọc. Cả hai None = đang xem MỌI ngày. Hai đầu độc lập: chỉ có
+    # `tu_ngay` nghĩa là "từ ngày đó tới nay", chỉ có `den_ngay` là "tất cả tới ngày đó".
+    tu_ngay: str | None = None
+    den_ngay: str | None = None
     ngay_bao_cao: str | None = None  # "hôm nay" theo mốc của module — nhãn tham chiếu
     # Các ngày CÓ mẫu tồn, mới nhất trước. Dựng bộ chọn ngày từ đây để người dùng
     # không chọn phải ngày chắc chắn rỗng — cùng lập luận với `nhom_options`.

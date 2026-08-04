@@ -14,13 +14,13 @@ trộn nhiều ngày thì rất khó đọc). Ba mốc, đừng lẫn:
 
     THẺ           = mẫu CỦA NGÀY HÔM NAY còn đang xử lý (xem `lab_kpis/repository`)
     API mặc định  = TOÀN BỘ hàng tồn, mọi ngày
-    DRAWER mở ra  = lọc sẵn hôm nay; xoá lọc thì về toàn bộ
+    DRAWER mở ra  = lọc sẵn KHOẢNG hôm nay–hôm nay; xoá lọc thì về toàn bộ
 
 ĐỪNG đẩy mặc định "hôm nay" xuống backend cho gọn: làm vậy thì "xoá lọc" lại tự lọc
 về hôm nay, người dùng bị nhốt trong đúng một ngày và mất đường nhìn thấy mẫu lấy
 từ hôm trước chưa trả kết quả — đúng nhóm ca CHẬM NHẤT.
 
-`tong_dang_xu_ly` (mọi ngày) luôn hiện cạnh `tong_trong_ngay` trên drawer, nên việc
+`tong_dang_xu_ly` (mọi ngày) luôn hiện cạnh `tong_trong_ky` trên drawer, nên việc
 lọc sẵn hôm nay KHÔNG giấu mất hàng tồn cũ: hai số lệch nhau là thấy ngay còn tồn.
 
 `tong_dang_xu_ly` cố tình tính TRƯỚC mọi bộ lọc để luôn là con số tổng tồn —
@@ -48,7 +48,8 @@ class PendingSamplesService:
 
     def pending_samples(
         self,
-        ngay: str | None = None,
+        tu_ngay: str | None = None,
+        den_ngay: str | None = None,
         nhom: str | None = None,
         trang_thai: str | None = None,
         page: int = 1,
@@ -65,25 +66,39 @@ class PendingSamplesService:
 
         if rows is None:
             # Không đọc được kho — trả envelope rỗng chứ không giả vờ "không có mẫu".
-            return self._page([], 0, 0, page, page_size, None, ngay_bao_cao, [], [], [])
+            return self._page([], 0, 0, page, page_size, None, None, ngay_bao_cao, [], [], [])
 
         rows = [self._row(r) for r in rows]
         tong = len(rows)
 
-        # Ngày đang xem: CHỈ khi người dùng tự chọn. Không chọn = xem mọi ngày.
-        # (Trước đây rơi về `ngay_bao_cao` — xem docstring module.)
-        ngay_xem = (ngay or "").strip()[:10] or None
-        trong_ngay = [r for r in rows if r["ngay_chi_dinh"] == ngay_xem] if ngay_xem else rows
+        # Khoảng ngày đang xem: CHỈ khi người dùng tự chọn. Không chọn = mọi ngày.
+        #
+        # HAI ĐẦU LỌC ĐỘC LẬP, và dòng THIẾU `ngay_chi_dinh` bị loại khi có BẤT KỲ
+        # đầu nào — không để nó lọt `<= den_ngay` nhưng bị chặn bởi `>= tu_ngay`, vì
+        # như thế cùng một dòng lúc ẩn lúc hiện tuỳ người dùng kéo đầu nào của
+        # RangePicker (bẫy đã ghi ở `m02/features/inpatients/service.py`).
+        #
+        # So CHUỖI được vì `ngay_chi_dinh` đã là 'YYYY-MM-DD' (repo cắt sẵn từ
+        # timestamp ISO): với ISO thì so chuỗi đúng bằng so ngày. KHÁC hẳn
+        # `dashboard/revenue_daily` vốn khoá theo `date_key` số YYYYMMDD và đã vấp
+        # đúng chỗ này — ở đây không có chuyện đó, nhưng đừng đổi nguồn cột mà quên.
+        tu = (tu_ngay or "").strip()[:10] or None
+        den = (den_ngay or "").strip()[:10] or None
+        trong_ky = rows
+        if tu:
+            trong_ky = [r for r in trong_ky if r["ngay_chi_dinh"] and r["ngay_chi_dinh"] >= tu]
+        if den:
+            trong_ky = [r for r in trong_ky if r["ngay_chi_dinh"] and r["ngay_chi_dinh"] <= den]
 
         # Danh mục dropdown lấy từ tập ĐANG XEM, trước khi lọc nhóm/trạng thái —
         # nhờ vậy mọi lựa chọn hiện ra đều chắc chắn còn dòng để xem.
-        nhom_options = sorted({r["ten_nhom_xn"] for r in trong_ngay})
-        trang_thai_options = sorted({r["ten_trang_thai"] for r in trong_ngay})
+        nhom_options = sorted({r["ten_nhom_xn"] for r in trong_ky})
+        trang_thai_options = sorted({r["ten_trang_thai"] for r in trong_ky})
         # Danh sách ngày CÓ mẫu tồn — để DatePicker không cho chọn ngày rỗng.
         ngay_options = sorted({r["ngay_chi_dinh"] for r in rows if r["ngay_chi_dinh"]},
                               reverse=True)
 
-        ket_qua = trong_ngay
+        ket_qua = trong_ky
         if nhom:
             want = nhom.strip().lower()
             ket_qua = [r for r in ket_qua if r["ten_nhom_xn"].lower() == want]
@@ -92,8 +107,8 @@ class PendingSamplesService:
             ket_qua = [r for r in ket_qua if r["ten_trang_thai"].lower() == want]
 
         return self._page(
-            ket_qua, tong, len(trong_ngay), page, page_size,
-            ngay_xem, ngay_bao_cao, nhom_options, trang_thai_options, ngay_options,
+            ket_qua, tong, len(trong_ky), page, page_size,
+            tu, den, ngay_bao_cao, nhom_options, trang_thai_options, ngay_options,
         )
 
     @staticmethod
@@ -116,8 +131,8 @@ class PendingSamplesService:
         }
 
     @staticmethod
-    def _page(rows, tong, trong_ngay, page, page_size,
-              ngay, ngay_bao_cao, nhom_options, trang_thai_options,
+    def _page(rows, tong, trong_ky, page, page_size,
+              tu_ngay, den_ngay, ngay_bao_cao, nhom_options, trang_thai_options,
               ngay_options=()) -> dict:
         total = len(rows)
         start = (page - 1) * page_size
@@ -128,8 +143,9 @@ class PendingSamplesService:
             "total": total,
             "total_pages": (total + page_size - 1) // page_size if total else 0,
             "tong_dang_xu_ly": tong,
-            "tong_trong_ngay": trong_ngay,
-            "ngay": ngay,
+            "tong_trong_ky": trong_ky,
+            "tu_ngay": tu_ngay,
+            "den_ngay": den_ngay,
             "ngay_bao_cao": ngay_bao_cao,
             "nhom_options": nhom_options,
             "trang_thai_options": trang_thai_options,
