@@ -9,12 +9,27 @@ Chạy MỘT LẦN rồi commit CSV; từ đó CSV mới là nguồn sự thật
     python tools/seed_build.py --out /tmp/x    # thử ra chỗ khác
     python tools/seed_build.py --check         # đối chiếu header với TABLE_SPECS
 
-QUY ƯỚC — hai điều quyết định cách đọc file này:
+QUY ƯỚC — ba điều quyết định cách đọc file này:
 
 1. NGÀY NEO CỐ ĐỊNH `ANCHOR` (2026-07-27). Mọi mốc thời gian nằm trong
    [ANCHOR-29, ANCHOR]. Lúc nạp, `seed_reset.py` TỊNH TIẾN toàn bộ sao cho
    ANCHOR = hôm nay, nên màn hình lọc `current_date` luôn có dữ liệu dù reset
    sau bao lâu. Vì thế ở đây cứ viết ngày tuyệt đối cho dễ đọc.
+
+1b. CHỈ GHI NHẬN CÁI ĐÃ XẢY RA — `ANCHOR_NOW` (ANCHOR 12:00) LÀ "BÂY GIỜ".
+   Mốc GHI NHẬN SỰ KIỆN (lấy mẫu, trả kết quả, ra viện, hoàn thành lượt khám…)
+   KHÔNG ĐƯỢC vượt `ANCHOR_NOW`, và trạng thái đi kèm phải tụt về đúng bậc cuối
+   cùng thật sự đạt được. Mốc KẾ HOẠCH / HẠN CHÓT / HIỆU LỰC (`time_deadline_xu_ly`,
+   `hieu_luc_tu`, `hieu_luc_den`, `ngay_het_han`) thì ĐƯỢC phép ở tương lai — đó
+   là bản chất của chúng.
+
+   Vì sao thành một quy ước riêng: quy ước 1 chỉ nói tới NGÀY, nên mốc rơi vào
+   buổi chiều ngày neo vẫn "hợp lệ" mà thực chất là chuyện chưa xảy ra. Bộ sinh
+   ca mổ đã theo luật này từ đầu (`_xep_ca_mo`), nhánh cận lâm sàng thì không —
+   và hậu quả đo được trên .60 ngày 04/08/2026: phễu "Trạng thái mẫu" báo 61 mẫu
+   đã trả kết quả trong khi thực tế 51, vì 10 mẫu Vi sinh mang trạng thái
+   `TT_XN_KQ` kèm giá trị 'Âm tính' mà giờ trả kết quả còn cách 29 tiếng.
+   `seed_check.py` nay kiểm bất biến này trên toàn bộ 56 bảng.
 
 2. Ô TRỐNG = NULL. Loader đổi "" thành JSON null trước khi POST. Quan trọng với
    các cột như `ma_nhan_vien` (ca chưa phân công phải là NULL, không phải chuỗi
@@ -1363,7 +1378,13 @@ def gen_hanh_trinh(rng, dims, pop, beds, lich):
         if kb in ("CHO_KHAM", "CHO_CAPCUU"):
             pass                                   # chỉ có mốc đăng ký
         else:
-            moc["time_bat_dau_kham"] = t0 + timedelta(minutes=rng.randint(18, 55))
+            # +18..55 phút NHƯNG KHÔNG QUÁ "bây giờ": lượt còn dở dang đăng ký sát
+            # mốc neo (t0 = ANCHOR_NOW − 18..70 phút), cộng thêm 55 phút thì mốc bắt
+            # đầu khám vượt qua hiện tại — đo được 2 lượt "bắt đầu khám lúc 12:32"
+            # trong khi đồng hồ của bộ dữ liệu là 12:00.
+            cho_toi_da = max(1, int((ANCHOR_NOW - t0).total_seconds() // 60))
+            moc["time_bat_dau_kham"] = t0 + timedelta(
+                minutes=min(rng.randint(18, 55), cho_toi_da))
             tt_kham, tt_tt = KT_DANG_KHAM, TT_DA_UNG
 
         if kb in ("CAPCUU_DANGKHAM", "DANG_KHAM"):
@@ -1393,20 +1414,43 @@ def gen_hanh_trinh(rng, dims, pop, beds, lich):
             # lặng lẽ về false và widget critical-values của M03 rỗng.
             if ep == "crit":
                 chon[0] = rng.choice([c[0] for c in NGUONG_CRITICAL])
+            rows_xn = []
             for j, ma_xn in enumerate(chon):
                 xn_id += 1
-                kq_xn.append(_row_xn(rng, xn_id, p, ma_xn, bs or rng.choice(bs_kham), khoa,
-                                     bac, ep if j == 0 else "binh_thuong",
-                                     moc["time_chi_dinh_cls"]))
+                rows_xn.append(_row_xn(rng, xn_id, p, ma_xn, bs or rng.choice(bs_kham), khoa,
+                                       bac, ep if j == 0 else "binh_thuong",
+                                       moc["time_chi_dinh_cls"]))
+            kq_xn.extend(rows_xn)
+
+            # BẬC CỦA LƯỢT KHÁM = BẬC THẤP NHẤT trong các phiếu của chính nó.
+            #
+            # `bac` ở trên mới là DỰ ĐỊNH; `_row_xn` có thể tụt bậc từng phiếu khi
+            # mốc của nó chưa tới (xem chú thích "CHỈ GHI NHẬN CÁI ĐÃ XẢY RA" trong
+            # đó), nên phải đọc lại bậc THẬT từ các dòng vừa sinh.
+            #
+            # Lấy bậc THẤP NHẤT vì phòng khám chỉ đọc được kết luận khi phiếu CUỐI
+            # CÙNG về: một lượt 3 phiếu mà 2 phiếu đã trả, phiếu Vi sinh còn đang ủ
+            # thì bác sĩ vẫn đang chờ. Lấy bậc cao nhất sẽ dựng lại đúng cái sai vừa
+            # gỡ — `trang_thai_xn_id` của M01 khai "đã trả kết quả" trong khi
+            # `fact_ket_qua_xn` mà M03 đọc thì chưa.
+            BAC_XN = ("TT_XN_CD", "TT_XN_LM", "TT_XN_TH", "TT_XN_KQ")
+            bac = min((r["ma_trang_thai_cls"] for r in rows_xn), key=BAC_XN.index)
             tt_xn = {"TT_XN_CD": 1, "TT_XN_LM": 2, "TT_XN_TH": 3}.get(bac, XN_TRA_KQ)
-            if bac == "TT_XN_KQ":
-                moc["time_lay_mau"] = moc["time_chi_dinh_cls"] + timedelta(minutes=8)
-                moc["time_chay_may_xn"] = moc["time_lay_mau"] + timedelta(minutes=20)
-                moc["time_tra_ket_qua_xn"] = moc["time_chay_may_xn"] + timedelta(minutes=25)
-            elif bac in ("TT_XN_LM", "TT_XN_TH"):
-                moc["time_lay_mau"] = moc["time_chi_dinh_cls"] + timedelta(minutes=8)
-                if bac == "TT_XN_TH":
-                    moc["time_chay_may_xn"] = moc["time_lay_mau"] + timedelta(minutes=20)
+
+            # Mốc CLS trên lượt khám lấy TỪ CHÍNH CÁC PHIẾU, không cộng offset cố
+            # định (+8/+20/+25 phút) như bản trước. Cộng offset thì lượt khám khai
+            # "trả kết quả xét nghiệm lúc 9h53" trong khi phiếu Vi sinh của nó ghi
+            # 33 giờ sau — hai bảng nói hai chuyện khác nhau về cùng một sự việc, mà
+            # `time_tra_ket_qua_xn` lại đúng là cột M01 dùng để kết thúc lượt khám.
+            #
+            # Chỉ đặt mốc khi MỌI phiếu đã qua bậc đó, và lấy mốc MUỘN NHẤT — cùng
+            # một lập luận "chờ phiếu cuối cùng" với bậc ở trên.
+            for cot, cot_xn in (("time_lay_mau", "t_lay_mau"),
+                                ("time_chay_may_xn", "t_thuc_hien"),
+                                ("time_tra_ket_qua_xn", "t_tra_kq")):
+                vs = [r[cot_xn] for r in rows_xn if r[cot_xn]]
+                if len(vs) == len(rows_xn):
+                    moc[cot] = datetime.fromisoformat(max(vs))
 
         # ── Chẩn đoán hình ảnh ───────────────────────────────────────────────
         if kb == "CO_CDHA" or (kb in KB_CO_MO and stt % 2 == 0):
@@ -1417,22 +1461,52 @@ def gen_hanh_trinh(rng, dims, pop, beds, lich):
                                   moc.get("time_chi_dinh_cls", t0)))
 
         if kb in ("XN_DA_TRA", "CO_CDHA"):
-            tt_kham, tt_tt, ylenh = KT_XONG, TT_DA_TT, YL_DA_XUAT
+            # ĐÓNG LƯỢT LÀ MỘT CHUỖI SỰ KIỆN, KHÔNG PHẢI MỘT CÁI NHÃN: ra y lệnh →
+            # thanh toán → xuất thuốc → hoàn thành. Bản trước gán thẳng cả 4 mốc và
+            # cả 3 trạng thái cuối, nên lượt nào có CLS trả muộn thì `time_hoan_thanh`
+            # rơi qua ANCHOR_NOW — đo được 9 lượt "đã đóng" vào chiều ngày neo, tức
+            # sau khi loader tịnh tiến là lượt khám đóng vào lúc chưa tới.
+            #
+            # Nay đi từng bước và DỪNG ở bước đầu tiên vượt "bây giờ"; trạng thái chỉ
+            # nhích đúng tới bậc đã đạt. Lượt dừng giữa chừng là lượt CÓ THẬT trong
+            # bệnh viện — bệnh nhân đã cầm đơn nhưng chưa đóng hồ sơ — và đó cũng
+            # chính là ô "Kê đơn" của widget Dòng chảy bệnh nhân, ô mà bộ seed cũ
+            # không bao giờ có số vì mọi lượt 'Đã xuất thuốc' đều đã đóng cùng lúc.
             t = max(x for x in moc.values() if x)
-            for c, d in (("time_ra_ylenh", 10), ("time_thanh_toan", 8),
-                         ("time_xuat_thuoc", 6), ("time_hoan_thanh", 4)):
+            for c, d, dat in (("time_ra_ylenh", 10, "ylenh_ra"),
+                              ("time_thanh_toan", 8, "da_tt"),
+                              ("time_xuat_thuoc", 6, "ylenh_xuat"),
+                              ("time_hoan_thanh", 4, "xong")):
                 t += timedelta(minutes=d)
+                if t > ANCHOR_NOW:
+                    break
                 moc[c] = t
-            if kb == "XN_DA_TRA" and (stt - 1) % 3 == 2:
+                if dat == "ylenh_ra":
+                    ylenh = YL_DA_RA
+                elif dat == "da_tt":
+                    tt_tt = TT_DA_TT
+                elif dat == "ylenh_xuat":
+                    ylenh = YL_DA_XUAT
+                else:
+                    tt_kham = KT_XONG
+            # "Đã duyệt KQ" chỉ có nghĩa khi kết quả ĐÃ VỀ. Lượt còn phiếu đang chạy
+            # mà khai đã duyệt là dựng lại đúng cái sai vừa gỡ ở khối XN bên trên.
+            if kb == "XN_DA_TRA" and (stt - 1) % 3 == 2 and tt_xn == XN_TRA_KQ:
                 tt_xn = XN_DUYET      # phủ nốt trạng thái 5 "Đã duyệt KQ"
 
         # ── Nội trú: chỉ bệnh nhân ĐÃ có lượt khám mới được nhập viện ────────
         if kb in KB_NOI_TRU:
-            tt_kham, nhap_vien, tt_tt = KT_XONG, True, TT_DA_TT
+            nhap_vien, tt_tt = True, TT_DA_TT
             # Lượt khám kết thúc SAU mốc muộn nhất đang có, không phải sau mốc bắt
             # đầu khám: ca nội trú có xét nghiệm trả lúc 11h mà "hoàn thành" lúc
             # 9h40 là mốc đi lùi — 26 lượt của bản trước dính đúng lỗi này.
-            moc["time_hoan_thanh"] = max(x for x in moc.values() if x) + timedelta(minutes=40)
+            #
+            # …nhưng cũng KHÔNG được vượt "bây giờ". Bệnh nhân đã có lệnh nhập viện
+            # mà thủ tục ngoại trú chưa đóng xong là chuyện có thật; khai đóng lúc
+            # 13h trong khi đồng hồ của bộ dữ liệu là 12h thì không.
+            xong = max(x for x in moc.values() if x) + timedelta(minutes=40)
+            if xong <= ANCHOR_NOW:
+                moc["time_hoan_thanh"], tt_kham = xong, KT_XONG
             luot_id += 1
             con_nam = kb != "RA_VIEN"
             vao = at(ANCHOR - timedelta(days=rng.randint(1, 12)), rng.randint(7, 20), 0)
@@ -1445,7 +1519,23 @@ def gen_hanh_trinh(rng, dims, pop, beds, lich):
             ward = rng.choice([k for k in ung_vien if len(bed_pool[k]) == con_trong])
             giuong = bed_pool[ward].pop()
             ra = None if con_nam else vao + timedelta(days=rng.randint(2, 8))
-            moc_cuoi = ra or datetime(ANCHOR.year, ANCHOR.month, ANCHOR.day, 23, 59)
+            # RA VIỆN PHẢI ĐÃ XẢY RA. `vao` lùi 1–12 ngày còn đợt nằm 2–8 ngày, nên
+            # tổng có thể vượt qua mốc neo: đo được 2 đợt ghi ngày ra viện 28/07 và
+            # 30/07 trong khi "bây giờ" của bộ dữ liệu là 27/07 12:00. Kéo theo cả
+            # sự kiện giải phóng giường và dòng thu ngân của chính đợt đó, vì cả hai
+            # đều đọc `ra` — nên vá ở đây là vá xong cả ba bảng.
+            #
+            # Còn chỗ giữa lúc vào và "bây giờ" thì rút ngắn đợt nằm cho vừa; không
+            # còn chỗ (vào viện quá sát mốc neo) thì đợt này đơn giản là CHƯA ra viện.
+            if ra and ra > ANCHOR_NOW:
+                toi_da = (ANCHOR_NOW - vao).days
+                if toi_da >= 2:
+                    ra = vao + timedelta(days=rng.randint(2, min(8, toi_da)))
+                else:
+                    ra, con_nam = None, True
+            # Đợt CÒN NẰM thì số ngày điều trị đếm tới "bây giờ", không tới cuối ngày
+            # neo: 23:59 là 12 tiếng chưa xảy ra được cộng vào mọi đợt đang nằm.
+            moc_cuoi = ra or ANCHOR_NOW
             so_ngay = round((moc_cuoi - vao).total_seconds() / 86400, 2)
             if con_nam:
                 giuong_dang_dung.add(giuong)
@@ -1480,7 +1570,11 @@ def gen_hanh_trinh(rng, dims, pop, beds, lich):
                     "time_bat_dau_nam": iso(ra), "time_ket_thuc_nam": iso(ra),
                     "so_ngay_dt": 0.0, "reason": "Ra viện",
                 })
-            elif kb == "NOITRU_DANG" and stt % 4 == 0:
+            # Đổi giường vào NGÀY THỨ HAI của đợt — chỉ ghi khi ngày đó ĐÃ TỚI.
+            # Đợt nhập viện chiều hôm qua thì "hôm sau" rơi vào chiều nay: đo được
+            # một sự kiện đổi giường ghi 27/07 18:00 trong khi đồng hồ là 12:00.
+            # Chưa xảy ra thì KHÔNG ghi dòng nào, chứ không ghi rồi hẹn giờ.
+            elif kb == "NOITRU_DANG" and stt % 4 == 0 and vao + timedelta(days=1) <= ANCHOR_NOW:
                 ev_id += 1
                 su_kien.append({
                     "thay_doi_giuong_id": ev_id, "luot_dieu_tri_id": luot_id,
@@ -1530,6 +1624,37 @@ def _row_xn(rng, i, p, ma_xn, bs, khoa, bac, ep, t_cd):
     t_th = t_lm + timedelta(minutes=rng.randint(10, 30)) if bac in ("TT_XN_TH", "TT_XN_KQ") else None
     t_kq = t_th + timedelta(minutes=rng.randint(15, max(20, int(chuan * 0.7)))) if bac == "TT_XN_KQ" else None
 
+    # ── CHỈ GHI NHẬN CÁI ĐÃ XẢY RA ───────────────────────────────────────────
+    # Bậc dừng lại KHÔNG do `bac` quyết định một mình, mà do mốc nào đã tới trước
+    # `ANCHOR_NOW` ("bây giờ" của bộ dữ liệu). Mốc nào vượt qua thì XOÁ, và trạng
+    # thái tụt về đúng bậc cuối cùng thật sự đạt được.
+    #
+    # VÌ SAO CẦN. `chuan` là biên trên của TAT ngẫu nhiên ở dòng trên. Vi sinh có
+    # chuẩn 2880 phút (48 giờ) nên biên đó là 2016 phút = 33,6 giờ — mẫu chỉ định
+    # buổi sáng ngày neo trả kết quả sang HÔM SAU. Bản trước không kiểm, nên 16 ô
+    # `t_tra_kq` vượt ANCHOR_NOW, 6 trong đó vượt hẳn sang 28/07: phá đúng quy ước
+    # "mọi mốc thời gian nằm trong [ANCHOR-29, ANCHOR]" ghi ở đầu file này.
+    #
+    # HẬU QUẢ ĐÃ ĐO TRÊN .60 (04/08/2026, lúc 11:07): phễu "Trạng thái mẫu" báo 61
+    # ca trả kết quả trong khi thực tế mới 51 — 10 mẫu Vi sinh mang trạng thái
+    # `TT_XN_KQ` kèm giá trị 'Âm tính' mà giờ trả kết quả còn cách 29 tiếng nữa.
+    # Bậc "Đang thực hiện" vì thế báo 3 thay vì 13. Không màn hình nào nhìn ra:
+    # bản ghi tự nhận đã xong, và phễu chỉ hỏi "cột có giá trị chưa".
+    #
+    # Đây LÀ luật mà bộ sinh ca mổ đã theo từ đầu (`_xep_ca_mo`: "Ca của NGÀY NEO
+    # phải KẾT THÚC TRƯỚC ANCHOR_NOW"); nhánh cận lâm sàng chỉ là chưa áp.
+    #
+    # Xoá theo THỨ TỰ NGƯỢC vòng đời: mốc sau rụng trước, vì mốc trước vượt
+    # ANCHOR_NOW thì mốc sau chắc chắn cũng vượt.
+    if t_kq and t_kq > ANCHOR_NOW:
+        t_kq, bac = None, "TT_XN_TH"
+    if t_th and t_th > ANCHOR_NOW:
+        t_th, bac = None, "TT_XN_LM"
+    if t_lm and t_lm > ANCHOR_NOW:
+        t_lm, bac = None, "TT_XN_CD"
+
+    # Khối dưới đọc `bac` SAU khi đã tụt bậc, nên mẫu chưa trả kết quả tự động
+    # không có `gia_tri_*`; `tat_phut` và `date_key_tra_kq` cũng rỗng theo `t_kq`.
     gia_tri, text, is_crit, is_abn = "", "", False, False
     if bac == "TT_XN_KQ":
         if ma_xn in XN_DINH_TINH:                    # XN định tính: chỉ có text
@@ -1592,6 +1717,16 @@ def _row_cdha(rng, i, p, bs, khoa, buoc, t_cd):
     dv, ten, mod, chuan = rng.choice([x for x in DICH_VU_CDHA if x[2] == mod_muon])
     t_th = t_cd + timedelta(minutes=rng.randint(10, 40)) if buoc in ("TH", "KQ") else None
     t_kq = t_th + timedelta(minutes=rng.randint(15, chuan)) if buoc == "KQ" else None
+
+    # CHỈ GHI NHẬN CÁI ĐÃ XẢY RA — cùng luật với `_row_xn`, xem chú thích dài ở đó.
+    # Ở đây biên trên là `chuan` của từng DỊCH VỤ (MRI 120 phút là dài nhất) nên độ
+    # vượt nhỏ hơn nhánh xét nghiệm, nhưng bản chất lỗi giống hệt: cộng một khoảng
+    # ngẫu nhiên vào mốc bắt đầu rồi không kiểm kết quả có tới hay chưa. Đo được 2 ca
+    # chụp và 2 ca trả kết quả rơi qua ANCHOR_NOW.
+    if t_kq and t_kq > ANCHOR_NOW:
+        t_kq, buoc = None, "TH"
+    if t_th and t_th > ANCHOR_NOW:
+        t_th, buoc = None, "CD"
     return {
         "id_cdha": i, "ma_benh_nhan": p["ma_benh_nhan"], "ma_dv_cdha": dv,
         "ma_modality": mod, "ma_bs_doc": bs, "ma_khoa_cd": khoa,
@@ -2669,6 +2804,7 @@ def gen_tai_chinh(rng, tables, pop, beds, ca_mo) -> dict[str, list[dict]]:
             cd_theo_luot.setdefault(int(c["luot_dieu_tri_id"]), []).append(c)
 
     da_mien_giam = False
+    da_quyet_toan = 0        # số đợt ĐÃ quyết toán — nhịp phiếu Hoàn ứng đếm trên nó
     for i, r in enumerate(dieu_tri):
         luot, bn = int(r["luot_dieu_tri_id"]), r["ma_benh_nhan"]
         vao = datetime.fromisoformat(r["time_nhap_vien_dt"])
@@ -2683,10 +2819,21 @@ def gen_tai_chinh(rng, tables, pop, beds, ca_mo) -> dict[str, list[dict]]:
         for c in cd_theo_luot.get(luot, []):
             _thu(ra, bn, c["ma_dich_vu"], c["ma_phong_ban"], luot,
                  int(c["thanh_tien"]), "Thu tiền", vao, ra)
-        # Hoàn ứng phần tạm ứng thừa (đợt chẵn) và một phiếu miễn giảm — hai loại
-        # phiếu còn lại của danh mục, để nhánh "không tính vào doanh thu" được kiểm
-        # bằng cả ba loại chứ không riêng tạm ứng.
-        if i % 2 == 0:
+        # Hoàn ứng phần tạm ứng thừa và một phiếu miễn giảm — hai loại phiếu còn lại
+        # của danh mục, để nhánh "không tính vào doanh thu" được kiểm bằng cả ba loại
+        # chứ không riêng tạm ứng.
+        #
+        # ĐẾM TRÊN ĐỢT ĐÃ QUYẾT TOÁN, KHÔNG THEO CHỈ SỐ `i` CỦA CẢ BẢNG. `i` chạy qua
+        # cả đợt còn nằm (đã `continue` ở trên), nên chỉ cần một đợt đổi nhánh là
+        # parity trượt và bộ seed KHÔNG còn phiếu Hoàn ứng nào — `phu()` của
+        # `seed_check` báo thiếu 'Hoàn ứng' mà không ai đoán được vì sao. Đã xảy ra
+        # đúng như vậy khi chặn mốc ra viện ở tương lai: hai đợt RA_VIEN có ngày ra
+        # vượt mốc neo bị chuyển thành "còn nằm", và phiếu Hoàn ứng duy nhất biến mất.
+        #
+        # Đây đúng cái bẫy mà phiếu Miễn giảm ngay dưới đã gỡ bằng cờ `da_mien_giam`,
+        # và nhịp từ chối hồ sơ BHYT đã gỡ bằng `da_co_ket_qua`. Ba chỗ, một bài học.
+        da_quyet_toan += 1
+        if da_quyet_toan % 2 == 1:
             _thu(ra + timedelta(minutes=20), bn, None, r["ma_phong_ban"], luot,
                  round(TAM_UNG_MUC[i % len(TAM_UNG_MUC)] * 0.3), "Hoàn ứng", vao, ra)
         if not da_mien_giam:
@@ -2825,9 +2972,10 @@ def _gen_ho_so_bhyt(rng, doi_tuong, dieu_tri, chi_dinh, giam_dinh, bn_theo_ma):
         # sơ ra viện đúng hôm nay mà "đã đối soát ngày mai" thì mốc rơi vào tương
         # lai, và card RPA (neo theo ngày đối soát mới nhất) sẽ trỏ vào một ngày
         # chưa tồn tại. Ép về cuối ngày neo thay vì bỏ hồ sơ — hồ sơ vẫn có thật.
-        doi_soat = min(ra + timedelta(days=1, hours=rng.randint(0, 6)),
-                       at(ANCHOR, 17, 0))
-        doi_soat = max(doi_soat, ra + timedelta(hours=1))
+        # Trần là "BÂY GIỜ", không phải 17h ngày neo: 17h là cuối giờ hành chính của
+        # một ngày mà đồng hồ bộ dữ liệu mới chỉ tới 12h — đối soát lúc đó chưa xảy ra.
+        doi_soat = min(ra + timedelta(days=1, hours=rng.randint(0, 6)), ANCHOR_NOW)
+        doi_soat = min(max(doi_soat, ra + timedelta(hours=1)), ANCHOR_NOW)
         if tuoi <= HO_SO_TUOI_CHUA_GUI:
             trang_thai, gui, tra_kq = TT_CHUA_GUI, None, None
         else:
@@ -2837,6 +2985,14 @@ def _gen_ho_so_bhyt(rng, doi_tuong, dieu_tri, chi_dinh, giam_dinh, bn_theo_ma):
                 trang_thai, tra_kq = TT_DANG_XU_LY, None
             else:
                 tra_kq = gui + timedelta(days=cho, hours=rng.randint(0, 8))
+            # BHXH CHƯA trả kết quả thì hồ sơ vẫn ĐANG XỬ LÝ. Điều kiện ngay trên chỉ
+            # so theo NGÀY nên bỏ lọt phần GIỜ cộng thêm: hồ sơ đủ ngày chờ nhưng mốc
+            # trả rơi vào 19h–20h ngày neo, tức buổi tối chưa tới. Đo được 2 hồ sơ,
+            # một trong đó còn mang trạng thái TU_CHOI — quyết định của cơ quan bảo
+            # hiểm được ghi trước khi cơ quan đó trả lời.
+            if tra_kq is not None and tra_kq > ANCHOR_NOW:
+                trang_thai, tra_kq = TT_DANG_XU_LY, None
+            if tra_kq is not None:
                 # Nhịp từ chối đếm trên HỒ SƠ ĐÃ CÓ KẾT QUẢ, không trên chỉ số của
                 # cả bảng: chỉ số chạy qua cả hồ sơ chưa gửi / đang xử lý, nên chỉ
                 # cần một hồ sơ xê dịch nhánh là bội số rơi trượt và bộ seed KHÔNG

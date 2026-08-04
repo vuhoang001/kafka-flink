@@ -53,7 +53,7 @@ from pathlib import Path
 # bản sao của cùng một mốc thì sớm muộn lệch nhau, và lúc đó bộ kiểm sẽ báo sai về
 # đúng thứ nó sinh ra để canh. (Chạy `python tools/seed_check.py` thì thư mục
 # tools/ đã nằm trong sys.path nên import thẳng được.)
-from seed_build import ANCHOR  # noqa: E402
+from seed_build import ANCHOR, ANCHOR_NOW  # noqa: E402
 
 ANCHOR_ISO = ANCHOR.isoformat()
 
@@ -868,6 +868,49 @@ def main() -> int:
     kiem(all(not (r["time_hoan_thanh"] and r["time_tra_ket_qua_xn"]
                   and r["time_hoan_thanh"] < r["time_tra_ket_qua_xn"]) for r in kcb),
          "E: lượt khám 'hoàn thành' TRƯỚC khi có kết quả xét nghiệm")
+
+    # ── CHỈ GHI NHẬN CÁI ĐÃ XẢY RA (quét TOÀN BỘ thư mục seed) ───────────────
+    #
+    # Không mốc GHI NHẬN SỰ KIỆN nào được vượt `ANCHOR_NOW` — "bây giờ" của bộ dữ
+    # liệu. `seed_build` công bố bất biến này ở quy ước 1b, nhưng trước đây KHÔNG AI
+    # KIỂM, nên nó vỡ im lặng và chỉ lộ ra trên dashboard nhiều tuần sau.
+    #
+    # CHUYỆN ĐÃ XẢY RA (phát hiện 04/08/2026). Ngưỡng TAT nhóm Vi sinh được đặt 2880
+    # phút (48 giờ) cho đúng nghiệp vụ nuôi cấy — bản thân con số đó ĐÚNG. Nhưng bộ
+    # sinh lấy chính ngưỡng ấy làm biên trên cho TAT ngẫu nhiên, nên mẫu chỉ định
+    # buổi sáng ngày neo trả kết quả sang HÔM SAU: 16 ô `t_tra_kq` vượt mốc, 6 ô
+    # vượt hẳn sang 28/07. Các dòng đó mang `ma_trang_thai_cls = TT_XN_KQ` kèm giá
+    # trị 'Âm tính' và `tat_phut` tính sẵn — dữ liệu tự nhận đã xong trong khi giờ
+    # trả kết quả còn cách 29 tiếng. Phễu "Trạng thái mẫu" của M03 vì thế báo 61 mẫu
+    # đã trả kết quả trên thực tế 51, ô "Đang thực hiện" báo 3 thay vì 13, và card
+    # "TAT Vi sinh TB" báo 11 ca / 1046 phút trong khi chỉ 1 ca thật sự có kết quả.
+    #
+    # Sửa đúng một chỗ làm vỡ một bất biến ở chỗ khác, mà không có gì nối hai chỗ
+    # lại. Phép kiểm này CHÍNH LÀ sợi nối đó — ai đổi ngưỡng lần sau sẽ vỡ ở đây,
+    # trước khi nạp, chứ không vỡ trên màn hình điều hành.
+    #
+    # QUÉT CẢ THƯ MỤC chứ không chỉ các bảng `main()` đã nạp: lỗi thuộc loại "cộng
+    # một khoảng thời gian rồi quên kiểm kết quả", mà phép cộng ấy nằm rải khắp bộ
+    # sinh — nhánh nào chưa ai nghĩ tới mới đúng là nhánh cần canh.
+    #
+    # MIỄN TRỪ — cột KẾ HOẠCH / HẠN CHÓT / HIỆU LỰC. Với chúng tương lai KHÔNG phải
+    # lỗi mà là bản chất: hạn xử lý sự cố phải nằm ở tương lai thì mới còn hạn.
+    COT_KE_HOACH = {"hieu_luc_tu", "hieu_luc_den", "time_deadline_xu_ly", "ngay_het_han"}
+    AN_ISO = ANCHOR_NOW.strftime("%Y-%m-%dT%H:%M:%S")
+    vuot: dict[str, list[str]] = {}
+    for f in sorted(D.glob("*.csv")):
+        with f.open(encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                for c, v in r.items():
+                    # Chỉ xét ô dạng timestamp đầy đủ. So sánh CHUỖI là đủ: ISO-8601
+                    # sắp xếp từ điển trùng với sắp xếp thời gian.
+                    if (c not in COT_KE_HOACH and v and len(v) >= 19
+                            and v[4] == "-" and v[10] == "T" and v > AN_ISO):
+                        vuot.setdefault(f"{f.stem}.{c}", []).append(v)
+    kiem(not vuot,
+         f"SEED GHI CHUYỆN CHƯA XẢY RA — mốc sự kiện vượt ANCHOR_NOW ({AN_ISO}): "
+         + " · ".join(f"{k} ×{len(v)} muộn nhất {max(v)}"
+                      for k, v in sorted(vuot.items())))
 
     # ── Kết luận ─────────────────────────────────────────────────────────────
     print()

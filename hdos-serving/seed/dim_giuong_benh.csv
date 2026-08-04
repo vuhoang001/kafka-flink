@@ -15,7 +15,7 @@ G013,P202,Thường,false
 G014,P202,Dịch vụ,true
 G015,P203,Thường,false
 G016,P203,Thường,true
-G017,P301,Thường,false
+G017,P301,Thường,true
 G018,P301,Thường,true
 G019,P301,Thường,true
 G020,P301,Dịch vụ,false
@@ -31,7 +31,7 @@ G029,P402,Thường,true
 G030,P402,Thường,false
 G031,P501,Thường,false
 G032,P501,Thường,false
-G033,P501,Thường,false
+G033,P501,Thường,true
 G034,P501,Dịch vụ,true
 G035,P502,Thường,false
 G036,P502,Thường,true
@@ -44,7 +44,7 @@ G042,P702,Thường,false
 G043,P702,Thường,false
 G044,P702,Dịch vụ,true
 G045,P703,Thường,true
-G046,P703,Thường,false
+G046,P703,Thường,true
 G047,P703,Thường,true
 G048,P703,Dịch vụ,true
 G049,P704,Thường,true
