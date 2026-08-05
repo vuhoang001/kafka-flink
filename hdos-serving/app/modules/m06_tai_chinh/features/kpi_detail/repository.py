@@ -49,6 +49,26 @@ class KpiDetailRepository(BaseTaiChinhRepository):
     # nhau cho cùng một từ khoá.
     COT_TIM = ("f.ma_ho_so", "b.ten_benh_nhan", "p.ten_phong_ban", "f.loi_rpa")
 
+    def thang_co_ket_qua(self, limit: int = 24) -> list[dict] | None:
+        """Các THÁNG có hồ sơ đã nhận kết quả từ BHXH — options của ô lọc thời gian.
+
+        DANH SÁCH RỜI RẠC, KHÔNG PHẢI Ô CHỌN THÁNG tự do: BHXH trả lời theo đợt,
+        nên có tháng không nhận được hồ sơ nào. Cho chọn tháng bất kỳ thì người dùng
+        bấm trúng tháng trống rồi tưởng bộ lọc hỏng; "07/2026 (14 hồ sơ)" trả lời
+        sẵn cả câu "tháng nào có gì để xem".
+
+        Cùng điều kiện `time_bhxh_tra_ket_qua IS NOT NULL` với `thang_ket_qua_moi()`,
+        nên phần tử ĐẦU của danh sách chính là tháng mặc định của card.
+        """
+        moc = self.ts("f.time_bhxh_tra_ket_qua")
+        return self._q(
+            f"SELECT format_datetime({moc}, 'yyyy-MM') AS thang, "
+            f"       CAST(count(*) AS integer) AS so_ho_so "
+            f"FROM {self.t('fact_ra_soat_ho_so_bhyt')} f "
+            f"WHERE f.time_bhxh_tra_ket_qua IS NOT NULL "
+            f"GROUP BY format_datetime({moc}, 'yyyy-MM') "
+            f"ORDER BY 1 DESC LIMIT {int(limit)}", None)
+
     def _dieu_kien(self, thang: str | None, ket_qua: str | None,
                    khoa: str | None, q: str | None = None) -> str:
         """Fragment WHERE dùng CHUNG cho câu lấy dòng và câu đếm.

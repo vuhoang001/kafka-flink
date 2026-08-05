@@ -74,6 +74,18 @@ class TuyChonLoc(ApiModel):
     doi_tuong: list[DoiTuongOption] = Field(default_factory=list)
 
 
+class KhoangDuLieu(ApiModel):
+    """Ngày đầu–cuối CÓ DỮ LIỆU của `fact_thu_ngan` — để chặn hai đầu ô chọn ngày.
+
+    KHÔNG phải khoảng có doanh thu, và KHÔNG nói gì về những ngày rỗng nằm giữa:
+    chủ nhật / nghỉ lễ / ingest lỡ nhịp đều là thông tin thật, chặn nốt chúng là
+    giấu mất sự thật đó.
+    """
+
+    tu: str | None = None              # '2026-07-01'
+    den: str | None = None             # '2026-08-04'
+
+
 class RevenueDetailPage(ApiModel):
     items: list[PhieuThuRow] = Field(default_factory=list)
     total: int = 0                     # TỔNG DÒNG khớp bộ lọc, không phải len(items)
@@ -87,5 +99,10 @@ class RevenueDetailPage(ApiModel):
     doi_tuong_key: int | None = None   # bộ lọc đang bật
     ma_phong_ban: str | None = None
     loai_phieu: str | None = None
+    # Kỳ ĐANG XEM, echo lại để giao diện đặt đúng giá trị cho ô chọn thời gian.
+    # Chỉ một trong hai có giá trị, theo `ky`.
+    ngay: str | None = None            # '2026-08-04', khi ky='ngay'
+    thang: str | None = None           # '2026-08',    khi ky='thang'
     tong_hop: TongHop = Field(default_factory=TongHop)
     tuy_chon: TuyChonLoc = Field(default_factory=TuyChonLoc)
+    khoang: KhoangDuLieu = Field(default_factory=KhoangDuLieu)

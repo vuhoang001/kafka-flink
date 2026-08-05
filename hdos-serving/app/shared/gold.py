@@ -54,6 +54,7 @@ DM = "{}.{}".format(
 # thẳng input của user vào SQL.
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_MONTH_RE = re.compile(r"^\d{4}-\d{2}$")
 
 
 def safe_date(v, field):
@@ -62,6 +63,21 @@ def safe_date(v, field):
         return None
     if not _DATE_RE.match(v):
         raise HTTPException(400, f"{field} phải dạng YYYY-MM-DD (nhận: {v!r})")
+    return v
+
+
+def safe_month(v, field):
+    """Chỉ cho phép YYYY-MM. Sai định dạng → 400, không đẩy xuống SQL.
+
+    Tách khỏi `safe_date` chứ không nới regex của nó: vài chỗ ghép chuỗi vào
+    `DATE '…'` (bắt buộc đủ ngày) còn vài chỗ so với `format_datetime(…, 'yyyy-MM')`
+    (bắt buộc KHÔNG có ngày). Một hàm nhận cả hai dạng thì mỗi chỗ gọi phải tự
+    kiểm lại, và chỗ nào quên thì Trino hỏng cả câu chứ không phải lọc trượt.
+    """
+    if v is None:
+        return None
+    if not _MONTH_RE.match(v):
+        raise HTTPException(400, f"{field} phải dạng YYYY-MM (nhận: {v!r})")
     return v
 
 

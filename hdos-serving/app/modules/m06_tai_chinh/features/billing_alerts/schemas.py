@@ -24,6 +24,18 @@ class KhoaCoCanhBao(ApiModel):
     so_ho_so: int = 0
 
 
+class NgayCoLoi(ApiModel):
+    """Một ngày đối soát CÓ LỖI — mục trong ô lọc thời gian.
+
+    Danh sách rời rạc chứ không phải ô lịch: RPA quét cả những ngày sạch bong, cho
+    một cái lịch thì người dùng bấm trúng ngày sạch và không biết hôm đó RPA chưa
+    chạy hay chạy mà không thấy gì.
+    """
+
+    ngay: str                          # '2026-07-27'
+    so_ho_so: int = 0
+
+
 class BillingAlertPage(ApiModel):
     """Một trang cảnh báo + ngữ cảnh ngày đối soát đang xem.
 
@@ -46,6 +58,9 @@ class BillingAlertPage(ApiModel):
     # Options của ô lọc khoa, rút từ CHÍNH ngày đối soát đang xem. Đi kèm trang dữ
     # liệu vì front-end không còn cầm cả bảng để tự rút ra danh sách khoa nữa.
     khoa: list[KhoaCoCanhBao] = Field(default_factory=list)
+    # Options của ô lọc THỜI GIAN, mới nhất trước. Phần tử đầu chính là ngày mặc
+    # định của card (cùng điều kiện `kq_ra_soat <> 'OK'`).
+    ngay_options: list[NgayCoLoi] = Field(default_factory=list)
     tong_rui_ro: float = 0
     tong_rui_ro_nhan: str | None = None
     so_khoa: int = 0

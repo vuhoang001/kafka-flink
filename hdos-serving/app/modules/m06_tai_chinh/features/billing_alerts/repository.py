@@ -73,6 +73,30 @@ class BillingAlertsRepository(BaseTaiChinhRepository):
             f"{self.ho_so_tu_dau(self._dieu_kien(ngay, khoa, q))}", None)
         return rows[0] if rows else None
 
+    def ngay_co_loi(self, limit: int = 60) -> list[dict] | None:
+        """Các NGÀY ĐỐI SOÁT có ít nhất một hồ sơ lỗi — options của ô lọc thời gian.
+
+        DANH SÁCH RỜI RẠC, KHÔNG PHẢI Ô LỊCH: RPA quét theo mẻ và cũng quét những
+        ngày sạch bong, nên phần lớn ngày trong tháng không có gì để xem. Cho một
+        cái lịch thì người dùng bấm trúng ngày sạch, ra bảng rỗng, rồi không biết
+        hôm đó RPA chưa chạy hay chạy mà không thấy lỗi. Một danh sách "27/07 (3 hồ
+        sơ)" trả lời sẵn cả hai câu.
+
+        Cùng điều kiện `kq_ra_soat <> 'OK'` với `ngay_doi_soat_moi()` ở base, nên
+        phần tử ĐẦU của danh sách này chính là ngày mặc định của card.
+
+        Chặn `limit` vì đây là options của một dropdown, không phải dữ liệu: RPA
+        chạy hằng ngày thì 60 mục đã là hai tháng, dài hơn nữa thì cuộn không nổi.
+        """
+        return self._q(
+            f"SELECT CAST(date({self.ts('f.time_doi_soat')}) AS varchar) AS ngay, "
+            f"       CAST(count(*) AS integer) AS so_ho_so "
+            f"FROM {self.t('fact_ra_soat_ho_so_bhyt')} f "
+            f"WHERE f.kq_ra_soat <> '{KQ_OK}' "
+            f"  AND f.time_doi_soat IS NOT NULL "
+            f"GROUP BY date({self.ts('f.time_doi_soat')}) "
+            f"ORDER BY 1 DESC LIMIT {int(limit)}", None)
+
     def khoa_co_canh_bao(self, ngay: str | None) -> list[dict] | None:
         """Danh sách khoa CÓ cảnh báo trong ngày đối soát — options của ô lọc khoa.
 

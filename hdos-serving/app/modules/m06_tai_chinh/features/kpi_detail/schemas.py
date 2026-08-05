@@ -29,9 +29,18 @@ class KpiDetailPage(ApiModel):
 
     `tuy_chon` — DANH MỤC CHO CÁC Ô LỌC, mỗi card một bộ khác nhau:
 
-        doanh_thu_ngay / doanh_thu_thang  →  {khoa[], doi_tuong[]}
-        sai_lech_rpa                      →  {khoa[]}
-        doi_soat_bhyt                     →  {khoa[], ket_qua[]}
+        doanh_thu_ngay / doanh_thu_thang  →  {khoa[], doi_tuong[], khoang{tu,den}}
+        sai_lech_rpa                      →  {khoa[], ngay[]}
+        doi_soat_bhyt                     →  {khoa[], ket_qua[], thang[]}
+
+    BỘ LỌC THỜI GIAN CÓ HAI HÌNH DẠNG, theo mật độ dữ liệu — không phải tuỳ hứng:
+      · doanh thu → `khoang{tu,den}`, tức HAI ĐẦU của một ô lịch. Thu ngân chạy
+        hằng ngày nên gần như ngày nào cũng có dữ liệu; một danh sách vài trăm
+        ngày thì không ai cuộn.
+      · RPA / BHYT → `ngay[]` / `thang[]`, DANH SÁCH RỜI RẠC kèm số hồ sơ. RPA quét
+        theo mẻ và cũng quét những ngày sạch bong, BHXH trả lời theo đợt — cho một
+        ô lịch tự do thì người dùng bấm trúng ngày trống, ra bảng rỗng, rồi không
+        biết là chưa chạy hay chạy mà không có gì.
 
     Mọi danh mục đều RÚT TỪ CHÍNH TẬP CỦA CARD (kỳ / ngày đối soát / tháng có kết
     quả), không phải từ dim đầy đủ — nên không lựa chọn nào bấm vào ra bảng rỗng.

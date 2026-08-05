@@ -42,10 +42,15 @@ class BillingAlertsService:
         neo = self.repo.ngay_doi_soat_moi()
         dang_xem = chon or neo
 
-        # Hai truy vấn độc lập (cùng chỉ cần `dang_xem` đã có ở trên) → song song.
+        # Bốn truy vấn độc lập (cùng chỉ cần `dang_xem` đã có ở trên) → song song.
+        # Hai câu danh mục (khoa · ngày có lỗi) đi cùng lượt này chứ không gọi lúc
+        # dựng response: nối đuôi thì mỗi lần lật trang phải chờ thêm hai vòng
+        # Trino chỉ để dựng lại hai cái dropdown vốn không đổi.
         nap_truoc(
             lambda: self.repo.danh_sach(dang_xem, khoa, n, off, tim),
             lambda: self.repo.tong_hop(dang_xem, khoa, tim),
+            lambda: self.repo.khoa_co_canh_bao(dang_xem),
+            self.repo.ngay_co_loi,
         )
 
         rows = self.repo.danh_sach(dang_xem, khoa, n, off, tim)
@@ -53,7 +58,7 @@ class BillingAlertsService:
         if rows is None:
             return {"items": [], "total": 0, "limit": n, "offset": off,
                     "ngay": dang_xem, "nhan": CHUA_DOC_DUOC, "ma_phong_ban": khoa,
-                    "q": q, "khoa": [],
+                    "q": q, "khoa": [], "ngay_options": [],
                     "tong_rui_ro": 0, "tong_rui_ro_nhan": nhan_tien(0), "so_khoa": 0}
 
         rui_ro = float((tong or {}).get("tong_rui_ro") or 0)
@@ -73,6 +78,13 @@ class BillingAlertsService:
                       "ten_phong_ban": r["ten_phong_ban"],
                       "so_ho_so": r["so_ho_so"]}
                      for r in (self.repo.khoa_co_canh_bao(dang_xem) or [])],
+            # Options của ô lọc THỜI GIAN — chỉ những ngày RPA thật sự tìm ra lỗi.
+            # Danh sách rời rạc thay vì ô lịch: xem `ngay_co_loi()`.
+            #
+            # KHÔNG phụ thuộc `dang_xem`: chọn một ngày xong mà danh sách chỉ còn
+            # ngày đó thì hết đường quay lại — cùng nguyên tắc với danh mục khoa.
+            "ngay_options": [{"ngay": r["ngay"], "so_ho_so": r["so_ho_so"]}
+                             for r in (self.repo.ngay_co_loi() or [])],
             "tong_rui_ro": rui_ro,
             "tong_rui_ro_nhan": nhan_tien(rui_ro),
             "so_khoa": (tong or {}).get("so_khoa") or 0,

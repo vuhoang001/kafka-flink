@@ -27,6 +27,12 @@ def kpi_detail(
     q: str | None = Query(
         None, description="Chỉ 2 card hồ sơ (sai_lech_rpa · doi_soat_bhyt) — tìm "
                           "theo mã hồ sơ / tên bệnh nhân / tên khoa / lỗi RPA"),
+    ngay: str | None = Query(
+        None, description="YYYY-MM-DD — doanh_thu_ngay (ngày thu) · sai_lech_rpa "
+                          "(ngày đối soát). Bỏ trống = mốc mặc định của card"),
+    thang: str | None = Query(
+        None, description="YYYY-MM — doanh_thu_thang (tháng thu) · doi_soat_bhyt "
+                          "(tháng nhận kết quả). Bỏ trống = mốc mặc định của card"),
     limit: int | None = Query(None, description="Cỡ trang (mặc định 20, tối đa 200)"),
     offset: int | None = Query(None, description="Vị trí bắt đầu của trang"),
     svc: KpiDetailService = Depends(get_service),
@@ -58,13 +64,23 @@ def kpi_detail(
     chủ ý — xem docstring `schemas.py`.
 
     `tuy_chon` trả kèm DANH MỤC cho các ô lọc của chính card đó (khoa · đối tượng
-    thanh toán · kết quả BHXH), rút từ tập của card nên không lựa chọn nào bấm vào
-    ra bảng rỗng. Front-end KHÔNG tự dựng danh mục từ `items`: bảng phân trang nên
-    trang 1 chỉ có 20 dòng, và những khoa nằm ở trang sau sẽ mất khỏi dropdown.
+    thanh toán · kết quả BHXH · kỳ thời gian), rút từ tập của card nên không lựa
+    chọn nào bấm vào ra bảng rỗng. Front-end KHÔNG tự dựng danh mục từ `items`:
+    bảng phân trang nên trang 1 chỉ có 20 dòng, và những khoa nằm ở trang sau sẽ
+    mất khỏi dropdown.
+
+    BỘ LỌC THỜI GIAN — `ngay` cho 2 card theo ngày, `thang` cho 2 card theo tháng;
+    bỏ trống thì giữ nguyên mốc mặc định của card. Sai định dạng ⇒ **400**.
+
+    ⚠️ `gia_tri_card` KHÔNG đi theo kỳ người dùng chọn — nó luôn là con số của MỐC
+    MẶC ĐỊNH (hôm nay · tháng này · ngày đối soát mới nhất · tháng có kết quả mới
+    nhất). Xem tháng 06 thì `tong_hop` là của tháng 06 còn `gia_tri_card` vẫn là
+    của tháng trên card. Cho nó chạy theo bộ lọc thì hai số luôn bằng nhau, kể cả
+    khi card sai — mất sạch tác dụng đối chiếu.
 
     `card` sai ⇒ **400**, không lặng lẽ trả card mặc định: đây là tham số máy gọi
     máy, trả bừa danh sách của card khác thì người xem tưởng card mình bấm có ngần
     ấy dòng.
     """
     return svc.detail(card, ma_phong_ban, doi_tuong_key, loai_phieu, ket_qua, q,
-                      limit, offset)
+                      ngay, thang, limit, offset)

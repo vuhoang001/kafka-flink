@@ -82,6 +82,26 @@ class RevenueDetailRepository(BaseTaiChinhRepository):
             None)
         return rows[0] if rows else None
 
+    def khoang_ngay(self) -> dict | None:
+        """Ngày đầu và ngày cuối CÓ DỮ LIỆU trong `fact_thu_ngan`.
+
+        Để giao diện chặn hai đầu ô chọn ngày. Không có nó thì lịch cho chọn 2019
+        hay 2030, bấm vào là bảng trắng và người dùng không phân biệt được "chưa có
+        dữ liệu" với "màn hình hỏng".
+
+        KHÔNG lọc `la_doanh_thu`: đây là khoảng dữ liệu CỦA BẢNG, không phải khoảng
+        có doanh thu. Siết theo doanh thu thì một ngày chỉ có phiếu tạm ứng sẽ nằm
+        ngoài lịch, trong khi nó vẫn là một ngày kho có ghi nhận.
+
+        ⚠️ KHÔNG chặn những ngày RỖNG NẰM GIỮA hai đầu: chủ nhật, nghỉ lễ, hay ngày
+        ingest lỡ nhịp đều là thông tin thật. Chặn nốt chúng là giấu mất sự thật đó
+        sau một ô lịch xám.
+        """
+        rows = self._q(
+            f"SELECT min(date_key) AS tu, max(date_key) AS den "
+            f"FROM {self.t('fact_thu_ngan')}", None)
+        return rows[0] if rows else None
+
     def tuy_chon_loc(self, tu, den, chi_doanh_thu) -> list[dict] | None:
         """Danh mục cho hai ô lọc của drawer: KHOA và ĐỐI TƯỢNG THANH TOÁN.
 
