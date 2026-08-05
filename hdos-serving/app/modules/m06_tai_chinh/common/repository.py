@@ -32,11 +32,13 @@ TÁM CÁI BẪY CỦA DỮ LIỆU TÀI CHÍNH — đừng lặp lại:
    bằng phút khác 0 là hụt dòng và biểu đồ theo giờ mất cột, im lặng.
 
 6. BA NHÓM CHỈ SỐ NEO THEO BA MỐC KHÁC NHAU — điều quan trọng nhất của module:
-       doanh thu     → NGÀY BÁO CÁO (ngày mới nhất có phiếu thu)
-       chu kỳ RCM    → THÁNG của ngày báo cáo (clean claim · denial · A/R)
+       doanh thu     → HÔM NAY (`current_date`, cùng mốc Executive Dashboard)
+       chu kỳ RCM    → THÁNG mới nhất CÓ hồ sơ (clean claim · denial · A/R)
        sai lệch RPA  → NGÀY ĐỐI SOÁT mới nhất (`time_doi_soat`)
    Ba nghiệp vụ chạy theo ba nhịp (thu ngân realtime · BHXH trả lời hàng tuần ·
    RPA quét hằng ngày), nên MỖI CARD MANG NHÃN MỐC RIÊNG thay vì một nhãn chung.
+   Riêng doanh thu KHÔNG còn neo theo `max(date_key)` — xem khối bình luận dài ở
+   `ngay_bao_cao()`: hôm nay chưa ingest thì card ra 0 chứ không mượn số hôm qua.
 
 7. `so_tien_rui_ro` CHỈ CÓ NGHĨA KHI `kq_ra_soat <> 'OK'` (spec). Cộng trần cả
    cột là cộng thêm giá trị sót lại của những hồ sơ đã sửa xong.
@@ -129,24 +131,40 @@ class BaseTaiChinhRepository:
 
     # ── Mốc neo của phần DOANH THU ───────────────────────────────────────────
     #
-    # NEO THEO NGÀY MỚI NHẤT CÓ PHIẾU THU, không theo `current_date` — cùng quy
-    # ước với m03/m04/m07 và vì cùng lý do: bộ dữ liệu được nạp theo lô, ngày nào
-    # ingest chưa chạy thì `current_date` cho ra màn hình trắng và không phân biệt
-    # được với "hôm nay chưa thu đồng nào".
+    # NGÀY BÁO CÁO = HÔM NAY (`current_date`), CÙNG MỘT MỐC VỚI EXECUTIVE DASHBOARD.
     #
-    # ⚠️ KHÁC Executive Dashboard, nơi tile doanh thu CỐ Ý dùng `current_date`
-    # (xem `dashboard/common/repository.py`): tile trên dashboard chỉ có một dòng
-    # chữ "hôm nay" và không có chỗ ghi mốc, nên ở đó số cũ hiện ra sẽ là nói dối.
-    # Card của M06 luôn kèm NHÃN NGÀY trong `trend`, nên neo theo dữ liệu là an
-    # toàn. Hệ quả phải biết: ngày nào ingest chưa chạy, dashboard hiện 0 còn M06
-    # hiện số của ngày gần nhất — hai màn nói khác nhau MỘT CÁCH CÓ CHỦ Ý.
-    def _ngay_moi_sql(self) -> str:
-        return f"(SELECT max(date_key) FROM {self.t('fact_thu_ngan')})"
+    # Trước đây neo theo `max(date_key)` — ngày mới nhất CÓ phiếu thu — với lập luận
+    # "card luôn kèm nhãn ngày trong `trend` nên số cũ không phải nói dối". Lập luận
+    # đó không đứng được trên thực tế: nhãn ngày nằm ở dòng chữ nhỏ, còn con số nằm
+    # dưới chữ "Doanh thu hôm nay" cỡ lớn — người đọc đọc số trước. Hệ quả đã xảy ra
+    # đúng như vậy: hôm nay chưa ingest, Executive Dashboard hiện 0 (đúng) còn M06
+    # hiện doanh thu của ngày gần nhất, hai màn nói hai con số trên cùng một hệ thống.
+    #
+    # Nay chưa nạp thì M06 ra 0 / rỗng — đó là TÍN HIỆU INGEST CHƯA CHẠY, không phải
+    # lỗi hiển thị. Cùng lập luận và cùng câu chữ với `_ngay_bao_cao_silver` của m01
+    # và khối "MỐC THỜI GIAN" đầu `dashboard/common/repository.py`.
+    #
+    # ⚠️ `current_date` LẤY THEO TIMEZONE SESSION của Trino, luôn Asia/Ho_Chi_Minh
+    # (`TRINO_TIMEZONE` trong `app/shared/trino_client.py`) — khớp giờ VN nằm trong
+    # các cột `time_*`. KHÔNG thay bằng `date.today()` của Python: máy chủ .60 chạy
+    # UTC, từ 00:00–07:00 giờ VN sẽ lọc nhầm sang ngày hôm trước.
+    #
+    # ⚠️ Hỏi Trino chứ không tính ở Python còn vì một lý do nữa: giữ được sự khác
+    # nhau giữa "Trino không đọc được" (None) và "hôm nay chưa có đồng nào" (0 dòng).
+    # Tính ngày ở Python thì hàm này không bao giờ trả None, và mọi card sẽ báo "chưa
+    # có dữ liệu" ngay cả khi kho dữ liệu đang tắt.
+    def _ngay_hom_nay_sql(self) -> str:
+        """Hôm nay dạng khoá YYYYMMDD kiểu int — GIỐNG HỆT `_date_key` của Executive
+        Dashboard, để hai màn không bao giờ quy đổi ngày theo hai cách."""
+        return "CAST(format_datetime(current_date, 'yyyyMMdd') AS integer)"
 
     def ngay_bao_cao(self) -> int | None:
-        """Ngày báo cáo dạng YYYYMMDD. None nếu chưa đọc được / bảng rỗng."""
-        rows = self._q(
-            f"SELECT max(date_key) AS d FROM {self.t('fact_thu_ngan')}", None)
+        """Ngày báo cáo dạng YYYYMMDD = HÔM NAY. None nếu chưa đọc được kho dữ liệu.
+
+        KHÔNG chạm vào `fact_thu_ngan`: mốc neo không còn phụ thuộc dữ liệu có gì.
+        Câu này vì thế cũng là phép thử "Trino còn sống không" cho cả module.
+        """
+        rows = self._q(f"SELECT {self._ngay_hom_nay_sql()} AS d", None)
         return int(rows[0]["d"]) if rows and rows[0]["d"] else None
 
     @staticmethod

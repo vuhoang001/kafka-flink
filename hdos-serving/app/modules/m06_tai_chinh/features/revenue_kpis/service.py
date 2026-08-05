@@ -7,11 +7,18 @@
 
 BỐN CARD, BA MỐC NEO KHÁC NHAU — và đó là lý do mỗi card mang nhãn mốc riêng
 trong `trend` thay vì một nhãn chung ở đầu trang:
-    card 0, 1 → NGÀY BÁO CÁO (ngày mới nhất có phiếu thu)
+    card 0, 1 → HÔM NAY (`current_date` — cùng mốc với Executive Dashboard)
     card 2    → NGÀY ĐỐI SOÁT mới nhất của RPA
     card 3    → THÁNG mới nhất có hồ sơ được BHXH trả kết quả
 Thu ngân chạy realtime, RPA quét theo mẻ, BHXH trả lời theo tuần. Gộp thành một
 nhãn "hôm nay" là hứa một điều không đúng.
+
+CARD 0 VÀ 1 NÓI "HÔM NAY" THÌ PHẢI LÀ HÔM NAY. Trước đây hai card này neo theo
+ngày mới nhất có phiếu thu, nên hôm nào ingest chưa chạy là chúng hiện số của
+ngày cũ dưới cái nhãn "Doanh thu hôm nay" — trong khi tile cùng tên trên Executive
+Dashboard hiện 0. Nay cả hai màn cùng hỏi `current_date`: chưa nạp thì card ra 0
+kèm chữ "chưa có phiếu thu nào", đó là tín hiệu ingest chưa chạy chứ không phải
+lỗi hiển thị. Chi tiết ở `common/repository.py: ngay_bao_cao()`.
 
 TÊN CARD 3 KHÔNG DÙNG CHỮ "TỰ ĐỘNG" như spec. Spec đặt tên "ĐỐI SOÁT BHYT TỰ
 ĐỘNG" nhưng chính cột ghi chú của spec đã cảnh báo: phần đối soát với cơ quan bảo
@@ -32,7 +39,11 @@ from ..kpi_detail.repository import (
 from .repository import RevenueKpisRepository
 
 CHUA_DOC_DUOC = "chưa đọc được kho dữ liệu"
-CHUA_CO_DU_LIEU = "chưa có dữ liệu"
+# Card doanh thu neo theo HÔM NAY: rỗng nghĩa là hôm nay chưa có phiếu thu nào,
+# chứ không phải "kho dữ liệu trống". Nói đúng chuyện đó để người dùng đọc ra
+# "ingest chưa chạy / chưa ai thu tiền" thay vì nghi hệ thống hỏng.
+CHUA_CO_DU_LIEU = "hôm nay chưa có phiếu thu nào"
+CHUA_CO_DU_LIEU_THANG = "tháng này chưa có phiếu thu nào"
 CHUA_CO_KE_HOACH = "chưa nhập kế hoạch"
 
 # Ngưỡng tô màu của hai card "% kế hoạch". Dưới 70% là đỏ — không phải con số của
@@ -90,7 +101,8 @@ class RevenueKpisService:
         if ngay is None:
             return {**card, "trend": CHUA_DOC_DUOC}
         if not dt or dt.get("ngay") is None:
-            return {**card, "trend": f"{self._nhan_ngay(ngay)} · {CHUA_CO_DU_LIEU}"}
+            return {**card, "trend": f"{self._nhan_ngay(ngay)} · {CHUA_CO_DU_LIEU}",
+                    "so_tien": 0.0, "ngay": self._iso(ngay)}
 
         so_tien = float(dt["ngay"])
         gia_tri, don_vi = tien(so_tien)
@@ -118,7 +130,10 @@ class RevenueKpisService:
         if ngay is None:
             return {**card, "trend": CHUA_DOC_DUOC}
         if not dt or dt.get("thang") is None:
-            return {**card, "trend": CHUA_CO_DU_LIEU}
+            return {**card, "trend": f"{CHUA_CO_DU_LIEU_THANG} · "
+                                     f"lũy kế tới {self._nhan_ngay(ngay)}",
+                    "so_tien": 0.0,
+                    "thang": f"{ngay // 10000}-{ngay // 100 % 100:02d}"}
 
         so_tien = float(dt["thang"])
         gia_tri, don_vi = tien(so_tien)
