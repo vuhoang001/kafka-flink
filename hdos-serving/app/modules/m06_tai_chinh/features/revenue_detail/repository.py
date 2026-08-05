@@ -81,3 +81,42 @@ class RevenueDetailRepository(BaseTaiChinhRepository):
             f"{self._tu_dau(self._dieu_kien(tu, den, doi_tuong, khoa, loai_phieu, chi_doanh_thu))}",
             None)
         return rows[0] if rows else None
+
+    def tuy_chon_loc(self, tu, den, chi_doanh_thu) -> list[dict] | None:
+        """Danh mục cho hai ô lọc của drawer: KHOA và ĐỐI TƯỢNG THANH TOÁN.
+
+        RÚT TỪ CHÍNH KỲ ĐANG XEM, không đọc `dim_phong_ban` / `dim_doi_tuong_thanh_toan`
+        đầy đủ: dropdown liệt kê 7 khoa mà 5 khoa chọn vào ra bảng rỗng thì người
+        dùng tưởng bộ lọc hỏng. Cùng quy ước với `khoa_co_canh_bao()` của
+        `/billing-alerts` và `statusOptions` của drawer TAT bên M03.
+
+        ⚠️ KHÔNG áp bộ lọc khoa/đối tượng đang bật (truyền None cho cả hai). Áp vào
+        thì chọn một khoa xong dropdown chỉ còn đúng khoa đó, và người dùng không
+        còn đường quay lại ngoài việc đóng drawer mở lại.
+
+        MỘT CÂU cho cả hai danh mục (UNION ALL) thay vì hai lượt gọi Trino: cùng
+        một bảng, cùng một khoảng ngày, và drawer cần cả hai cùng lúc — tách ra là
+        thêm một vòng mạng mà không đổi được gì.
+
+        `loai_phieu` KHÔNG có danh mục ở đây, và đó là chủ ý: drawer luôn chạy với
+        `chi_doanh_thu=True`, mà chỉ 'Thu tiền' mới ghi nhận doanh thu (xem
+        `LOAI_PHIEU` ở common/repository.py). Danh mục 4 loại thì 3 loại bấm vào ra
+        bảng rỗng — đúng cái bẫy mà hàm này sinh ra để tránh.
+        """
+        goc = self._dieu_kien(tu, den, None, None, None, chi_doanh_thu)
+        # Loại dòng chưa gán khoa / chưa gán đối tượng ra khỏi DANH MỤC (chúng vẫn
+        # nằm trong bảng): một lựa chọn rỗng trong dropdown không lọc được gì mà
+        # lại chiếm chỗ, và nhãn của nó thì không có gì để hiện.
+        return self._q(
+            f"SELECT 'khoa' AS loai, f.ma_phong_ban AS ma, "
+            f"       coalesce(p.ten_phong_ban, f.ma_phong_ban) AS ten, "
+            f"       CAST(count(*) AS integer) AS so_dong "
+            f"{self._tu_dau(goc + 'AND f.ma_phong_ban IS NOT NULL ')}"
+            f"GROUP BY f.ma_phong_ban, p.ten_phong_ban "
+            f"UNION ALL "
+            f"SELECT 'doi_tuong', CAST(f.doi_tuong_key AS varchar), "
+            f"       coalesce(t.ten_doi_tuong, CAST(f.doi_tuong_key AS varchar)), "
+            f"       CAST(count(*) AS integer) "
+            f"{self._tu_dau(goc + 'AND f.doi_tuong_key IS NOT NULL ')}"
+            f"GROUP BY f.doi_tuong_key, t.ten_doi_tuong "
+            f"ORDER BY 1, 3", None)

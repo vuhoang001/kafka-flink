@@ -47,6 +47,33 @@ class TongHop(ApiModel):
     tong_bn: float = 0
 
 
+class KhoaOption(ApiModel):
+    ma_phong_ban: str
+    ten_phong_ban: str | None = None
+    so_dong: int = 0                   # số dòng của khoa trong KỲ, không phải toàn viện
+
+
+class DoiTuongOption(ApiModel):
+    doi_tuong_key: int
+    ten_doi_tuong: str | None = None
+    so_dong: int = 0
+
+
+class TuyChonLoc(ApiModel):
+    """Danh mục cho hai ô lọc của drawer.
+
+    RÚT TỪ KỲ ĐANG XEM, không phải từ dim đầy đủ — mọi lựa chọn ở đây đều ra ít
+    nhất một dòng. Xem `RevenueDetailRepository.tuy_chon_loc()` về lý do, và về
+    việc `loai_phieu` CỐ Ý không có danh mục.
+
+    Danh mục KHÔNG đổi theo bộ lọc đang bật: chọn một khoa xong mà dropdown chỉ
+    còn khoa đó thì không còn đường quay lại.
+    """
+
+    khoa: list[KhoaOption] = Field(default_factory=list)
+    doi_tuong: list[DoiTuongOption] = Field(default_factory=list)
+
+
 class RevenueDetailPage(ApiModel):
     items: list[PhieuThuRow] = Field(default_factory=list)
     total: int = 0                     # TỔNG DÒNG khớp bộ lọc, không phải len(items)
@@ -61,3 +88,4 @@ class RevenueDetailPage(ApiModel):
     ma_phong_ban: str | None = None
     loai_phieu: str | None = None
     tong_hop: TongHop = Field(default_factory=TongHop)
+    tuy_chon: TuyChonLoc = Field(default_factory=TuyChonLoc)

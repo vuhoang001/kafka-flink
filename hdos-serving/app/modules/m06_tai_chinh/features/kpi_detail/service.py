@@ -67,7 +67,8 @@ class KpiDetailService:
         self._card = RevenueKpisRepository(db, src)
 
     def detail(self, card=None, ma_phong_ban=None, doi_tuong_key=None,
-               loai_phieu=None, ket_qua=None, limit=None, offset=None) -> dict:
+               loai_phieu=None, ket_qua=None, q=None, limit=None,
+               offset=None) -> dict:
         ma = (card or CARD_DT_NGAY).strip().lower()
         if ma not in NHAN:
             # 400 chứ không lặng lẽ về mặc định: đây là tham số MÁY gọi máy (card
@@ -79,11 +80,15 @@ class KpiDetailService:
         n = gold.safe_limit(limit, default=TRANG_MAC_DINH, maximum=TRANG_TRAN)
         off = max(0, int(offset or 0))
         if ma in (CARD_DT_NGAY, CARD_DT_THANG):
+            # Ô TÌM KIẾM CHỈ CÓ Ở HAI BẢNG HỒ SƠ. `/revenue/detail` không có tham
+            # số `q`, và endpoint này KHÔNG tự thêm bộ lọc mà nghiệp vụ gốc không
+            # có (xem docstring đầu file) — thêm ở đây là dựng một phép lọc thứ hai
+            # ngoài tầm câu SQL của nghiệp vụ, rồi hai bên đếm khác nhau.
             return self._doanh_thu_detail(ma, doi_tuong_key, ma_phong_ban,
                                           loai_phieu, n, off)
         if ma == CARD_RPA:
-            return self._rpa_detail(ma_phong_ban, n, off)
-        return self._doi_soat_detail(ket_qua, ma_phong_ban, n, off)
+            return self._rpa_detail(ma_phong_ban, q, n, off)
+        return self._doi_soat_detail(ket_qua, ma_phong_ban, q, n, off)
 
     # ── Card 0 & 1: doanh thu ────────────────────────────────────────────────
     def _doanh_thu_detail(self, ma, doi_tuong_key, khoa, loai_phieu, n, off) -> dict:
@@ -100,39 +105,59 @@ class KpiDetailService:
                          moc=res.get("den"), moc_label=res.get("nhan"),
                          gia_tri=float(gia_tri) if gia_tri is not None else None,
                          tong_hop=res.get("tong_hop") or {},
+                         # Danh mục lọc đi thẳng từ nghiệp vụ gốc — `/revenue/detail`
+                         # đã rút nó từ chính kỳ của card, không dựng lại ở đây.
+                         tuy_chon=res.get("tuy_chon") or {},
                          loc={"ky": ky, "doi_tuong_key": res.get("doi_tuong_key"),
                               "ma_phong_ban": res.get("ma_phong_ban"),
                               "loai_phieu": res.get("loai_phieu")})
 
     # ── Card 2: sai lệch RPA ─────────────────────────────────────────────────
-    def _rpa_detail(self, khoa, n, off) -> dict:
-        res = self._rpa.alerts(ngay=None, ma_phong_ban=khoa, limit=n, offset=off)
-        # Card cộng tiền rủi ro trên TOÀN ngày đối soát, không theo khoa đang lọc.
+    def _rpa_detail(self, khoa, q, n, off) -> dict:
+        res = self._rpa.alerts(ngay=None, ma_phong_ban=khoa, limit=n, offset=off, q=q)
+        # Card cộng tiền rủi ro trên TOÀN ngày đối soát, không theo bộ lọc đang bật.
+        # Truyền `q=None` ở lượt hỏi lại: bỏ sót nó thì con số "giá trị card" tụt
+        # theo từ khoá người dùng vừa gõ, và mất luôn tác dụng đối chiếu.
         toan_ngay = (self._rpa.alerts(ngay=res.get("ngay"), ma_phong_ban=None,
                                       limit=1, offset=0)
-                     if khoa else res)
+                     if (khoa or q) else res)
         return self._bao(CARD_RPA, res, ho_so=res.get("items") or [],
                          moc=res.get("ngay"), moc_label=res.get("nhan"),
                          gia_tri=toan_ngay.get("tong_rui_ro"),
                          tong_hop={"tong_rui_ro": res.get("tong_rui_ro"),
                                    "tong_rui_ro_nhan": res.get("tong_rui_ro_nhan"),
                                    "so_khoa": res.get("so_khoa")},
-                         loc={"ma_phong_ban": res.get("ma_phong_ban")})
+                         # `/billing-alerts` đã trả sẵn danh mục khoa CÓ cảnh báo
+                         # trong ngày đối soát — dùng lại, không hỏi thêm câu nào.
+                         tuy_chon={"khoa": res.get("khoa") or []},
+                         loc={"ma_phong_ban": res.get("ma_phong_ban"),
+                              "q": res.get("q")})
 
     # ── Card 3: đối soát BHYT (nghiệp vụ MỚI) ────────────────────────────────
-    def _doi_soat_detail(self, ket_qua, khoa, n, off) -> dict:
+    def _doi_soat_detail(self, ket_qua, khoa, q, n, off) -> dict:
         kq = ket_qua if ket_qua in (KQ_CHAP_NHAN, KQ_TU_CHOI) else None
         k = gold.safe_str(khoa) if khoa else None
+        # `safe_str` nhân đôi nháy đơn — bắt buộc, `q` là chữ người dùng gõ và được
+        # ghép thẳng vào literal SQL. Cắt khoảng trắng trước khi kiểm rỗng: gõ vài
+        # dấu cách là một chuỗi "có nội dung" theo `if q`, và `LIKE '%   %'` im lặng
+        # cắt sạch bảng. Cùng cách làm với `/billing-alerts`.
+        # Giữ CẢ HAI dạng: bản đã escape để ghép vào SQL, bản thô để trả lại cho
+        # giao diện. Echo bản escape thì ô tìm kiếm hiện `O''Brien` sau mỗi lần gõ.
+        tim_raw = q.strip() if q and q.strip() else None
+        tim = gold.safe_str(tim_raw) if tim_raw else None
         thang = self.repo.thang_ket_qua_moi()
-        rows = self.repo.danh_sach(thang, kq, k, n, off)
-        tong = self.repo.tong_hop(thang, kq, k)
+        rows = self.repo.danh_sach(thang, kq, k, n, off, tim)
+        tong = self.repo.tong_hop(thang, kq, k, tim)
         # Giá trị card = tỷ lệ chấp nhận trên TOÀN tháng, không theo bộ lọc phụ:
         # card nằm ngoài drawer nên nó không biết người dùng đang lọc gì.
-        toan_thang = self.repo.tong_hop(thang, None, None) if (kq or k) else tong
+        toan_thang = (self.repo.tong_hop(thang, None, None)
+                      if (kq or k or tim) else tong)
+        khoa_options = self.repo.khoa_co_ket_qua(thang) or []
 
         if rows is None:
             return self._bao(CARD_DOI_SOAT, {}, moc=thang, moc_label=CHUA_DOC_DUOC,
-                             gia_tri=None, tong_hop={}, loc={}, limit=n, offset=off)
+                             gia_tri=None, tong_hop={}, tuy_chon={"khoa": []},
+                             loc={}, limit=n, offset=off)
         return self._bao(
             CARD_DOI_SOAT, {}, ho_so=[self._row(r) for r in rows],
             total=(tong or {}).get("tong") or 0, limit=n, offset=off,
@@ -150,7 +175,19 @@ class KpiDetailService:
                       "ngay_cho_tb": (float(tong["ngay_cho_tb"])
                                       if tong and tong.get("ngay_cho_tb") is not None
                                       else None)},
-            loc={"ket_qua": kq, "ma_phong_ban": k})
+            # `ket_qua` là DANH MỤC ĐÓNG hai giá trị, đếm sẵn ở đây thay vì để
+            # front-end hardcode: nhãn "Từ chối (1)" nói ngay có gì để xem, và
+            # nhãn tiếng Việt chỉ tồn tại ở MỘT chỗ.
+            tuy_chon={
+                "khoa": khoa_options,
+                "ket_qua": [
+                    {"ma": KQ_CHAP_NHAN, "ten": "Được chấp nhận",
+                     "so_ho_so": (toan_thang or {}).get("chap_nhan") or 0},
+                    {"ma": KQ_TU_CHOI, "ten": "Bị từ chối",
+                     "so_ho_so": (toan_thang or {}).get("tu_choi") or 0},
+                ],
+            },
+            loc={"ket_qua": kq, "ma_phong_ban": k, "q": tim_raw})
 
     # ── Tiện ích ─────────────────────────────────────────────────────────────
     @staticmethod
@@ -201,7 +238,7 @@ class KpiDetailService:
     @staticmethod
     def _bao(ma, res, phieu_thu=None, ho_so=None, total=None, limit=None,
              offset=None, moc=None, moc_label=None, gia_tri=None,
-             tong_hop=None, loc=None) -> dict:
+             tong_hop=None, tuy_chon=None, loc=None) -> dict:
         return {
             "card": ma, "card_label": NHAN[ma],
             "moc": moc, "moc_label": moc_label,
@@ -212,5 +249,9 @@ class KpiDetailService:
             "limit": res.get("limit") if limit is None else limit,
             "offset": res.get("offset") if offset is None else offset,
             "tong_hop": tong_hop or {},
+            # Danh mục lọc — MỖI CARD MỘT BỘ KHÁC NHAU (xem `schemas.py`). Giữ
+            # nguyên dict rỗng khi card không có bộ lọc nào để giao diện đọc
+            # `tuy_chon.khoa` vô điều kiện mà không nổ.
+            "tuy_chon": tuy_chon or {},
             "loc": {k: v for k, v in (loc or {}).items() if v is not None},
         }

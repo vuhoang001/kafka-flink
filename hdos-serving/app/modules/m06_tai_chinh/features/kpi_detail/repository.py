@@ -43,8 +43,14 @@ class KpiDetailRepository(BaseTaiChinhRepository):
             f"FROM {self.t('fact_ra_soat_ho_so_bhyt')} f", None)
         return rows[0]["m"] if rows and rows[0]["m"] else None
 
+    # Bốn cột ô tìm kiếm quét — CÙNG BỘ với `/billing-alerts` (`COT_TIM` bên đó).
+    # Hai bảng hiện cùng một loại bản ghi, nên gõ "Ung bướu" ở drawer này và ở bảng
+    # cảnh báo phải quét cùng những cột; lệch bộ cột là hai chỗ trả hai tập khác
+    # nhau cho cùng một từ khoá.
+    COT_TIM = ("f.ma_ho_so", "b.ten_benh_nhan", "p.ten_phong_ban", "f.loi_rpa")
+
     def _dieu_kien(self, thang: str | None, ket_qua: str | None,
-                   khoa: str | None) -> str:
+                   khoa: str | None, q: str | None = None) -> str:
         """Fragment WHERE dùng CHUNG cho câu lấy dòng và câu đếm.
 
         `time_BHXH_tra_ket_qua IS NOT NULL` là ĐIỀU KIỆN CỦA CARD, luôn có mặt —
@@ -59,10 +65,36 @@ class KpiDetailRepository(BaseTaiChinhRepository):
             dk.append(f"f.trang_thai_hien_tai = '{_KQ_SQL[ket_qua]}'")
         if khoa:
             dk.append(f"f.ma_phong_ban = '{khoa}'")
+        if q:
+            # `coalesce` trước khi `LIKE`: cột NULL cho ra NULL chứ không phải
+            # false, và dòng rụng khỏi kết quả — cùng cái bẫy đã ghi ở
+            # `billing_alerts/repository.py`. `q` đã qua `safe_str` ở service.
+            ve = " OR ".join(
+                f"lower(coalesce({c}, '')) LIKE '%{q.lower()}%'" for c in self.COT_TIM)
+            dk.append(f"({ve})")
         return f"WHERE {' AND '.join(dk)} "
 
+    def khoa_co_ket_qua(self, thang: str | None) -> list[dict] | None:
+        """Khoa CÓ hồ sơ đã nhận kết quả trong tháng — options của ô lọc khoa.
+
+        Rút từ chính tập của card, KHÔNG lấy `dim_phong_ban` đầy đủ: cùng lý do và
+        cùng cách làm với `khoa_co_canh_bao()` của `/billing-alerts`.
+
+        KHÔNG áp `ket_qua`/`khoa`/`q` đang bật — nếu áp, lọc "từ chối" xong thì
+        dropdown chỉ còn những khoa có hồ sơ bị từ chối, và bỏ lọc khoa ra thì
+        danh mục lại nhảy. Danh mục phải đứng yên trong suốt phiên lọc.
+        """
+        return self._q(
+            f"SELECT f.ma_phong_ban, "
+            f"       coalesce(p.ten_phong_ban, f.ma_phong_ban) AS ten_phong_ban, "
+            f"       CAST(count(*) AS integer) AS so_ho_so "
+            f"{self.ho_so_tu_dau(self._dieu_kien(thang, None, None))}"
+            f"  AND f.ma_phong_ban IS NOT NULL "
+            f"GROUP BY f.ma_phong_ban, p.ten_phong_ban "
+            f"ORDER BY 2", None)
+
     def danh_sach(self, thang, ket_qua, khoa,
-                  limit: int, offset: int) -> list[dict] | None:
+                  limit: int, offset: int, q=None) -> list[dict] | None:
         """Một TRANG. Sắp: TỪ CHỐI LÊN ĐẦU, rồi mới nhất trước.
 
         Người mở drawer từ card "93,3% chấp nhận" là đang đi tìm 6,7% còn lại —
@@ -71,12 +103,12 @@ class KpiDetailRepository(BaseTaiChinhRepository):
         """
         return self._q(
             f"{self.ho_so_select()}"
-            f"{self.ho_so_tu_dau(self._dieu_kien(thang, ket_qua, khoa))}"
+            f"{self.ho_so_tu_dau(self._dieu_kien(thang, ket_qua, khoa, q))}"
             f"ORDER BY CASE WHEN f.trang_thai_hien_tai = '{TT_TU_CHOI}' THEN 0 ELSE 1 END, "
             f"         {self.ts('f.time_bhxh_tra_ket_qua')} DESC, f.ma_ho_so "
             f"OFFSET {offset} LIMIT {limit}", None)
 
-    def tong_hop(self, thang, ket_qua, khoa) -> dict | None:
+    def tong_hop(self, thang, ket_qua, khoa, q=None) -> dict | None:
         """Đếm + tổng tiền, trên CÙNG bộ lọc với danh sách.
 
         Trả cả `chap_nhan` lẫn `tu_choi` để service tính lại được tỷ lệ trên chính
@@ -93,5 +125,5 @@ class KpiDetailRepository(BaseTaiChinhRepository):
             f"       round(avg(date_diff('day', {self.ts('f.time_gui_ho_so')}, "
             f"                           {self.ts('f.time_bhxh_tra_ket_qua')})), 1) "
             f"            AS ngay_cho_tb "
-            f"{self.ho_so_tu_dau(self._dieu_kien(thang, ket_qua, khoa))}", None)
+            f"{self.ho_so_tu_dau(self._dieu_kien(thang, ket_qua, khoa, q))}", None)
         return rows[0] if rows else None

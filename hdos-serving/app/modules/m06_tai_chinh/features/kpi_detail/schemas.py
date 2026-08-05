@@ -26,6 +26,20 @@ class KpiDetailPage(ApiModel):
 
     `don_vi_card` cho biết `gia_tri_card` là TIỀN (`đ`) hay TỶ LỆ (`%`) — hai card
     doanh thu và card RPA là tiền, card đối soát là phần trăm.
+
+    `tuy_chon` — DANH MỤC CHO CÁC Ô LỌC, mỗi card một bộ khác nhau:
+
+        doanh_thu_ngay / doanh_thu_thang  →  {khoa[], doi_tuong[]}
+        sai_lech_rpa                      →  {khoa[]}
+        doi_soat_bhyt                     →  {khoa[], ket_qua[]}
+
+    Mọi danh mục đều RÚT TỪ CHÍNH TẬP CỦA CARD (kỳ / ngày đối soát / tháng có kết
+    quả), không phải từ dim đầy đủ — nên không lựa chọn nào bấm vào ra bảng rỗng.
+    Và chúng KHÔNG đổi theo bộ lọc đang bật: chọn một khoa xong mà dropdown chỉ còn
+    khoa đó thì không còn đường quay lại.
+
+    `loc` là bộ lọc ĐANG BẬT (giá trị), `tuy_chon` là bộ lọc CÓ THỂ CHỌN (danh
+    mục) — hai thứ khác nhau, đừng gộp.
     """
 
     card: str                                   # doanh_thu_ngay | doanh_thu_thang | …
@@ -40,4 +54,5 @@ class KpiDetailPage(ApiModel):
     limit: int = 20
     offset: int = 0
     tong_hop: dict = Field(default_factory=dict)
+    tuy_chon: dict = Field(default_factory=dict)
     loc: dict = Field(default_factory=dict)     # bộ lọc phụ đang bật

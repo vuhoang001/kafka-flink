@@ -24,6 +24,9 @@ def kpi_detail(
         None, description="Chỉ 2 card doanh thu — Thu tiền/Tạm ứng/Hoàn ứng/Miễn giảm"),
     ket_qua: str | None = Query(
         None, description="Chỉ card doi_soat_bhyt — chap_nhan | tu_choi"),
+    q: str | None = Query(
+        None, description="Chỉ 2 card hồ sơ (sai_lech_rpa · doi_soat_bhyt) — tìm "
+                          "theo mã hồ sơ / tên bệnh nhân / tên khoa / lỗi RPA"),
     limit: int | None = Query(None, description="Cỡ trang (mặc định 20, tối đa 200)"),
     offset: int | None = Query(None, description="Vị trí bắt đầu của trang"),
     svc: KpiDetailService = Depends(get_service),
@@ -54,9 +57,14 @@ def kpi_detail(
     `tong_hop` cộng trên tập đang xem. Lọc một khoa thì hai số khác nhau, và đó là
     chủ ý — xem docstring `schemas.py`.
 
+    `tuy_chon` trả kèm DANH MỤC cho các ô lọc của chính card đó (khoa · đối tượng
+    thanh toán · kết quả BHXH), rút từ tập của card nên không lựa chọn nào bấm vào
+    ra bảng rỗng. Front-end KHÔNG tự dựng danh mục từ `items`: bảng phân trang nên
+    trang 1 chỉ có 20 dòng, và những khoa nằm ở trang sau sẽ mất khỏi dropdown.
+
     `card` sai ⇒ **400**, không lặng lẽ trả card mặc định: đây là tham số máy gọi
     máy, trả bừa danh sách của card khác thì người xem tưởng card mình bấm có ngần
     ấy dòng.
     """
-    return svc.detail(card, ma_phong_ban, doi_tuong_key, loai_phieu, ket_qua,
+    return svc.detail(card, ma_phong_ban, doi_tuong_key, loai_phieu, ket_qua, q,
                       limit, offset)

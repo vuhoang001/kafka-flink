@@ -48,10 +48,14 @@ class RevenueDetailService:
             return self._rong(ky, n, off, CHUA_DOC_DUOC, chi_dt, dt, khoa, lp)
 
         tu, den = self._khoang(ngay, ky)
-        # Hai truy vấn độc lập (khoảng ngày đã tính xong) → song song.
+        # BA truy vấn độc lập (khoảng ngày đã tính xong) → song song. Danh mục lọc
+        # đi cùng lượt này chứ không gọi sau: nó không phụ thuộc kết quả của hai
+        # câu kia, nối đuôi thì drawer chờ thêm đúng một vòng Trino để dựng được
+        # hai cái dropdown.
         nap_truoc(
             lambda: self.repo.danh_sach(tu, den, dt, khoa, lp, chi_dt, n, off),
             lambda: self.repo.tong_hop(tu, den, dt, khoa, lp, chi_dt),
+            lambda: self.repo.tuy_chon_loc(tu, den, chi_dt),
         )
 
         rows = self.repo.danh_sach(tu, den, dt, khoa, lp, chi_dt, n, off)
@@ -67,6 +71,7 @@ class RevenueDetailService:
             "nhan": self._nhan(den, ky, chi_dt),
             "chi_doanh_thu": chi_dt,
             "doi_tuong_key": dt, "ma_phong_ban": khoa, "loai_phieu": lp,
+            "tuy_chon": self._tuy_chon(self.repo.tuy_chon_loc(tu, den, chi_dt)),
             "tong_hop": {
                 "so_phieu": (tong or {}).get("so_phieu") or 0,
                 "so_benh_nhan": (tong or {}).get("so_benh_nhan") or 0,
@@ -79,6 +84,31 @@ class RevenueDetailService:
         }
 
     # ── Tiện ích ─────────────────────────────────────────────────────────────
+    @staticmethod
+    def _tuy_chon(rows: list[dict] | None) -> dict:
+        """Một câu UNION ALL → hai danh mục tách theo cột `loai`.
+
+        Tách ở Python chứ không bắt front-end tự lọc mảng: hình dạng `{khoa: [],
+        doi_tuong: []}` là thứ hai cái `<Select>` dùng thẳng, còn một mảng phẳng
+        kèm cột phân loại thì mỗi màn tự lọc một kiểu.
+
+        Đọc được nhưng kỳ rỗng ⇒ hai mảng rỗng, KHÁC với không đọc được (repo trả
+        None) — lúc đó dropdown không có lựa chọn nào là đúng, vì bảng cũng không
+        có dòng nào để lọc.
+        """
+        khoa, doi_tuong = [], []
+        for r in rows or []:
+            if r["loai"] == "khoa":
+                khoa.append({"ma_phong_ban": r["ma"], "ten_phong_ban": r["ten"],
+                             "so_dong": r["so_dong"]})
+            else:
+                # `ma` là varchar vì UNION ALL buộc hai nhánh cùng kiểu; đổi lại
+                # int ở đây để front-end gửi `doi_tuong_key` đúng kiểu backend chờ.
+                doi_tuong.append({"doi_tuong_key": int(r["ma"]),
+                                  "ten_doi_tuong": r["ten"],
+                                  "so_dong": r["so_dong"]})
+        return {"khoa": khoa, "doi_tuong": doi_tuong}
+
     @staticmethod
     def _row(r: dict) -> dict:
         s = str(r["date_key"])
@@ -143,6 +173,10 @@ class RevenueDetailService:
                 "den": self._iso(den) if den else None,
                 "nhan": nhan, "chi_doanh_thu": chi_dt, "doi_tuong_key": dt,
                 "ma_phong_ban": khoa, "loai_phieu": lp,
+                # Giữ nguyên HÌNH DẠNG kể cả khi không đọc được: front-end đọc
+                # `tuy_chon.khoa` vô điều kiện, thiếu key là hỏng cả drawer chứ
+                # không chỉ mất dropdown.
+                "tuy_chon": {"khoa": [], "doi_tuong": []},
                 "tong_hop": {"so_phieu": 0, "so_benh_nhan": 0, "tong_tien": 0.0,
                              "tong_tien_nhan": nhan_tien(0), "tong_bhyt": 0.0,
                              "tong_bh_tu": 0.0, "tong_bn": 0.0}}
