@@ -5,262 +5,206 @@ paginate: true
 size: 16:9
 ---
 
-# HDOS Lakehouse
+# HDOS
 
-## Hai luồng ingest từ hệ thống bệnh viện
+## Dữ liệu đi từ bệnh viện lên dashboard bằng đường nào
 
-**Batch** (Spark JDBC) — ảnh chụp toàn bộ, mỗi ngày
-**CDC** (Debezium → Kafka → Flink) — thay đổi liên tục, độ trễ ~15 giây
+Cập nhật **05/08/2026** — bản này mô tả hệ thống **sau lần thu gọn 27/07/2026**.
 
-Cùng một nguồn. Cùng một đích. Hai đặc tính rất khác nhau.
+Bản đồ chi tiết kèm hình Mermaid: `docs/hdos/KIEN-TRUC-TONG-QUAN.md`
+Kiến trúc cũ (Spark · Kafka · Flink · Airflow): xem slide cuối.
+
+---
+
+## Một câu tóm tắt
+
+HDOS hôm nay là **một luồng thẳng, không có bộ điều phối**.
+
+Bên thứ ba POST dữ liệu vào `hdos-serving`. API ghi song song hai nơi —
+NDJSON thô để đối soát, bảng Iceberg có kiểu để query.
+Cũng chính API đó đọc ngược qua Trino và trả JSON cho dashboard.
+
+Toàn bộ kho dữ liệu nằm ở **máy khác**.
+Stack chạy hằng ngày **không giữ trạng thái nào**.
 
 ---
 
 ## Bức tranh tổng thể
 
 ```
-                     HIS Postgres (ehchis_0604 @ 192.168.100.67)
-                     hệ thống vận hành của bệnh viện — KHÔNG được đụng vào
-                                    │
-              ┌─────────────────────┴─────────────────────┐
-              │                                           │
-      LUỒNG 1 — BATCH                            LUỒNG 2 — CDC
-      Spark đọc JDBC SELECT                      Debezium đọc WAL
-      @daily, full-reload                        streaming, ~15 giây
-              │                                           │
-              │                                    Kafka (KRaft)
-              │                                           │
-              │                                     Flink (PyFlink)
-              │                                           │
-              └─────────────────────┬─────────────────────┘
-                                    │
-                        Apache Iceberg trên MinIO
-                       bronze → silver → gold (35 bảng)
-                                    │
-                          Trino ── FastAPI ── Frontend
+  Bên thứ ba (HIS) · tools/simulator.py
+              │  POST /api/v1/ingest/<table>   (lô ≤ 50.000 dòng)
+              ▼
+     hdos-serving (FastAPI)  ── validate ALL-OR-NOTHING (Pydantic)
+              │
+      ┌───────┴────────┐
+      │ boto3          │ PyIceberg
+      ▼                ▼
+  RAW · NDJSON     SILVER · Iceberg/Parquet
+  append-only      upsert theo khoá chính
+      │                │
+      └──────► MÁY .66 ◄──────  MinIO (file) + Polaris (catalog)
+                  │             + gold của partner: hdos_dw, CHỈ ĐỌC
+                  ▼
+                Trino ──► hdos-serving (cache) ──► front-end hdos-v3
 ```
 
 ---
 
-## Vì sao cần cả hai?
+## Đường ghi — bốn bước, không hơn
 
-Một luồng không giải quyết được cả hai bài toán.
+**1. Nhận** `POST /api/v1/ingest/<table>`, header `X-API-Key`, lô ≤ 50.000 dòng.
 
-| | Batch | CDC |
+**2. Validate cả lô** bằng Pydantic. Sai một dòng → **422 cho cả lô**.
+Không nhận một nửa: nửa vời khó đối soát hơn là từ chối thẳng.
+
+**3a. RAW** → `hdos-raw/<table>/ingest_date=YYYY-MM-DD/*.json`, NDJSON, **chỉ nối thêm**.
+Đây là nguồn sự thật để phát lại. `hdos-raw-seed/` là prefix riêng cho dữ liệu mock.
+
+**3b. SILVER** → `hdos_silver.<table>`, Parquet có kiểu, **upsert theo khoá chính**.
+
+Hai đích ghi song song, cùng một payload, hai mục đích khác nhau:
+raw để **đối soát**, silver để **query**.
+
+---
+
+## Đường đọc — chín chặng
+
+```
+[4] Trino          engine SQL duy nhất · 3 catalog
+[5] repository.py  chỉ SQL, trả list[dict] — nguồn khai ở app/core/sources.py
+[6] service.py     business logic, dựng card, quyết định fallback
+[7] router.py      route + response_model → hợp đồng với FE
+[8] front-end      api (Zod) → service (đổi tên trường) → hook (React Query) → component
+[9] màn hình       ví dụ M01 "Điều hành Khám chữa bệnh"
+```
+
+Hai quy tắc bao trùm:
+
+**Luồng một chiều** — không chặng nào gọi ngược lên chặng trước.
+**Mỗi chặng một việc** — SQL chỉ ở repository, logic chỉ ở service, HTTP chỉ ở router.
+
+Đổi nguồn dữ liệu = đổi ENV, **không sửa SQL** (nhờ `Source` trong `sources.py`).
+
+---
+
+## Ba tầng số liệu — và thứ tự rơi
+
+Card **không báo lỗi** khi tầng trên trống. Nó **rơi xuống tầng dưới**.
+
+| Ưu tiên | Nguồn | Ghi chú |
 |---|---|---|
-| **Trả lời câu hỏi** | "Tháng trước doanh thu bao nhiêu?" | "Ngay lúc này có bao nhiêu bệnh nhân?" |
-| **Độ trễ** | tới 24 giờ | ~15 giây |
-| **Phạm vi** | 20 bảng, toàn bộ lịch sử | 2 bảng, chỉ phần thay đổi |
-| **Tải lên HIS** | nặng nhưng có kiểm soát (đêm) | gần như bằng 0 (đọc WAL) |
-| **Độ phức tạp vận hành** | thấp — hỏng thì chạy lại | cao — slot, offset, checkpoint |
+| 1 | `hdos_silver` — silver của ta | do ingest của ta ghi; có gì thật thì lấy ở đây |
+| 2 | `polaris.hdos_dw` · `polaris_silver.hdos_dm` | mart partner, số tổng hợp sẵn, ta **chỉ đọc** |
+| 3 | mock trong `service/data.py` | hằng số; màn hình không bao giờ trắng |
 
-Batch dựng **chiều sâu lịch sử**. CDC dựng **độ tươi**.
-Đưa hết mọi thứ vào CDC là trả giá vận hành cho dữ liệu không ai cần realtime.
+**Hệ quả phải nói thẳng:** *số vẫn hiện* ≠ *dữ liệu thật đã vào*.
 
----
-
-# Luồng 1 — BATCH
-
-## Spark JDBC → Medallion
+Xoá sạch silver mà dashboard vẫn có số là **chuyện bình thường**.
+Muốn biết card đang ăn tầng nào thì soi thẳng bằng Trino, đừng tin màn hình.
 
 ---
 
-## Batch: cơ chế
+## Ba máy, ba vai
 
 ```
-HIS Postgres          Spark 3.5.1                    Iceberg / MinIO
-─────────────         ────────────────────           ─────────────────
-tb_patient      ──┐
-tb_servicedata  ──┤   SELECT <cột allowlist>    →    hdos_bronze  (20 bảng)
-tb_serviceinvoice─┤   FROM <bảng>                          ↓
-... 20 bảng     ──┘   (JDBC, driver 42.7.3)         hdos_silver  (20 bảng)
-                                                           ↓
-                      bảng lớn: chia 8 partition     hdos_gold    (35 bảng)
-                      theo PK, fetchsize 10.000
+192.168.100.60 — CHẠY APP, KHÔNG GIỮ DỮ LIỆU
+  hdos-fe (nginx) :333 · hdos-serving :8000 · trino :8080 · hdos-redis (không mở cổng)
+  không container nào có volume → `docker compose down -v` vô hại
+  ⚠️ máy DÙNG CHUNG nhiều dự án — không bao giờ `docker prune`
+
+192.168.100.66 — KHO
+  MinIO (mọi file Parquet + NDJSON) · Polaris (catalog Iceberg) · gold của partner
+
+192.168.100.55 — NGOÀI ĐƯỜNG DỮ LIỆU
+  System Service :3014 — tài khoản, phân quyền; FE proxy qua /system-api
 ```
 
-Điều phối: **Airflow** — DAG `hdos_medallion`, `@daily`
-`bronze >> silver >> gold >> dbt_test`
-
-Airflow không tự xử lý gì, chỉ `docker exec spark-master spark-submit`.
+Mọi thứ đáng giá đều nằm ở `.66`. Máy `.60` hỏng thì dựng lại; `.66` mất là mất thật.
 
 ---
 
-## Batch: ba layer
+## Từng thành phần — mất nó thì sao
 
-**Bronze** — 20 bảng, bản sao thô
-Thêm đúng 2 cột: `_ingested_at`, `_source_table`. Không biến đổi gì khác.
-
-**Silver** — 20 bảng, đã làm sạch
-Tiền: `double` → `decimal(18,2)`. Đổi tên cột về chuẩn. Ngày rác `0001-01-01` → `NULL`.
-
-**Gold** — 35 bảng, star schema
-9 dimension · 12 fact · 14 mart · ~6,3 triệu dòng
-
-`fact_service_order` 2.712.729 dòng · `fact_lab_result` 1.421.856 · `fact_service_invoice` 427.416
-
----
-
-## Batch: hai quyết định kỹ thuật đáng nói
-
-**1. Full-reload, không incremental**
-Mỗi lần chạy: `DROP TABLE ... PURGE` rồi `CREATE TABLE AS SELECT`.
-Đánh đổi có chủ đích — đơn giản tuyệt đối, không có state để hỏng, chạy lại luôn ra đúng.
-Ở quy mô 2,7 triệu dòng điều này còn rẻ. Nó sẽ không rẻ mãi.
-
-**2. Không bao giờ `SELECT *`**
-PII bị chặn **tại nguồn**, ở tầng projection cột. `tb_nhanvien` không lấy password, CMND, số tài khoản.
-Dữ liệu nhạy cảm không rời khỏi HIS thì không cần bảo vệ nó ở lakehouse.
-
----
-
-# Luồng 2 — CDC
-
-## Debezium → Kafka → Flink → Iceberg
-
----
-
-## CDC: chuỗi 8 bước
-
-```
-1. HIS         UPDATE tb_patient SET ...
-2. WAL         ghi cả before-image lẫn after-image
-                  (nhờ REPLICA IDENTITY FULL)
-3. Slot        replication slot pgoutput giữ WAL cho tới khi consumer đọc xong
-   Publication hdos_pub — chỉ lộ đúng 1 bảng
-4. Debezium    lọc còn 20/129 cột, mã hoá Avro, đăng ký schema
-5. Kafka       topic hdos.public.tb_patient, key = patientid
-6. Flink       op=c → +I    op=u → -U/+U    op=d → -D   (changelog)
-7. Iceberg     upsert theo PK, format-version 2
-8. Trino       đọc ra ngay
-```
-
-**Độ trễ end-to-end đo thật: ~15 giây.**
-
----
-
-## CDC: 2 connector đang chạy
-
-| | `hdos-patient-src` | `hdos-invoice-src` |
+| Thành phần | Vai trò | Mất nó thì sao |
 |---|---|---|
-| Bảng nguồn | `tb_patient` | `tb_serviceinvoice` |
-| Slot | `hdos_patient_slot` | `hdos_invoice_slot` |
-| Publication | `hdos_pub` | `hdos_invoice_pub` |
-| Topic | `hdos.public.tb_patient` | `hdos.public.tb_serviceinvoice` |
-| Cột stream | **20 / 129** | **25** |
-| Bảng đích | `hdos_bronze.patient_cdc` | `hdos_bronze.serviceinvoice_cdc` |
-
-Publication tách riêng **có chủ đích** — để thêm connector thứ 2 không phải đụng vào slot của connector thứ 1 đang chạy.
+| `hdos-serving` | FastAPI, vừa nhận ingest vừa phục vụ dashboard, 23 router | đứng cả hệ thống |
+| Trino | engine SQL duy nhất | dashboard chết, ingest vẫn ghi bình thường |
+| Polaris `.66` | catalog Iceberg — sổ sách bảng/snapshot/file | còn file, **mất bảng** |
+| MinIO `.66` | raw NDJSON + toàn bộ Parquet | mất dữ liệu thật — không dựng lại được |
+| Redis | cache L2 chung cho 8 worker | chỉ chậm hơn, app tự rơi về cache tiến trình |
+| `hdos-v3` | 24 feature, mỗi màn một feature khép kín | không ai xem được số, API vẫn gọi qua `/docs` |
 
 ---
 
-## CDC: Flink job
+## Đường đọc chậm ở đâu — và đã vá thế nào
 
-PyFlink **Table API / SQL** — không phải DataStream, không phải Java.
+**Vấn đề:** 8 worker × cache theo tiến trình = một câu SQL chạy tới 8 lần mỗi TTL.
+Đo thật: 12 lần gọi cùng endpoint → 9 câu Trino thay vì 3.
 
-```sql
-CREATE TABLE patient_source (...) WITH (
-  'connector'    = 'kafka',
-  'value.format' = 'debezium-avro-confluent',
-  'scan.startup.mode' = 'earliest-offset'
-);
+**Vá:** thêm **cache L2 trên Redis** dùng chung cho mọi worker, khoá là **nguyên văn câu SQL**.
+Redis hỏng → app tự rơi về L1, không sập (cố ý **không** `depends_on: service_healthy`).
 
-CREATE TABLE iceberg.hdos_bronze.patient_cdc (
-  ..., PRIMARY KEY (patientid) NOT ENFORCED
-) WITH (
-  'format-version'       = '2',
-  'write.upsert.enabled' = 'true'
-);
-```
-
-Checkpoint **60 giây**, `EXACTLY_ONCE`, restart 3×10s.
-
-**Iceberg chỉ commit khi checkpoint xong** → đếm ngay sau khi submit sẽ ra 0 dòng. Đó không phải bug.
+**Đo nghẽn ở đâu:** REST `/v1/query` của Trino cho `elapsed` và `queued`.
+`queued` cỡ micro-giây mà API vẫn chậm → lỗi nằm ở serving, không phải Trino.
 
 ---
 
-## CDC: ba cái bẫy đã trả giá
+## Bốn cái bẫy của kiến trúc này
 
-**1. `REPLICA IDENTITY FULL` là bắt buộc**
-Để `DEFAULT` thì snapshot chạy ngon lành — rồi **UPDATE đầu tiên giết job Flink**:
-`IllegalStateException: The "before" field of UPDATE message is null`.
-→ Snapshot chạy được **không** chứng minh CDC chạy được.
+**1. Bơm xong, số chưa đổi ngay** — TTL 60s là đánh đổi có chủ ý.
+Kiểm chứng thì đặt `HDOS_QUERY_CACHE_TTL=0`.
 
-**2. Replication slot có thể giết DB bệnh viện**
-Mặc định `max_slot_wal_keep_size = -1` = giữ WAL **vô hạn**. Consumer chết → WAL phình → đầy disk → sập HIS.
-→ Đã đặt van an toàn **10GB**. Tắt CDC phải **drop slot**, không chỉ `docker compose down`.
+**2. Mỗi lần POST đẻ một snapshot** — bảng vụn thành hàng trăm file nhỏ, API chậm dần thấy rõ.
+Đã đo: 392 file / 3,6 MB. Có cron gộp file **02:00** hằng đêm.
 
-**3. Kafka Connect 7.4 không reset được offset**
-Offset gắn theo **tên connector**. Xoá connector không xoá offset → deploy lại cùng tên = Debezium tưởng đã snapshot xong → không tạo topic → Flink chết.
-→ Cách duy nhất: **đổi tên connector**.
+**3. Máy chạy UTC, phiên Trino giờ VN** — lệch **420 phút** làm mọi "phút chờ", TAT,
+thời gian nằm viện sai hết. Dấu hiệu: dòng seed và dòng vừa bơm cho kết quả khác kiểu nhau.
 
----
-
-## Hai luồng gặp nhau ở đâu
-
-Cả hai cùng đổ vào **`hdos_bronze`**, cùng nằm trên Iceberg / MinIO, cùng đọc qua Trino.
-
-```
-hdos_bronze
-├── patient            ← Batch,  ảnh chụp @daily,     đầy đủ cột
-├── patient_cdc        ← CDC,    ~15 giây,            20/129 cột   ★ realtime
-├── serviceinvoice     ← Batch
-├── serviceinvoice_cdc ← CDC                                       ★ realtime
-└── ... 18 bảng batch khác
-```
-
-Bảng batch và bảng CDC **sống song song**, không ghi đè nhau.
-
-Dashboard tận dụng đúng đặc tính từng bên: card "Tổng bệnh nhân" đọc `patient_cdc` để có số realtime; báo cáo doanh thu đọc gold để có chiều sâu lịch sử.
+**4. Container healthy ≠ code mới đã chạy** — `.60` từng tụt hậu **33 file** so với repo
+mà vẫn xanh hết. Muốn chắc thì so md5 cả cây file.
 
 ---
 
-## Hạ tầng
+## Lịch sử: kiến trúc trước 27/07/2026
 
-| Thành phần | Vai trò |
+Repo này **từng là** một data platform Medallion đầy đủ:
+
+| Đã gỡ | Từng làm gì |
 |---|---|
-| **Kafka 7.4** (KRaft) | message bus cho CDC — không dùng ZooKeeper |
-| **Schema Registry** | hợp đồng Avro giữa Debezium và Flink |
-| **Flink 1.17** | streaming upsert, checkpoint 60s |
-| **Spark 3.5.1** | batch medallion |
-| **Iceberg 1.5.2** | table format — ACID, time travel, schema evolution |
-| **MinIO** | object store, replicate 1 chiều sang máy đối tác |
-| **Trino 435** | query engine — 2 catalog song song |
-| **Airflow 2.9.3** | điều phối batch + bảo trì Iceberg (02:00 hằng ngày) |
-| **FastAPI** | serving layer, 21 module nghiệp vụ |
+| **Spark 3.5.1** | batch JDBC từ HIS Postgres → bronze → silver → gold, full-reload |
+| **Debezium → Kafka → Flink** | CDC realtime `tb_patient`, độ trễ đo thật ~15 giây |
+| **Airflow 2.9.3** | DAG `hdos_medallion` `@daily` + bảo trì Iceberg 02:00 |
+| **dbt** | test dữ liệu |
+| **MinIO · iceberg-rest · Postgres** cục bộ | kho + catalog chạy tại chỗ |
+| **tầng bronze** | bản sao thô 20 bảng |
+
+Lịch sử git còn nguyên. Tài liệu CDC/pipeline còn trong `docs/` để tra cứu,
+nhưng **không còn code tương ứng trong repo**.
 
 ---
 
-## Một chi tiết dễ bị bỏ qua: Trino chạy 2 catalog
+## Bài học từ bản cũ vẫn còn giá trị
 
-| Catalog | Control plane | Chứa gì |
-|---|---|---|
-| `iceberg` | REST catalog local (`:8181`) | bronze (**gồm cả CDC**), silver, gold — bản local |
-| `polaris` | **Apache Polaris của đối tác** (`192.168.100.66`) | `hdos_dw` — 35 bảng gold |
+**Snapshot chạy được không chứng minh CDC chạy được** — `REPLICA IDENTITY FULL` thiếu thì
+UPDATE đầu tiên mới giết job. Nguyên tắc chung: *đường hạnh phúc chạy được không chứng minh
+đường thật chạy được.*
 
-API đọc gold từ **Polaris của đối tác**. Nhưng đối tác **chỉ có gold, không có bronze** → dữ liệu realtime từ CDC vẫn phải đọc từ catalog local.
+**Replication slot có thể giết DB bệnh viện** — WAL giữ vô hạn, consumer chết là đầy disk.
+Nguyên tắc chung: *mọi thứ giữ hộ dữ liệu đều cần một cái van.*
 
-Hệ quả phải nói thẳng: **gold local và gold đối tác là hai bản độc lập, có thể lệch nhau.** API đọc bản đối tác, dbt test chạy trên bản local.
-
----
-
-## Trạng thái thật
-
-**Đang chạy đúng**
-20 bảng bronze · 20 silver · 35 gold · ~6,3 triệu dòng · dữ liệu 9 tháng (2025-09 → 2026-06)
-CDC: `patient_cdc` 16.147 dòng, độ trễ ~15 giây
-
-**Bug đã tìm ra nguyên nhân, chưa sửa**
-`mart_drug_consumption` và `mart_inventory_status` **rỗng 0 dòng**.
-JOIN `fact.medicineid` (6.929–56.151) với `dim_medicine.medicineid` (165–3.852) — **hai miền khoá rời nhau hoàn toàn**.
-Kéo theo module M04 và M07 của API rơi về mock.
+**Không bao giờ `SELECT *`** — PII bị chặn **tại nguồn**, ở tầng projection cột.
+Dữ liệu nhạy cảm không rời khỏi HIS thì không cần bảo vệ nó ở lakehouse.
 
 ---
 
 ## Tóm lại
 
-**Batch** cho chiều sâu — 20 bảng, toàn bộ lịch sử, đơn giản đến mức hỏng thì chạy lại là xong.
+**Đơn giản hơn nhiều so với bản cũ** — một API nhận dữ liệu trực tiếp, thay cho
+Spark + Kafka + Flink + Airflow.
 
-**CDC** cho độ tươi — 2 bảng, ~15 giây, đổi lấy độ phức tạp vận hành thật sự (slot, offset, checkpoint, before-image).
+**Đổi lại**: HDOS không còn tự kéo dữ liệu về được. Bên thứ ba phải chủ động đẩy sang,
+và tầng gold thì đọc nhờ của partner.
 
-Chọn đúng luồng cho đúng bảng là toàn bộ vấn đề. Không phải mọi thứ đều xứng đáng với cái giá của realtime.
+**Chỗ dễ sai nhất không phải hạ tầng, mà là niềm tin vào con số trên màn hình** —
+ba tầng fallback làm dashboard không bao giờ trắng, kể cả khi chẳng có dữ liệu thật nào.
