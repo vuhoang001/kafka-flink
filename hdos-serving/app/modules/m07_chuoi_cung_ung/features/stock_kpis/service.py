@@ -101,10 +101,16 @@ class StockKpisService:
         so = self.repo.lo_can_date()
         if so is None:
             return {**card, "trend": CHUA_DOC_DUOC}
-        # Đơn vị là LÔ, không phải mã — nói thẳng trong nhãn: ba card trên đếm mã,
-        # để người đọc tự suy là đơn vị giống nhau thì con số này bị so sánh sai.
-        phan = ["FEFO — ưu tiên xuất trước" if so else "không có lô nào cận date"]
+        # KHÔNG có `unit` (bỏ chữ "lô" cạnh con số, 05/08/2026 — theo yêu cầu).
+        #
+        # ⚠️ Con số này VẪN LÀ SỐ LÔ, không phải số mã: ba card trên đếm mã, card
+        # này đếm lô — một mặt hàng có ba lô cận date thì đếm 3. Đơn vị thật nằm ở
+        # `don_vi` của `/kpis/detail?card=can_date` (drawer đọc trường đó, không đọc
+        # `unit` của card) nên drill-down vẫn ghi đúng "lô". Đừng "sửa" chỗ này
+        # bằng cách đổi truy vấn sang đếm mã cho khớp ba card kia — `lo_can_date()`
+        # đếm lô là đúng nghiệp vụ FEFO, xuất hàng là xuất theo lô.
+        phan = ["FEFO — ưu tiên xuất trước" if so else "không có gì cận date"]
         if moc:
             phan.append(moc)
-        return {**card, "value": so, "unit": "lô",
+        return {**card, "value": so,
                 "status": "warning" if so else "info", "trend": " · ".join(phan)}
