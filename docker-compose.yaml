@@ -192,7 +192,7 @@ services:
       # Nhịp sinh. 30s ≈ 2.880 nhịp/ngày.
       SIM_INTERVAL_SECONDS: ${SIM_INTERVAL_SECONDS:-30}
       SIM_BURST_FROM_HOUR: ${SIM_BURST_FROM_HOUR:-6}
-      SIM_BURST_MAX: ${SIM_BURST_MAX:-800}
+      SIM_BURST_MAX: ${SIM_BURST_MAX:-400}
       # .60 bật khoá ingest — thiếu key thì mọi POST trả 401, container vẫn chạy
       # nhưng không ghi được gì.
       INGEST_API_KEY: ${INGEST_API_KEY:-}

@@ -57,7 +57,11 @@
 # ── CHỈNH ─────────────────────────────────────────────────────────────────────
 #   SIM_INTERVAL_SECONDS  giây mỗi nhịp (mặc định 30)
 #   SIM_BURST_FROM_HOUR   giờ mở cửa để tính nhịp bù (mặc định 6)
-#   SIM_BURST_MAX         trần nhịp bù, chặn cú dội API lúc bật muộn (mặc định 800)
+#   SIM_BURST_MAX         trần nhịp bù, chặn cú dội API lúc bật muộn (mặc định 400)
+#                         Đo trên .60 ngày 07/08/2026: ~3,7 giây/nhịp (mỗi nhịp
+#                         POST vài lô, ingest ghi thẳng Iceberg trên .66), tức 400
+#                         nhịp ≈ 25 phút. Đừng nâng lên hàng nghìn: bật container
+#                         lúc chiều muộn là bù chạy vắt qua nửa đêm.
 #   Mọi biến SIM_* khác đi thẳng xuống simulator.py.
 #
 # ⚠️ GIỜ VIỆT NAM. Container đặt TZ=Asia/Ho_Chi_Minh; `date` ở đây và `_now()`
@@ -68,7 +72,7 @@ set -u
 
 : "${SIM_INTERVAL_SECONDS:=30}"
 : "${SIM_BURST_FROM_HOUR:=6}"
-: "${SIM_BURST_MAX:=800}"
+: "${SIM_BURST_MAX:=400}"
 
 STATE=/tmp/hdos-sim-da-bu
 cd /srv/hdos || exit 1
