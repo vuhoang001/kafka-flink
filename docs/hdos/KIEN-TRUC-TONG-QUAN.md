@@ -167,9 +167,11 @@ flowchart LR
         API["hdos-serving<br/>cổng 8000 · /api/v1"]
         TR["trino<br/>cổng 8080"]
         RD["hdos-redis<br/>cache L2, không mở cổng ra host"]
+        SIM["hdos-sim<br/>simulator, dựng lại mỗi nửa đêm"]
         FE --> API
         API --> TR
         API --- RD
+        SIM -->|POST /ingest| API
     end
 
     subgraph M66["192.168.100.66 — KHO"]
@@ -210,6 +212,7 @@ flowchart LR
 | Redis | Cache L2 chung cho 8 worker, TTL 60s, `maxmemory` + LRU, không volume | Chỉ chậm hơn: app tự rơi về cache trong tiến trình |
 | `hdos-v3` | React 19, mỗi màn là một feature khép kín: api / service / hook / component | Không ai xem được số; API vẫn gọi trực tiếp được qua `/docs` |
 | `tools/simulator.py` | Bơm dữ liệu demo theo nhân quả — **chỉ thêm sự kiện, không xoá** | Không ảnh hưởng hệ thống, chỉ hết dữ liệu mới cho demo |
+| `hdos-sim` | Container chạy simulator NGÀY QUA NGÀY (`tools/sim_daily.sh`): bù nhịp đầu ngày rồi lặp 30s/nhịp, **dựng lại tiến trình mỗi nửa đêm** vì simulator chốt `date.today()` lúc import | Dashboard đứng lại ở dữ liệu của ngày cuối cùng nó chạy |
 
 ---
 

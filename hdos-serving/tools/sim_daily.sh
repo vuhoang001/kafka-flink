@@ -46,6 +46,14 @@
 #     được vì đó là thao tác có người bấm, và nhịp bù chỉ cộng thêm việc chứ
 #     không đè lên dữ liệu cũ (mỗi lần chạy có dải khoá riêng, xem `_RUN_BLOCK`).
 #
+# ── ĐÓNG SỔ NGÀY HÔM QUA (`--close-day`) ────────────────────────────────────
+# Tiến trình bị cắt lúc 00:00 khi trong tay còn việc dở, nên nếu không làm gì thì
+# NGÀY HÔM QUA vĩnh viễn có lượt "đang chờ khám", phiếu XN "chưa trả kết quả", ca
+# "đang mổ" — trạng thái bất khả thi ở một ngày đã đóng sổ, và nó cộng thẳng vào
+# các KPI tồn đọng. Mỗi lần đổi ngày, script gọi `--close-day <hôm qua>`: hàm đó
+# đọc đúng những dòng dở dang CỦA SIMULATOR từ kho (qua Trino) rồi POST lại bản
+# đã hoàn tất. Nội trú cố ý không đụng — nằm viện vắt qua đêm là chuyện thường.
+#
 # ── CHỈNH ─────────────────────────────────────────────────────────────────────
 #   SIM_INTERVAL_SECONDS  giây mỗi nhịp (mặc định 30)
 #   SIM_BURST_FROM_HOUR   giờ mở cửa để tính nhịp bù (mặc định 6)
@@ -72,15 +80,23 @@ while :; do
     ngay=$(date +%F)
     gio=$(date +%-H)
     phut=$(date +%-M)
-    giay=$(date +%-S)
 
-    # Giây còn lại tới 00:00 hôm sau. Cộng 5s đệm để tiến trình chắc chắn chết
-    # SAU mốc giao ngày, không phải ngay trước (chết trước thì lần chạy tiếp theo
-    # vẫn tính ra ngày cũ và cả vòng lặp này quay tại chỗ).
-    con_lai=$(( (23 - gio) * 3600 + (59 - phut) * 60 + (60 - giay) + 5 ))
-
-    # ── Bù nhịp cho phần ngày đã trôi qua, mỗi ngày đúng một lần ──
-    if [ "$(cat "$STATE" 2>/dev/null || true)" != "$ngay" ]; then
+    # ── Giao ngày: đóng sổ hôm qua, rồi bù nhịp cho hôm nay ──
+    # $STATE giữ NGÀY CHẠY GẦN NHẤT, nên khác hôm nay nghĩa là vừa qua nửa đêm
+    # (hoặc container mới dựng). Hai việc dưới đây chỉ chạy đúng một lần mỗi ngày.
+    truoc=$(cat "$STATE" 2>/dev/null || true)
+    if [ "$truoc" != "$ngay" ]; then
+        # Tiến trình của hôm qua bị cắt lúc 00:00 giữa lúc còn việc dở, nên ngày
+        # đó nằm lại với lượt "đang chờ khám", phiếu XN "chưa trả kết quả", ca
+        # "đang mổ" — trạng thái không thể tồn tại ở một ngày đã đóng sổ, mà lại
+        # bơm thẳng vào các KPI tồn đọng. `--close-day` đọc đúng những dòng đó TỪ
+        # KHO (chỉ dòng của simulator) rồi POST lại bản đã hoàn tất. Nội trú cố ý
+        # không đụng: nằm viện vắt qua đêm là chuyện thường.
+        if [ -n "$truoc" ]; then
+            echo "[sim_daily] đóng sổ ngày $truoc"
+            python3 tools/simulator.py --close-day "$truoc" \
+                || echo "[sim_daily] [!] đóng sổ $truoc lỗi rc=$? — bỏ qua, chạy tiếp ngày mới"
+        fi
         if [ "$gio" -ge "$SIM_BURST_FROM_HOUR" ]; then
             nhip=$(( ((gio - SIM_BURST_FROM_HOUR) * 60 + phut) * 60 / SIM_INTERVAL_SECONDS ))
             [ "$nhip" -gt "$SIM_BURST_MAX" ] && nhip=$SIM_BURST_MAX
@@ -94,6 +110,12 @@ while :; do
     fi
 
     # ── Vòng lặp realtime, hẹn giờ chết đúng nửa đêm ──
+    # Đếm giây tới 00:00 TẠI ĐÂY, không phải ở đầu vòng: đóng sổ + bù nhịp ở trên
+    # ngốn hàng chục phút, tính trước là hẹn giờ trễ đúng bấy nhiêu và tiến trình
+    # sống lấn sang ngày mới với `date.today()` cũ. Cộng 5s đệm để nó chắc chắn
+    # chết SAU mốc giao ngày — chết ngay trước thì lần sau vẫn ra ngày cũ và vòng
+    # lặp quay tại chỗ.
+    con_lai=$(( (23 - $(date +%-H)) * 3600 + (59 - $(date +%-M)) * 60 + (60 - $(date +%-S)) + 5 ))
     echo "[sim_daily] $ngay: vòng lặp realtime, còn ${con_lai}s tới nửa đêm"
     # -s INT để simulator nhận đúng KeyboardInterrupt mà nó vốn bắt và thoát gọn,
     # thay vì bị SIGTERM cắt ngang giữa một lượt POST.
