@@ -175,6 +175,10 @@ services:
     environment:
       # Giờ VN cho cả `date` của script lẫn mốc `_now()` của simulator.
       TZ: Asia/Ho_Chi_Minh
+      # `docker logs` không phải TTY nên Python đệm stdout theo khối 8KB: nhìn vào
+      # log thấy im lìm hàng phút trong khi bên trong vẫn chạy — đúng cái làm người
+      # ta tưởng container treo rồi đi restart. Tắt đệm là log ra đúng nhịp.
+      PYTHONUNBUFFERED: "1"
       # Gọi API qua tên dịch vụ trong network `confluent`, không đi vòng ra
       # 192.168.100.60:8000 rồi quay ngược lại chính máy này.
       SIM_API_BASE: http://hdos-serving:8000
