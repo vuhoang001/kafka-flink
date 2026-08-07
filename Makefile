@@ -14,7 +14,7 @@
 # Cách dùng:  make up  →  make hdos-up  →  make trino
 # ─────────────────────────────────────────────────────────────
 
-.PHONY: up down hdos-up hdos-logs trino ps register-silver seed-reset seed-reset-dry contract-check contract-update seed-reset-60 sim-60 sim-60-loop
+.PHONY: up down hdos-up hdos-logs trino ps register-silver seed-reset seed-reset-dry contract-check contract-update seed-reset-60 sim-60 sim-60-loop sim-up sim-logs sim-stop
 
 # ── Hạ tầng ──
 up:
@@ -108,6 +108,26 @@ sim-60:
 # thông" chỉ là lời hứa — đúng bài học của `seed_check.py` với bộ seed.
 sim-check-60:
 	@cd hdos-serving && SIM_TRINO_HOST=$(S60_HOST) .venv/bin/python tools/sim_check.py
+
+# ── Simulator CHẠY NỀN NGÀY QUA NGÀY (container `hdos-sim`) ──────────────────
+#
+# Khác hẳn `sim-60-loop` ngay dưới: cái đó chạy trên MÁY BẠN, đóng terminal là
+# dữ liệu ngừng chảy. `sim-up` dựng container ngay cạnh serving, `restart:
+# unless-stopped`, tự dựng lại tiến trình mỗi nửa đêm để ngày nào cũng có dữ liệu
+# của ngày đó (xem tools/sim_daily.sh và khối `hdos-sim` trong docker-compose).
+#
+# Chạy TRÊN .60 (nơi có docker-compose + .env chứa INGEST_API_KEY), không phải
+# chạy từ máy trạm.
+sim-up:
+	docker compose up -d --build hdos-sim
+	@echo 'Theo dõi: make sim-logs'
+
+sim-logs:
+	docker compose logs -f --tail=50 hdos-sim
+
+# Tạm ngừng bơm dữ liệu mock (container còn đó, `docker start hdos-sim` là chạy lại).
+sim-stop:
+	docker compose stop hdos-sim
 
 # Vòng lặp realtime — chạy nền cho tới khi Ctrl+C.
 sim-60-loop:

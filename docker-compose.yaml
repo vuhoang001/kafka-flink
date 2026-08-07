@@ -143,5 +143,70 @@ services:
       timeout: 5s
       retries: 5
 
+  # ─────────────────────────────────────────
+  # HDOS SIM — "chương trình đang chạy", bật một lần rồi thôi
+  #
+  # Chạy `tools/simulator.py` NGÀY QUA NGÀY: sinh nghiệp vụ giả rồi POST vào đúng
+  # API ingest, để 14 bảng fact của M01·M02·M03·M04·M06·M07·M10 luôn có dữ liệu
+  # CỦA HÔM NAY. Trước đây phải mở terminal chạy tay (`make sim-60-loop`), đóng
+  # máy là dashboard đứng lại từ đó.
+  #
+  # Lệnh khởi động KHÔNG phải simulator.py mà là `tools/sim_daily.sh` — nó dựng
+  # lại tiến trình mỗi nửa đêm, vì simulator chốt `date.today()` lúc import và một
+  # tiến trình sống qua đêm sẽ tra hụt khoá ngày của kho (M07) lẫn ảnh chụp giường
+  # (M02). Lý do đầy đủ ở đầu file script đó — đọc trước khi sửa.
+  #
+  # KHÔNG PHẢI DỮ LIỆU THẬT. Container này bơm dữ liệu mock vào hdos_silver; môi
+  # trường nào có dữ liệu thật thì đừng bật, hoặc `docker compose stop hdos-sim`.
+  # Dọn dấu vết: `docker compose run --rm hdos-sim python3 tools/simulator.py
+  # --cleanup` (bảng dải khoá nằm trong simulator.py).
+  #
+  # ẢNH RIÊNG (`kafka-flink-hdos-sim`) tuy dùng chung Dockerfile với serving: để
+  # bật/dựng lại con sim KHÔNG bao giờ phải đụng tới container đang phục vụ API.
+  # Layer dùng chung nên build gần như tức thì.
+  # ─────────────────────────────────────────
+  hdos-sim:
+    build:
+      context: ./hdos-serving
+      dockerfile: ../docker/hdos-serving/Dockerfile
+    image: kafka-flink-hdos-sim
+    container_name: hdos-sim
+    command: ["sh", "tools/sim_daily.sh"]
+    environment:
+      # Giờ VN cho cả `date` của script lẫn mốc `_now()` của simulator.
+      TZ: Asia/Ho_Chi_Minh
+      # Gọi API qua tên dịch vụ trong network `confluent`, không đi vòng ra
+      # 192.168.100.60:8000 rồi quay ngược lại chính máy này.
+      SIM_API_BASE: http://hdos-serving:8000
+      # BẮT BUỘC: simulator đọc Trino để biết giường nào đang có người trước khi
+      # gán giường mới. Thiếu → nó lùi về seed CSV và gán TRÙNG giường lên dữ liệu
+      # đã có (đúng lỗi 55 sự kiện giường chen trên 38 giường, 30/07/2026).
+      SIM_TRINO_HOST: trino
+      SIM_TRINO_PORT: "8080"
+      SIM_SILVER: ${HDOS_SILVER_SCHEMA:-hdos_silver.hdos_silver}
+      SIM_SILVER_SCHEMA: ${HDOS_SILVER_SCHEMA:-hdos_silver.hdos_silver}
+      # Nhịp sinh. 30s ≈ 2.880 nhịp/ngày.
+      SIM_INTERVAL_SECONDS: ${SIM_INTERVAL_SECONDS:-30}
+      SIM_BURST_FROM_HOUR: ${SIM_BURST_FROM_HOUR:-6}
+      SIM_BURST_MAX: ${SIM_BURST_MAX:-800}
+      # .60 bật khoá ingest — thiếu key thì mọi POST trả 401, container vẫn chạy
+      # nhưng không ghi được gì.
+      INGEST_API_KEY: ${INGEST_API_KEY:-}
+    # Ở ĐÂY thì `service_healthy` là đúng (khác depends_on của serving ở trên):
+    # API chưa sẵn sàng thì nhịp bù đầu ngày POST vào chỗ trống và mất luôn mẻ đó.
+    depends_on:
+      hdos-serving:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - confluent
+    # Vài dòng mỗi nhịp, cả ngày là hàng chục nghìn dòng. Không kẹp trần thì log
+    # container này gặm dần ổ của .60 — máy dùng chung, đừng để nó ăn hết.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 networks:
   confluent:
