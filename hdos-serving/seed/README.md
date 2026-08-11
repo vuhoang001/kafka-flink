@@ -24,6 +24,13 @@ make seed-reset                # xoá sạch 56 bảng silver + raw rồi nạp 
 `seed_check.py` là thứ biến "dữ liệu chuẩn" từ lời hứa thành chuyện chứng minh
 được. Sửa CSV hay sửa bộ sinh thì **chạy nó trước khi nạp**.
 
+> **CSV không còn là nguồn duy nhất.** Cùng bộ dữ liệu này còn có một bản trong
+> **MySQL** đóng vai hệ nguồn (`make mysql-up && make mysql-load`), để nạp bằng
+> `seed_reset.py --source mysql`. CSV vẫn là nơi bộ mock được **viết ra và
+> commit**; MySQL là bản sao có schema, dựng lại từ CSV trong một lệnh. Sửa CSV
+> xong nhớ `make mysql-load` cho hai bên khớp lại — `make mysql-check` sẽ nói.
+> Chi tiết: [../mysql/README.md](../mysql/README.md).
+
 ## Vì sao viết lại (28/07/2026)
 
 Bộ cũ có 20.000 dòng và *trông như* liên thông — mọi tập bệnh nhân giao nhau

@@ -8,3 +8,8 @@ boto3>=1.34
 # Ingest → iceberg.hdos_silver (Parquet) ngay trong request. pyarrow đi kèm để
 # dựng/ghi Parquet lên MinIO qua S3FileIO của PyIceberg.
 pyiceberg[pyarrow]>=0.7,<1.0
+# NGUỒN MOCK THỨ HAI (tools/mysql_source.py) — app KHÔNG import cái này, chỉ các
+# script trong tools/ dùng. Nằm trong image để `docker exec hdos-serving python
+# tools/mysql_load.py` chạy được ngay, y như lý do seed/ được COPY vào image.
+# Thuần Python, không cần trình biên dịch, ~45KB.
+PyMySQL>=1.1

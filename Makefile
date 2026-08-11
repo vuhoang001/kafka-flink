@@ -14,7 +14,7 @@
 # Cách dùng:  make up  →  make hdos-up  →  make trino
 # ─────────────────────────────────────────────────────────────
 
-.PHONY: up down hdos-up hdos-logs trino ps register-silver seed-reset seed-reset-dry contract-check contract-update seed-reset-60 sim-60 sim-60-loop sim-up sim-logs sim-stop
+.PHONY: up down hdos-up hdos-logs trino ps register-silver seed-reset seed-reset-dry contract-check contract-update seed-reset-60 sim-60 sim-60-loop sim-up sim-logs sim-stop mysql-up mysql-down mysql-load mysql-check mysql-cli mysql-ddl mysql-ddl-check seed-reset-mysql
 
 # ── Hạ tầng ──
 up:
@@ -56,6 +56,58 @@ seed-reset:
 
 seed-reset-dry:
 	docker exec hdos-serving python tools/seed_reset.py --dry-run
+
+# ── NGUỒN MOCK THỨ HAI: database MySQL (đóng vai hệ nguồn HIS) ───────────────
+#
+# Cùng bộ 63 bảng như seed/*.csv, chỉ khác nơi cất giữ: ở đây có schema, có kiểu,
+# có khoá chính. Dùng khi cần thử đường "lấy dữ liệu TỪ DATABASE" thay vì từ file.
+#
+# Đường đi thường gặp:
+#     make mysql-up          # dựng container (schema tự tạo lúc khởi tạo)
+#     make mysql-load        # đổ 63 bảng từ seed/*.csv vào MySQL
+#     make mysql-check       # chứng minh MySQL và CSV ra CÙNG một payload
+#     make seed-reset-mysql  # reset silver+raw, lần này ĐỌC TỪ MYSQL
+#
+# ⚠️ Không có volume: `docker compose down` là mất dữ liệu trong MySQL. Không sao
+# — `make mysql-load` dựng lại đủ trong một lệnh. Thứ được commit vẫn là CSV.
+# Chi tiết: hdos-serving/mysql/README.md
+mysql-up:
+	docker compose up -d hdos-mysql
+	@echo 'MySQL nguồn: localhost:$${MYSQL_SOURCE_PORT:-3307}  (db hdos_source, user hdos)'
+
+mysql-down:
+	docker compose rm -sf hdos-mysql
+
+# Chạy TRONG container serving: ở đó có sẵn driver, bộ seed và biến MYSQL_SOURCE_*
+# trỏ đúng tên service trong mạng docker.
+mysql-load:
+	docker exec hdos-serving python tools/mysql_load.py
+
+# ĐỐI CHIẾU hai nguồn — đọc cả CSV lẫn MySQL qua đúng đường ống của seed_reset rồi
+# so từng ô của payload cuối. Chạy sau khi sửa CSV hoặc sửa tay trong MySQL.
+mysql-check:
+	docker exec hdos-serving python tools/mysql_load.py --check
+
+# `--default-character-set=utf8mb4` KHÔNG được bỏ: client mysql trong image mặc
+# định latin1, gõ một câu UPDATE có dấu tiếng Việt là dữ liệu vào bảng thành
+# "Sá»¬A" — hỏng im lặng, chỉ lộ ra khi soi màn hình. (Driver PyMySQL của
+# mysql_source.py đã đặt utf8mb4 nên đường nạp bằng tool không dính.)
+mysql-cli:
+	docker exec -it hdos-mysql mysql --default-character-set=utf8mb4 -u$${MYSQL_SOURCE_USER:-hdos} -p$${MYSQL_SOURCE_PASSWORD:-hdos} $${MYSQL_SOURCE_DB:-hdos_source}
+
+# Sinh lại hdos-serving/mysql/schema.sql từ TABLE_SPECS. Chạy khi thêm/sửa cột ở
+# silver.TABLE_SPECS, rồi COMMIT file đó (docker-compose mount nó vào initdb).
+mysql-ddl:
+	docker exec hdos-serving python tools/mysql_load.py --emit-ddl
+	docker cp hdos-serving:/srv/hdos/mysql/schema.sql hdos-serving/mysql/schema.sql
+	@echo 'Đã sinh lại hdos-serving/mysql/schema.sql — nhớ commit.'
+
+mysql-ddl-check:
+	docker exec hdos-serving python tools/mysql_load.py --check-ddl
+
+# Như `seed-reset` nhưng ĐỌC TỪ MYSQL thay vì CSV. Vẫn xoá thật cả raw lẫn silver.
+seed-reset-mysql:
+	docker exec hdos-serving python tools/seed_reset.py --source mysql
 
 # ── Bộ dữ liệu mock TRÊN MÁY .60 (chạy TỪ ĐÂY, không cần SSH) ────────────────
 #

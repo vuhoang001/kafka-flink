@@ -15,6 +15,11 @@ COPY tools ./tools
 # reset. Vài trăm KB, đi kèm image để `make seed-reset` chạy được ngay trong
 # container mà không phải mount thêm volume.
 COPY seed ./seed
+# mysql/ chỉ có schema.sql (~30KB) — BẢN SINH RA từ TABLE_SPECS cho nguồn mock
+# thứ hai. Đi kèm image để `mysql_load.py --check-ddl` chạy được ngay trong
+# container: không có file để đối chiếu thì guard chỉ báo "chưa có" và im lặng
+# mất tác dụng, đúng như trường hợp contract/ ngay dưới.
+COPY mysql ./mysql
 # contract/ là BẢN CHỤP hợp đồng /tables đã thống nhất với bên dựng DAG. Đi kèm
 # image để `check_ingest_contract.py` chạy được ngay trong container — thiếu nó
 # thì guard chỉ báo "chưa có bản chụp" và không kiểm được gì, tức là im lặng mất

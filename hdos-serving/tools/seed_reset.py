@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""RESET dữ liệu mock: xoá sạch RAW + SILVER rồi nạp lại từ `seed/*.csv` — MỘT lệnh.
+"""RESET dữ liệu mock: xoá sạch RAW + SILVER rồi nạp lại từ NGUỒN MOCK — MỘT lệnh.
 
     python tools/seed_reset.py                                    # xoá cả 2 tầng + nạp lại
     python tools/seed_reset.py --base-url http://192.168.100.60:8000
@@ -7,6 +7,15 @@
     python tools/seed_reset.py --only fact_kham_chua_benh          # một bảng
     python tools/seed_reset.py --skip-wipe                         # chỉ nạp (upsert)
     python tools/seed_reset.py --keep-raw                          # giữ nhật ký raw
+    python tools/seed_reset.py --source mysql                      # đọc từ MySQL nguồn
+
+HAI NGUỒN, MỘT ĐƯỜNG ỐNG. `--source csv` (mặc định) đọc `seed/*.csv`;
+`--source mysql` đọc database MySQL đóng vai hệ nguồn (xem `tools/mysql_source.py`
+và `mysql/README.md`). Khác nhau ĐÚNG ở bước lấy ô dữ liệu thô — `doc_o_csv` vs
+`doc_o_mysql`, cả hai trả cùng một dạng {cột: chuỗi}. Từ đó trở đi (tịnh tiến
+thời gian, tính lại dim_date, ép kiểu canonical, POST) là chung một nhánh code,
+nên hai nguồn không có chỗ nào để trôi khỏi nhau. Kiểm chứng:
+`tools/mysql_load.py --check`.
 
 Làm gì, theo thứ tự:
 
@@ -181,8 +190,13 @@ def fix_dim_date(row: dict) -> dict:
     return row
 
 
-def read_table(seed_dir: Path, table: str, days: int,
-               delta: timedelta = timedelta(0)) -> list[dict]:
+def doc_o_csv(seed_dir: Path, table: str) -> list[dict[str, str]]:
+    """Một file seed → các ô THÔ (chuỗi, chưa tịnh tiến). "" giữ nguyên là "".
+
+    Kiểm header ở đây chứ không ở nơi khác: lệch header nghĩa là CSV và
+    `seed_build.COLUMNS` nói hai chuyện khác nhau, mà mọi bước sau đều tin vào
+    COLUMNS. Phát hiện muộn thì lỗi hiện ra dưới dạng KeyError hoặc cột lệch chỗ.
+    """
     path = seed_dir / f"{table}.csv"
     if not path.exists():
         raise SystemExit(f"Thiếu file seed: {path}")
@@ -192,7 +206,20 @@ def read_table(seed_dir: Path, table: str, days: int,
         if reader.fieldnames != want:
             raise SystemExit(
                 f"{table}.csv lệch header.\n  cần : {want}\n  thấy: {reader.fieldnames}")
-        rows = [{c: shift_value(c, r[c], days, delta) for c in want} for r in reader]
+        return [{c: r[c] for c in want} for r in reader]
+
+
+def doc_o_mysql(conn, table: str) -> list[dict[str, str]]:
+    """Một bảng MySQL nguồn → các ô THÔ, cùng dạng hệt `doc_o_csv`."""
+    from mysql_source import read_rows
+    return read_rows(conn, table)
+
+
+def read_table(cells: list[dict[str, str]], table: str, days: int,
+               delta: timedelta = timedelta(0)) -> list[dict]:
+    """Ô thô (từ nguồn bất kỳ) → payload sẵn sàng POST: tịnh tiến + ép kiểu."""
+    want = COLUMNS[table]
+    rows = [{c: shift_value(c, r[c], days, delta) for c in want} for r in cells]
     if table == "dim_date":
         rows = [fix_dim_date(r) for r in rows]
     for key_col, ts_col in DERIVED_DATE_KEYS.get(table, {}).items():
@@ -373,11 +400,12 @@ def kiem_quyen_ghi(base_url: str, api_key: str | None) -> None:
         print("[tiền kiểm] key ghi hợp lệ.\n")
 
 
-def load(base_url: str, api_key: str | None, seed_dir: Path, tables: list[str],
+def load(base_url: str, api_key: str | None, doc_o, tables: list[str],
          days: int, delta: timedelta, chunk: int, dry: bool) -> int:
+    """`doc_o(table)` là NGUỒN — `doc_o_csv` hoặc `doc_o_mysql` đã gắn sẵn tham số."""
     tong, loi = 0, 0
     for t in tables:
-        rows = read_table(seed_dir, t, days, delta)
+        rows = read_table(doc_o(t), t, days, delta)
         if dry:
             print(f"  + {t:38s} {len(rows):5d} dòng (dry-run)")
             tong += len(rows)
@@ -407,6 +435,11 @@ def main() -> int:
     ap.add_argument("--base-url", default=os.environ.get("SEED_BASE_URL", "http://localhost:8000"))
     ap.add_argument("--api-key", default=os.environ.get("INGEST_API_KEY"))
     ap.add_argument("--seed-dir", default=str(Path(__file__).resolve().parents[1] / "seed"))
+    # NGUỒN dữ liệu mock. `mysql` đọc database hệ nguồn thay vì CSV — cùng bộ dữ
+    # liệu, khác nơi cất giữ. Tham số kết nối lấy từ env MYSQL_SOURCE_* (xem
+    # tools/mysql_source.py); `--seed-dir` khi đó không dùng tới.
+    ap.add_argument("--source", choices=("csv", "mysql"), default=os.environ.get("SEED_SOURCE", "csv"),
+                    help="nguồn dữ liệu mock: csv (mặc định) | mysql")
     ap.add_argument("--only", action="append", help="chỉ xử lý bảng này (lặp được)")
     ap.add_argument("--chunk", type=int, default=2000, help="số dòng mỗi lần POST")
     ap.add_argument("--no-shift", action="store_true",
@@ -436,7 +469,18 @@ def main() -> int:
     else:
         delta = bay_gio - ANCHOR_NOW          # ngày + giờ, cho các cột timestamp
         days = (bay_gio.date() - ANCHOR).days  # chỉ ngày, cho cột ngày/khoá ngày
-    print(f"Bộ seed: {args.seed_dir}")
+    # Mở nguồn TRƯỚC KHI XOÁ, cùng lý do với `kiem_quyen_ghi`: MySQL chưa lên hay
+    # thiếu bảng là chuyện biết trước được, mà biết sau khi xoá thì demo trắng bảng.
+    if args.source == "mysql":
+        from mysql_source import cau_hinh, connect
+        conn = connect()
+        cfg = cau_hinh()
+        doc_o = lambda t: doc_o_mysql(conn, t)  # noqa: E731
+        print(f"Nguồn: MySQL {cfg['host']}:{cfg['port']}/{cfg['database']}")
+    else:
+        seed_dir = Path(args.seed_dir)
+        doc_o = lambda t: doc_o_csv(seed_dir, t)  # noqa: E731
+        print(f"Nguồn: CSV {args.seed_dir}")
     if args.no_shift:
         print("Tịnh tiến: KHÔNG (--no-shift) — giữ nguyên ngày giờ trong CSV")
     else:
@@ -455,7 +499,7 @@ def main() -> int:
         if not args.keep_raw:
             purge_raw(tables, args.dry_run)
             print()
-    return 1 if load(args.base_url, args.api_key, Path(args.seed_dir), tables,
+    return 1 if load(args.base_url, args.api_key, doc_o, tables,
                      days, delta, args.chunk, args.dry_run) else 0
 
 

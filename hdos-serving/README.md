@@ -9,8 +9,11 @@ toàn bộ bảng/biểu đồ của 21 module + Executive Dashboard, tổ chứ
 hdos-serving/
 ├── requirements.txt
 ├── seed/*.csv                  # bộ seed cố định 56 bảng (M01→M04, M06, M07, M10)
+├── mysql/                      # NGUỒN THỨ HAI: cùng bộ đó dưới dạng database MySQL
 ├── tools/seed_reset.py         # XOÁ raw+silver rồi nạp lại seed — `make seed-reset`
 ├── tools/seed_build.py         # sinh lại bộ seed/*.csv
+├── tools/mysql_source.py       # schema + đọc/ghi MySQL nguồn (sinh từ TABLE_SPECS)
+├── tools/mysql_load.py         # dựng schema + nạp CSV vào MySQL — `make mysql-load`
 └── app/
     ├── main.py                 # FastAPI app, include tất cả router
     ├── shared/data.py          # Dữ liệu dùng chung (DEPTS, INPATIENTS, DRUGS, STAFF, EMS, ...)
@@ -168,6 +171,21 @@ Ba tính chất đáng để ý:
   pydantic → raw NDJSON → upsert silver), không có nhánh code riêng nào cho seed.
 
 Sinh lại chính bộ CSV đó: `tools/seed_build.py`.
+
+#### Nguồn thứ hai: MySQL đóng vai hệ nguồn
+
+Cùng bộ dữ liệu ấy còn có một bản **trong database** — 63 bảng MySQL có kiểu cột
+và khoá chính, để thử đường "lấy dữ liệu từ DATABASE" thay vì từ file phẳng:
+
+```bash
+make mysql-up && make mysql-load   # dựng + đổ 63 bảng từ seed/*.csv
+make mysql-check                   # chứng minh hai nguồn ra CÙNG payload
+make seed-reset-mysql              # reset silver+raw, lần này đọc từ MySQL
+```
+
+Schema sinh từ `silver.TABLE_SPECS` nên không có bảng kiểu thứ hai để lệch; chỉ
+bước lấy ô dữ liệu là khác, phần còn lại của đường ống dùng chung. Chi tiết:
+**[mysql/README.md](mysql/README.md)**.
 
 Các script sinh mock rời trước đây (`mockdata.py`, `mockdata_noitru.py`,
 `seed_kcb_50.py`, `seed_noitru.py`, `seed_emergency_unassigned.py`,

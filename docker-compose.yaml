@@ -82,6 +82,64 @@ services:
       retries: 5
 
   # ─────────────────────────────────────────
+  # HDOS MYSQL — DATABASE MOCK đóng vai HỆ NGUỒN (HIS)
+  #
+  # Nguồn thứ hai của bộ dữ liệu mock, bên cạnh `hdos-serving/seed/*.csv`. Cùng
+  # một bộ 63 bảng, chỉ khác nơi cất: ở đây có schema, có kiểu, có khoá chính —
+  # tức là giống thứ bên thứ ba thật sự cầm hơn là một thư mục CSV.
+  #   make mysql-up && make mysql-load     # dựng + nạp
+  #   make seed-reset-mysql                # reset silver/raw, đọc từ MySQL
+  # Chi tiết: hdos-serving/mysql/README.md
+  #
+  # KHÔNG NẰM TRONG `make up`. Đây là đồ mock/dev — môi trường có dữ liệu thật thì
+  # đừng bật. Phải gọi tên rõ ràng mới lên (`make mysql-up`).
+  #
+  # KHÔNG CÓ VOLUME, đúng tinh thần "stack không trạng thái" ở đầu file: dữ liệu
+  # nằm trong lớp ghi của container, sống qua `restart`/`stop`, mất khi
+  # `docker compose down`. Mất cũng không sao — `make mysql-load` dựng lại nguyên
+  # vẹn từ CSV trong một lệnh, mà CSV mới là thứ được commit.
+  #
+  # CỔNG 3307, không phải 3306: .60 là máy dùng chung nhiều dự án và 3306 thường
+  # đã có chủ. Đổi bằng MYSQL_SOURCE_PORT trong .env.
+  # ─────────────────────────────────────────
+  hdos-mysql:
+    image: mysql:8
+    container_name: hdos-mysql
+    command:
+      # STRICT: chuỗi quá dài / sai kiểu phải BÁO LỖI chứ không cắt bớt im lặng.
+      # Nguồn này tồn tại để phát hiện lệch schema, mà cắt bớt im lặng thì nó lại
+      # thành nơi giấu lệch.
+      - "--sql-mode=STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION"
+      - "--default-time-zone=+07:00"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_SOURCE_ROOT_PASSWORD:-hdosroot}
+      MYSQL_DATABASE: ${MYSQL_SOURCE_DB:-hdos_source}
+      MYSQL_USER: ${MYSQL_SOURCE_USER:-hdos}
+      MYSQL_PASSWORD: ${MYSQL_SOURCE_PASSWORD:-hdos}
+      # Cột time_* mang GIỜ VN không kèm zone (xem TRINO_TIMEZONE ở
+      # app/shared/trino_client.py). Container mặc định UTC, và tuy driver không
+      # quy đổi DATETIME nên dữ liệu vẫn đúng, ai gõ `NOW()` trong mysql client mà
+      # lệch 7 tiếng so với dữ liệu là bắt đầu đi tìm lỗi không có thật.
+      TZ: Asia/Ho_Chi_Minh
+    ports:
+      - "${MYSQL_SOURCE_PORT:-3307}:3306"
+    volumes:
+      # Schema SINH RA TỪ TABLE_SPECS (`make mysql-ddl`). Mount vào initdb để
+      # container vừa lên là đã có đủ 63 bảng rỗng — `mysql_load.py` chỉ còn việc
+      # đổ dữ liệu. initdb chỉ chạy khi data dir còn trống, tức lần đầu tạo
+      # container; `mysql_load.py` vẫn tự CREATE TABLE IF NOT EXISTS nên không
+      # phụ thuộc vào nó.
+      - ./hdos-serving/mysql/schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+    networks:
+      - confluent
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root",
+             "-p${MYSQL_SOURCE_ROOT_PASSWORD:-hdosroot}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # ─────────────────────────────────────────
   # HDOS SERVING API (FastAPI)
   # ─────────────────────────────────────────
   hdos-serving:
@@ -130,6 +188,17 @@ services:
       INGEST_SILVER_EXPLICIT_LOCATION: ${INGEST_SILVER_EXPLICIT_LOCATION:-0}
       INGEST_SILVER_ENABLED: ${INGEST_SILVER_ENABLED:-1}
       INGEST_API_KEY: ${INGEST_API_KEY:-}
+
+      # ── Nguồn mock thứ hai: MySQL (chỉ dùng bởi tools/, app KHÔNG đọc) ──
+      # `make mysql-load` và `make seed-reset-mysql` chạy bằng `docker exec` vào
+      # chính container này, nên tham số kết nối phải là góc nhìn TRONG mạng
+      # docker (tên service + 3306), không phải 127.0.0.1:3307 của host.
+      # Không bật hdos-mysql thì các biến này chỉ nằm im.
+      MYSQL_SOURCE_HOST: ${MYSQL_SOURCE_HOST:-hdos-mysql}
+      MYSQL_SOURCE_PORT: "3306"
+      MYSQL_SOURCE_DB: ${MYSQL_SOURCE_DB:-hdos_source}
+      MYSQL_SOURCE_USER: ${MYSQL_SOURCE_USER:-hdos}
+      MYSQL_SOURCE_PASSWORD: ${MYSQL_SOURCE_PASSWORD:-hdos}
     # Chỉ để xếp THỨ TỰ khởi động, cố ý KHÔNG dùng `condition: service_healthy`:
     # cache L2 hỏng thì serving vẫn phải lên (nó tự rơi về cache trong tiến trình).
     # Buộc điều kiện healthy là biến một thứ phụ trợ thành thứ chặn cả API.
