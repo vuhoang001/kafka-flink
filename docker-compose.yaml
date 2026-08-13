@@ -157,10 +157,11 @@ services:
       # Gold đọc từ Polaris của partner.
       TRINO_CATALOG: ${TRINO_CATALOG:-polaris}
       HDOS_GOLD_SCHEMA: ${HDOS_GOLD_SCHEMA:-hdos_dw}
-      # Nguồn chi tiết mà front-end đọc. Từ 13/08/2026 trỏ bucket raw của partner
-      # (catalog hdos_raw → s3://raw/rest/hdos/), KHÔNG còn là silver luồng ingest
-      # của ta. Quay lại: HDOS_SILVER_SCHEMA=hdos_silver.hdos_silver.
-      HDOS_SILVER_SCHEMA: ${HDOS_SILVER_SCHEMA:-hdos_raw.hdos}
+      # Silver mà front-end đọc — trỏ vào catalog def của Trino ở trên.
+      # (13/08/2026 từng đổi sang bucket raw của partner rồi TRẢ LẠI ngay trong
+      # ngày vì dữ liệu bên đó dừng ở 27/07 → mọi card "hôm nay" ra 0. Catalog
+      # `hdos_raw` vẫn còn, đổi lại chỉ cần HDOS_SILVER_SCHEMA=hdos_raw.hdos.)
+      HDOS_SILVER_SCHEMA: ${HDOS_SILVER_SCHEMA:-hdos_silver.hdos_silver}
 
       # ── Hiệu năng đường đọc ──
       # Số tiến trình uvicorn. Mặc định 8 (.60 có 16 core) — xem Dockerfile.

@@ -8,19 +8,19 @@ Nhắc lại 4 nguồn có sẵn trong mọi repository (kế thừa `BaseKcbRep
 
 | Thuộc tính | Schema mặc định | Cột time_* | Dùng cho |
 |---|---|---|---|
-| `self.silver` | `hdos_raw.hdos` | timestamptz | KPI, các endpoint `/silver/*` |
-| `self.silver_dm` | `hdos_raw.hdos` (đổi qua ENV) | tuỳ ENV | các drawer phân trang |
+| `self.silver` | `hdos_silver.hdos_silver` | timestamp thật | KPI, các endpoint `/silver/*` |
+| `self.silver_dm` | `hdos_silver.hdos_silver` (đổi qua ENV) | tuỳ ENV | các drawer phân trang |
 | `self.polaris_silver` | `polaris_silver.hdos_dm` | **VARCHAR ISO** | `/clinic-rooms` |
 | `self.dm` | `polaris.hdos_dm` | (mart đã tổng hợp) | visits_by_department, flow_daily… |
 
-> **Đổi nguồn 13/08/2026:** `self.silver` KHÔNG còn trỏ silver luồng ingest của ta
-> (`hdos_silver.hdos_silver` → `s3://hdos-warehouse/`) mà trỏ bucket **raw của
-> partner**: `hdos_raw.hdos` → `s3://raw/rest/hdos/<bảng>`. Đường GHI (ingest,
-> simulator) vẫn ghi vào hdos_silver như cũ → **dữ liệu bơm vào không lên
-> dashboard nữa**. Quay lại bằng 1 biến: `HDOS_SILVER_SCHEMA=hdos_silver.hdos_silver`.
+> **Có sẵn nguồn thứ 5, không bật:** catalog `hdos_raw` trỏ bucket raw của partner
+> (`hdos_raw.hdos` → `s3://raw/rest/hdos/<bảng>`, 63 bảng trùng tên bảng silver,
+> cột time_* là timestamptz). Bật bằng `HDOS_SILVER_SCHEMA=hdos_raw.hdos`. Đã thử
+> 13/08/2026 rồi trả lại ngay: dữ liệu bên đó dừng ở 27/07 nên mọi card "hôm nay"
+> ra 0, và đường GHI vẫn vào hdos_silver nên bơm dữ liệu mới không lên dashboard.
 
 Mỗi nguồn là một `Source` với 2 method:
-- `src.table("fact_kham_chua_benh")` → `"hdos_raw.hdos.fact_kham_chua_benh"`.
+- `src.table("fact_kham_chua_benh")` → `"hdos_silver.hdos_silver.fact_kham_chua_benh"`.
 - `src.ts("f.time_dang_ky_kham")` → cột đó dưới dạng **timestamp**:
   - nguồn timestamp: trả nguyên `f.time_dang_ky_kham`.
   - nguồn varchar: trả `from_iso8601_timestamp(nullif(f.time_dang_ky_kham, ''))`.
