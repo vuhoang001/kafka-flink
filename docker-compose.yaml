@@ -25,6 +25,8 @@ services:
       POLARIS_URI: ${POLARIS_URI}
       POLARIS_WAREHOUSE: ${POLARIS_WAREHOUSE}
       POLARIS_SILVER_WAREHOUSE: ${POLARIS_SILVER_WAREHOUSE}
+      # Catalog RAW của partner (hdos_raw.properties) — nguồn ĐỌC của serving.
+      POLARIS_RAW_WAREHOUSE: ${POLARIS_RAW_WAREHOUSE:-raw_catalog}
       POLARIS_CREDENTIAL: ${POLARIS_CREDENTIAL}
       POLARIS_S3_ENDPOINT: ${POLARIS_S3_ENDPOINT}
       POLARIS_S3_REGION: ${POLARIS_S3_REGION}
@@ -155,8 +157,10 @@ services:
       # Gold đọc từ Polaris của partner.
       TRINO_CATALOG: ${TRINO_CATALOG:-polaris}
       HDOS_GOLD_SCHEMA: ${HDOS_GOLD_SCHEMA:-hdos_dw}
-      # Silver mà front-end đọc — trỏ vào catalog def của Trino ở trên.
-      HDOS_SILVER_SCHEMA: ${HDOS_SILVER_SCHEMA:-hdos_silver.hdos_silver}
+      # Nguồn chi tiết mà front-end đọc. Từ 13/08/2026 trỏ bucket raw của partner
+      # (catalog hdos_raw → s3://raw/rest/hdos/), KHÔNG còn là silver luồng ingest
+      # của ta. Quay lại: HDOS_SILVER_SCHEMA=hdos_silver.hdos_silver.
+      HDOS_SILVER_SCHEMA: ${HDOS_SILVER_SCHEMA:-hdos_raw.hdos}
 
       # ── Hiệu năng đường đọc ──
       # Số tiến trình uvicorn. Mặc định 8 (.60 có 16 core) — xem Dockerfile.
