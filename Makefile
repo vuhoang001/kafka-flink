@@ -14,7 +14,7 @@
 # Cách dùng:  make up  →  make hdos-up  →  make trino
 # ─────────────────────────────────────────────────────────────
 
-.PHONY: up down hdos-up hdos-logs trino ps register-silver seed-reset seed-reset-dry contract-check contract-update seed-reset-60 sim-60 sim-60-loop sim-up sim-logs sim-stop mysql-up mysql-down mysql-load mysql-check mysql-cli mysql-ddl mysql-ddl-check seed-reset-mysql
+.PHONY: up down hdos-up hdos-logs trino ps register-silver silver-check-60 silver-recover-60 seed-reset seed-reset-dry contract-check contract-update seed-reset-60 sim-60 sim-60-loop sim-up sim-logs sim-stop mysql-up mysql-down mysql-load mysql-check mysql-cli mysql-ddl mysql-ddl-check mysql-cdc-check seed-reset-mysql
 
 # ── Hạ tầng ──
 up:
@@ -105,6 +105,22 @@ mysql-ddl:
 mysql-ddl-check:
 	docker exec hdos-serving python tools/mysql_load.py --check-ddl
 
+# ĐỌC TRẠNG THÁI CDC — cái mà partner cần trước khi cắm connector, và cái phải
+# soi lại mỗi khi container hdos-mysql được dựng lại. In ra ba nhóm: tham số
+# binlog, quyền của user, vị trí GTID hiện tại.
+#
+# `gtid_executed` là số cần đưa cho partner khi họ hỏi "bắt đầu từ đâu". Nó CHẠY
+# TIẾN theo mỗi giao dịch, nên hai lần chạy ra hai giá trị khác nhau là ĐÚNG —
+# đứng im mới là dấu hiệu binlog không ghi.
+mysql-cdc-check:
+	@docker exec hdos-mysql mysql -u$${MYSQL_SOURCE_USER:-hdos} -p$${MYSQL_SOURCE_PASSWORD:-hdos} \
+	  -e "SELECT @@log_bin AS log_bin, @@binlog_format AS fmt, @@binlog_row_image AS row_image, \
+	             @@gtid_mode AS gtid, @@enforce_gtid_consistency AS enforce_gtid, \
+	             @@server_id AS server_id, @@binlog_expire_logs_seconds AS giu_bao_lau_giay\G \
+	      SHOW GRANTS FOR '$${MYSQL_SOURCE_USER:-hdos}'@'%'; \
+	      SHOW BINARY LOG STATUS; SHOW BINARY LOGS;" 2>&1 | grep -v 'password on the command line'
+	@echo '--- cần thấy: log_bin=1 · fmt=ROW · row_image=FULL · gtid=ON · có REPLICATION SLAVE ---'
+
 # Như `seed-reset` nhưng ĐỌC TỪ MYSQL thay vì CSV. Vẫn xoá thật cả raw lẫn silver.
 seed-reset-mysql:
 	docker exec hdos-serving python tools/seed_reset.py --source mysql
@@ -140,6 +156,24 @@ S60_ENV = set -a; . ./.env; set +a; \
 S60_PY  = hdos-serving/.venv/bin/python hdos-serving/tools
 S60_HOST = 192.168.100.60
 S60_URL = http://$(S60_HOST):8000
+
+# CHẨN ĐOÁN storage silver — chạy CÁI NÀY TRƯỚC khi nghi ngờ seed sai.
+#
+# `seed-reset-60` giả định catalog và bucket còn khớp nhau. Ngày 14/08/2026 chúng
+# lệch: bucket `hdos-warehouse` trên .66 bị xoá trong khi Polaris vẫn giữ 63 bảng
+# trỏ vào đó, nên MỌI truy vấn silver chết ở tầng S3 và `seed-reset-60` cũng chết
+# theo (bước DELETE của nó cũng phải nạp metadata). Target này in ra danh mục vs
+# storage; `silver-recover-60` dựng lại bucket và gỡ bảng mồ côi để ingest tạo lại.
+#
+# Cần INGEST_CATALOG_CREDENTIAL (chỉ có trong .env TRÊN .60, không có trong repo):
+#     INGEST_CATALOG_CREDENTIAL=<id:secret> make silver-check-60
+silver-check-60:
+	@test -n "$(INGEST_CATALOG_CREDENTIAL)" || { echo 'Thiếu INGEST_CATALOG_CREDENTIAL — xem chú thích trong Makefile'; exit 1; }
+	@$(S60_ENV) $(S60_PY)/silver_recover.py
+
+silver-recover-60:
+	@test -n "$(INGEST_CATALOG_CREDENTIAL)" || { echo 'Thiếu INGEST_CATALOG_CREDENTIAL — xem chú thích trong Makefile'; exit 1; }
+	@$(S60_ENV) $(S60_PY)/silver_recover.py --apply
 
 seed-reset-60:
 	@test -n "$(INGEST_API_KEY)" || { echo 'Thiếu INGEST_API_KEY — xem chú thích trong Makefile'; exit 1; }
