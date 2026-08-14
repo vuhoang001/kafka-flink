@@ -16,9 +16,15 @@ THỨ TỰ CARD LÀ HỢP ĐỒNG với front-end (`toKpi` khớp theo `label`),
 đây thì phải soát lại phía FE — cùng cái bẫy `m02/features/kpis/service.py` ghi lại.
 
 Số nào chưa đọc được thì card GIỮ NGUYÊN mock của `data.KPIS`, không về 0: dải KPI
-là thứ đầu tiên người ta thấy, để 0 hết trông như hệ thống sập. Nhãn `trend` luôn
-nói rõ số đến từ đâu (mốc ngày với nguồn gold, "kế hoạch mock" khi chưa có bảng kế
-hoạch), nên không có chuyện số mock đi qua mà không ai biết.
+là thứ đầu tiên người ta thấy, để 0 hết trông như hệ thống sập.
+
+MỖI CARD TỰ KHAI NGUỒN qua trường `nguon` (silver · gold · mock — xem
+`common/schemas.py`). Trước 14/08/2026 chỉ có nhãn `trend` làm việc đó, và nó
+KHÔNG đủ: `trend` chỉ được viết lại trên đường THÀNH CÔNG, nên khi truy vấn hỏng
+thì card giữ nguyên cả `value` LẪN `trend` của mock và không còn dấu vết nào. Hôm
+bucket silver trên .66 bị xoá, dải KPI hiện "1.247 lượt khám hôm nay ▲ 12% so hôm
+qua" — số bịa, nhãn bịa, đứng cạnh "Doanh thu 0" thật. `nguon` khởi tạo "mock" và
+chỉ đổi khi số thật ghi đè, nên không có đường nào để mock đi qua mà im lặng.
 """
 
 from app.shared import gold
@@ -27,6 +33,7 @@ from app.shared.tien import TY, tien
 from app.shared.trino_client import dmy
 
 from ... import data
+from ...common.schemas import NGUON_MOCK, NGUON_SILVER
 from ...common.status import bor_status, growth_status, plan_status
 from .repository import KpisRepository
 
@@ -48,7 +55,9 @@ class KpisService:
             self.repo.bed_occupancy,
         )
 
-        cards = [dict(c) for c in data.KPIS[:4]]
+        # Khởi tạo "mock" cho CẢ BỐN — mỗi `_…` dưới chỉ đổi nhãn khi nó thật sự
+        # ghi đè được số. Card nào không được đụng tới thì tự nó nói ra là mock.
+        cards = [{**c, "nguon": NGUON_MOCK} for c in data.KPIS[:4]]
         self._luot_kham(cards)
         self._doanh_thu(cards)
         self._noi_tru(cards)
@@ -71,7 +80,7 @@ class KpisService:
             trend, pct = "chưa có số cùng giờ hôm qua", None
 
         cards[0] = {**cards[0], "value": hom_nay, "trend": trend,
-                    "status": growth_status(pct)}
+                    "status": growth_status(pct), "nguon": NGUON_SILVER}
 
     # ── Card 1: Doanh thu + tỷ lệ so kế hoạch ngày (spec 3–4) ────────────────
     def _doanh_thu(self, cards: list[dict]) -> None:
@@ -92,8 +101,16 @@ class KpisService:
             #
             # Chưa có phiếu thu nào hôm nay là MỘT SỰ THẬT — hiện 0 và nói rõ, đúng
             # như card "Lượt khám hôm nay" vẫn làm.
+            #
+            # `nguon` = silver, KHÔNG phải mock: số 0 này là câu silver trả lời,
+            # không phải hằng số trong `data.py`. Giới hạn đã biết — `query_or`
+            # nuốt lỗi thành fallback (xem `shared/trino_client.py`), nên ở đây
+            # "chưa có phiếu thu" và "Trino không đọc được" ra cùng một None. Cái
+            # số 0 thì đằng nào cũng không lừa ai; muốn phân biệt hai trạng thái
+            # đó phải sửa từ `query_or`, không phải ở đây.
             cards[1] = {**cards[1], "value": 0, "unit": "triệu",
-                        "trend": "chưa có phiếu thu hôm nay", "status": "info"}
+                        "trend": "chưa có phiếu thu hôm nay", "status": "info",
+                        "nguon": NGUON_SILVER}
             return
 
         # ĐƠN VỊ CỐ ĐỊNH "TRIỆU" — 03/08/2026, theo yêu cầu.
@@ -114,7 +131,7 @@ class KpisService:
             ky = (f"kỳ dữ liệu {dmy(dt['tu'])}–{dmy(dt['den'])}"
                   if dt.get("tu") and dt.get("den") else "kỳ dữ liệu mart")
             cards[1] = {**cards[1], "value": gia_tri, "unit": don_vi,
-                        "trend": ky, "status": "info"}
+                        "trend": ky, "status": "info", "nguon": dt["nguon"]}
             return
 
         ke_hoach = self.repo.ke_hoach_ngay()
@@ -130,7 +147,8 @@ class KpisService:
             nhan_kh = f"{pct:.0f}% KH ngày (KH mock)" if pct is not None else "chưa có kế hoạch"
 
         cards[1] = {**cards[1], "value": gia_tri, "unit": don_vi,
-                    "trend": nhan_kh, "status": plan_status(pct)}
+                    "trend": nhan_kh, "status": plan_status(pct),
+                    "nguon": NGUON_SILVER}
 
     # ── Card 2: BN nội trú + số nhập viện trong ngày (spec 5–6) ──────────────
     def _noi_tru(self, cards: list[dict]) -> None:
@@ -141,7 +159,7 @@ class KpisService:
         nhap = int(row["nhap_hom_nay"] or 0)
         cards[2] = {**cards[2], "value": dang_nam,
                     "trend": f"▲ {nhap} nhập viện hôm nay" if nhap else "chưa có ca nhập viện",
-                    "status": "info"}
+                    "status": "info", "nguon": NGUON_SILVER}
 
     # ── Card 3: BOR toàn viện (spec 7) ───────────────────────────────────────
     def _bor(self, cards: list[dict]) -> None:
@@ -154,4 +172,4 @@ class KpisService:
         cao = max(depts, key=lambda d: d["bor_pct"])
         cards[3] = {**cards[3], "value": bor, "unit": "%",
                     "trend": f"cao nhất {cao['name']} {cao['bor_pct']}%",
-                    "status": bor_status(bor)}
+                    "status": bor_status(bor), "nguon": NGUON_SILVER}

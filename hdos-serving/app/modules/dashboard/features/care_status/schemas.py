@@ -17,3 +17,4 @@ class CareStatusRow(ApiModel):
     mo_ta: str         # "Ý nghĩa" của spec — front-end đưa vào tooltip
     so_luong: int = 0  # số bệnh nhân đang ở trạng thái này
     thu_tu: int = 0    # thứ tự trong luồng khám, KHÔNG theo số lượng
+    nguon: str = "silver"  # silver · mock — xem common/schemas.py

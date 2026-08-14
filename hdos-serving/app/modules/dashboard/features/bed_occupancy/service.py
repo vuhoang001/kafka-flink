@@ -18,6 +18,7 @@ from app.shared import data as shared
 from app.shared import gold
 
 from ...common.departments import dept_type
+from ...common.schemas import NGUON_MOCK, NGUON_SILVER
 from ...common.status import bor_row_status
 from .repository import BedOccupancyRepository
 
@@ -33,16 +34,24 @@ class BedOccupancyService:
         min_bor: int | None = None,
     ) -> list[dict]:
         # Silver chưa nạp / Trino chưa trả lời → giữ mock để màn demo không trắng.
-        depts = self.repo.bed_occupancy() or shared.DEPTS
+        #
+        # `shared.DEPTS` là 8 khoa hằng số với 24/60/50/40/30/25 giường — con số
+        # tròn trịa, BOR 64–92%, nhìn y như số thật. Ngày bucket silver trên .66 bị
+        # xoá, biểu đồ này vẫn vẽ đủ 8 cột trong khi bệnh viện thật chỉ có 50 giường.
+        # Nên mỗi dòng phải mang `nguon` — mock vẫn giữ, nhưng hết ẩn danh.
+        silver = self.repo.bed_occupancy()
+        nguon = NGUON_SILVER if silver else NGUON_MOCK
         rows = gold.with_bor(
-            [{**d, "type": d.get("type") or dept_type(d.get("name"))} for d in depts]
+            [{**d, "type": d.get("type") or dept_type(d.get("name"))}
+             for d in (silver or shared.DEPTS)]
         )
         rows = [
             {**r,
              # Khoa kê giường tạm có thể occupied > beds → giường trống âm là vô
              # nghĩa, kẹp về 0 (bor_pct đã được with_bor kẹp trần 100%).
              "free": max((r.get("beds") or 0) - (r.get("occupied") or 0), 0),
-             "status": bor_row_status(r["bor_pct"])}
+             "status": bor_row_status(r["bor_pct"]),
+             "nguon": nguon}
             for r in rows
         ]
 
